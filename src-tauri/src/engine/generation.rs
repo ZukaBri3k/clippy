@@ -115,7 +115,8 @@ pub(super) async fn run(
     let frames = frame_count(clip);
     let duration = f64::from(frames) / f64::from(FRAME_RATE);
     on_progress(Progress::Rendering { ratio: 0.0 });
-    let arguments = render_arguments(source, clip.start, frames, duration);
+    let framing = project.render_settings.framing;
+    let arguments = render_arguments(source, framing, clip.start, frames, duration);
     media_tools::render(ffmpeg, &arguments, &rendered, |seconds| {
         let ratio = (seconds / duration).clamp(0.0, 1.0);
         on_progress(Progress::Rendering { ratio });
@@ -142,16 +143,26 @@ fn frame_count(clip: &Clip) -> u32 {
 
 /// Everything FFmpeg needs except the output file. The arguments never go through a shell.
 /// `duration` is the one of these `frames`, in seconds.
-fn render_arguments(source: &Source, start: f64, frames: u32, duration: f64) -> Vec<String> {
+fn render_arguments(
+    source: &Source,
+    framing: f64,
+    start: f64,
+    frames: u32,
+    duration: f64,
+) -> Vec<String> {
     // Reading starts at the key image before the clip, with negative times. `fps` then
     // begins with the image displayed at `start`, even if it appeared long before, as in
     // the recording of a still screen. For the same reason the last image is held.
     let video_filter = [
         format!("fps={FRAME_RATE}:start_time=0"),
         "tpad=stop_mode=clone:stop=-1".to_owned(),
-        // The largest centred 9:16 zone of the displayed image, whose pixels may not be
-        // square. FFmpeg has already applied the rotation.
-        format!("crop=w='min(iw,ih*{WIDTH}/{HEIGHT}/sar)':h='min(ih,iw*sar*{HEIGHT}/{WIDTH})'"),
+        // The largest 9:16 zone of the displayed image, whose pixels may not be square.
+        // FFmpeg has already applied the rotation. It usually cuts at even positions
+        // only: with an even width, the zone reaches the right edge of an even image.
+        format!(
+            "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
+             :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{framing}'"
+        ),
         format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
         "setsar=1".to_owned(),
         "format=yuv420p".to_owned(),

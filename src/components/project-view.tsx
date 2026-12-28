@@ -8,6 +8,7 @@ import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { Button } from "@/components/ui/button";
+import { useFraming } from "@/hooks/use-framing";
 import type { useGeneration } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
@@ -142,6 +143,7 @@ function Workspace({
 >) {
   const { sourceFound } = projectCheck;
   const player = usePlayer(project.source, sourceFound);
+  const framing = useFraming(project, change);
 
   // The file may be the reason, for instance when its disk was disconnected.
   const unplayable = player.status === "unplayable";
@@ -166,6 +168,7 @@ function Workspace({
             source={project.source}
             found={sourceFound}
             player={player}
+            framing={framing}
           />
         </div>
         <div className="min-w-0">

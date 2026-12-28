@@ -290,6 +290,26 @@ fn a_project_created_by_version_0_1_0_is_still_restored() {
     assert_eq!(project.reference, None);
 }
 
+/// Projects saved before the framing could be adjusted only have a destination.
+#[tokio::test]
+async fn a_project_saved_without_framing_is_centred() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let video = generate_video(dir.path().join("video.mp4"));
+    open_engine(&app_data).create_project(&video).await.unwrap();
+    let file = project_file(&app_data);
+    let mut content: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    content["project"]["renderSettings"] = serde_json::json!({ "destination": "/exports" });
+    std::fs::write(&file, content.to_string()).unwrap();
+
+    let project = open_engine(&app_data).last_project().unwrap().unwrap();
+
+    let settings = project.render_settings;
+    assert_eq!(settings.destination.as_deref(), Some(Path::new("/exports")));
+    assert_eq!(settings.framing, 0.5);
+}
+
 #[tokio::test]
 async fn a_project_that_cannot_be_restored_is_reported_and_left_untouched() {
     let dir = TempDir::new().unwrap();

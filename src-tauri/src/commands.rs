@@ -189,6 +189,15 @@ pub async fn set_destination(
 }
 
 #[tauri::command]
+pub async fn set_framing(
+    engine: State<'_, Engine>,
+    project_id: String,
+    framing: f64,
+) -> Result<Project, ProjectError> {
+    engine.set_framing(&project_id, framing)
+}
+
+#[tauri::command]
 pub async fn generate_clip(
     engine: State<'_, Engine>,
     project_id: String,
