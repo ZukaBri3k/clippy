@@ -72,7 +72,10 @@ export function PlayerCard({
             <PlayerControls source={source} player={player} />
           </>
         )}
-        <FramingControls framing={framing} />
+        <FramingControls
+          framing={framing}
+          hasPreview={player.status !== "unplayable"}
+        />
       </CardContent>
     </Card>
   );

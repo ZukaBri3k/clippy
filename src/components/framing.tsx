@@ -74,7 +74,14 @@ export function FramingZone({
   );
 }
 
-export function FramingControls({ framing }: { framing: Framing }) {
+export function FramingControls({
+  framing,
+  hasPreview,
+}: {
+  framing: Framing;
+  /** The zone is shown over the image. */
+  hasPreview: boolean;
+}) {
   const { value, adjustable, move, save } = framing;
   const percentage = Math.round(value * 100);
   return (
@@ -110,9 +117,11 @@ export function FramingControls({ framing }: { framing: Framing }) {
         </Button>
       </div>
       <p id="framing-help" className="text-sm text-muted-foreground">
-        {adjustable
-          ? "La zone claire est conservée dans tous les clips du projet. Faites-la glisser pour recentrer le sujet."
-          : "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."}
+        {!adjustable
+          ? "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."
+          : hasPreview
+            ? "La zone claire est conservée dans tous les clips du projet. Faites-la glisser pour recentrer le sujet."
+            : "Position de la zone conservée dans tous les clips du projet, de gauche à droite."}
       </p>
     </div>
   );

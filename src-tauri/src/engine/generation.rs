@@ -155,8 +155,8 @@ fn render_arguments(
         format!("fps={FRAME_RATE}:start_time=0"),
         "tpad=stop_mode=clone:stop=-1".to_owned(),
         // The largest 9:16 zone of the displayed image, whose pixels may not be square.
-        // FFmpeg has already applied the rotation. It only cuts at even positions: an even
-        // width lets the zone reach the right edge.
+        // FFmpeg has already applied the rotation. It usually cuts at even positions
+        // only: with an even width, the zone reaches the right edge of an even image.
         format!(
             "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
              :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{framing}'"
