@@ -40,6 +40,7 @@ import {
   updateClip,
   type Clip,
   type ClipFieldError,
+  type ClipFraming,
   type ClipMeasure,
   type Measures,
   type Project,
@@ -52,9 +53,15 @@ import {
   fileName,
   formatSeconds,
 } from "@/lib/project-texts";
+import { cn } from "@/lib/utils";
 
 type Change = ReturnType<typeof useProject>["change"];
 type SetError = ReturnType<typeof useProject>["setError"];
+
+const framingModes: Record<ClipFraming["mode"], string> = { manual: "manuel" };
+
+const framedStyle =
+  "bg-muted/60 first:rounded-t-lg last:rounded-b-lg shadow-[inset_3px_0_0_var(--color-primary)]";
 
 export function ClipsCard({
   project,
@@ -63,6 +70,8 @@ export function ClipsCard({
   setError,
   player,
   generation,
+  framedClipId,
+  onFrame,
 }: {
   project: Project;
   projectCheck: ProjectCheck;
@@ -70,6 +79,9 @@ export function ClipsCard({
   setError: SetError;
   player: Player;
   generation: Generation;
+  /** The clip whose framing is shown by the player. */
+  framedClipId: string | undefined;
+  onFrame: (clipId: string) => void;
 }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -159,6 +171,8 @@ export function ClipsCard({
                 change={change}
                 player={player}
                 generation={generation}
+                framed={clip.id === framedClipId}
+                onFrame={() => onFrame(clip.id)}
                 measure={measures.clips.find(
                   ({ clipId }) => clipId === clip.id,
                 )}
@@ -346,6 +360,8 @@ function ClipRow({
   change,
   player,
   generation,
+  framed,
+  onFrame,
   measure,
 }: {
   clip: Clip;
@@ -356,6 +372,9 @@ function ClipRow({
   change: Change;
   player: Player;
   generation: Generation;
+  /** The player shows the framing of this clip. */
+  framed: boolean;
+  onFrame: () => void;
   /** Absent when the clip was never generated. */
   measure: ClipMeasure | undefined;
 }) {
@@ -374,7 +393,7 @@ function ClipRow({
 
   if (editing) {
     return (
-      <li className="p-3">
+      <li className={cn("p-3", framed && framedStyle)}>
         <ClipForm
           clip={clip}
           submitLabel="Enregistrer"
@@ -394,8 +413,15 @@ function ClipRow({
   }
 
   const { controls, playable } = player;
+  /** The player then shows an image of this clip: its framing goes with it. */
+  const goTo = (seconds: number) => {
+    onFrame();
+    controls.goTo(seconds);
+  };
   return (
-    <li className="flex flex-col gap-2 px-3 py-2">
+    <li
+      className={cn("flex flex-col gap-2 px-3 py-2", framed && framedStyle)}
+    >
       <div className="flex items-center gap-3">
         <input
           type="checkbox"
@@ -407,7 +433,16 @@ function ClipRow({
           }
         />
         <div className="min-w-0 flex-1">
-          <p className="font-medium break-words">{clip.title}</p>
+          <button
+            type="button"
+            className="max-w-full cursor-pointer text-left font-medium break-words hover:underline"
+            aria-pressed={framed}
+            aria-label={`Régler le cadrage de « ${clip.title} »`}
+            title="Régler le cadrage de ce clip"
+            onClick={onFrame}
+          >
+            {clip.title}
+          </button>
           <div className="flex flex-wrap items-center gap-x-1 text-muted-foreground tabular-nums">
             <Button
               variant="link"
@@ -416,7 +451,7 @@ function ClipRow({
               disabled={!playable}
               title="Aller au début"
               aria-label={`Aller au début de « ${clip.title} », ${formatSeconds(clip.start)}`}
-              onClick={() => controls.goTo(clip.start)}
+              onClick={() => goTo(clip.start)}
             >
               {formatSeconds(clip.start)}
             </Button>
@@ -428,11 +463,12 @@ function ClipRow({
               disabled={!playable}
               title="Aller à la fin"
               aria-label={`Aller à la fin de « ${clip.title} », ${formatSeconds(clip.end)}`}
-              onClick={() => controls.goTo(clip.end)}
+              onClick={() => goTo(clip.end)}
             >
               {formatSeconds(clip.end)}
             </Button>
             <span>· Durée : {formatSeconds(clip.end - clip.start)}</span>
+            <span>· Cadrage : {framingModes[clip.framing.mode]}</span>
           </div>
         </div>
         <div className="flex gap-1">
@@ -441,6 +477,7 @@ function ClipRow({
             start={clip.start}
             end={clip.end}
             clipTitle={clip.title}
+            onPlay={onFrame}
           />
           {isActive(job) ? (
             <CancelButton clip={clip} generation={generation} />
@@ -465,7 +502,10 @@ function ClipRow({
             variant="ghost"
             size="icon-sm"
             aria-label={`Modifier « ${clip.title} »`}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              onFrame();
+              setEditing(true);
+            }}
           >
             <Pencil />
           </Button>

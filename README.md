@@ -89,7 +89,7 @@ Fermer l'application arrête FFmpeg. À la réouverture du projet, l'état de ch
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination, supprimé à la fin. Si l'application s'arrête brutalement, il l'est à la prochaine ouverture du projet. Les dossiers laissés par une version plus ancienne peuvent être supprimés à la main.
 
-Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Chaque clip a son propre cadrage, centré au départ : cliquez sur le titre d'un clip dans la liste pour voir et régler le sien. « Appliquer à tous les clips » donne à tous la position du clip sélectionné. Le réglage s'applique aux générations lancées ensuite, et un export qui n'y correspond plus est signalé. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
 
 L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 

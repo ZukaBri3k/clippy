@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clippy_lib::engine::{
-    ClipDraft, Engine, Export, GenerationError, Job, JobState, Project, SearchPaths,
+    ClipDraft, Engine, Export, Framing, FramingMode, GenerationError, Job, JobState, Project,
+    SearchPaths,
 };
 use tempfile::TempDir;
 
@@ -171,6 +172,22 @@ pub async fn three_clips() -> Scene {
         .add_clip(id, draft("Le but", 1.0, 1.5))
         .unwrap();
     Scene { project, ..scene }
+}
+
+pub fn manual(position: f64) -> Framing {
+    Framing {
+        mode: FramingMode::Manual,
+        position,
+    }
+}
+
+/// Moves the zone of the clip at this position of the list.
+pub fn set_position(scene: &Scene, index: usize, position: f64) -> Project {
+    let clip = std::slice::from_ref(&scene.project.clips[index].id);
+    scene
+        .engine
+        .set_framing(&scene.project.id, clip, manual(position))
+        .unwrap()
 }
 
 pub fn ids(scene: &Scene) -> Vec<String> {

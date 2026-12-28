@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
@@ -150,7 +150,13 @@ function Workspace({
 >) {
   const { sourceFound } = projectCheck;
   const player = usePlayer(project.source, sourceFound);
-  const framing = useFraming(project, change);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The first clip takes the place of a selected one that was removed.
+  const selectedClip =
+    project.clips.find(({ id }) => id === selectedId) ??
+    project.clips[0] ??
+    null;
+  const framing = useFraming(project, selectedClip, change);
 
   // The file may be the reason, for instance when its disk was disconnected.
   const unplayable = player.status === "unplayable";
@@ -191,6 +197,8 @@ function Workspace({
             setError={setError}
             player={player}
             generation={generation}
+            framedClipId={selectedClip?.id}
+            onFrame={setSelectedId}
           />
         </div>
       </div>

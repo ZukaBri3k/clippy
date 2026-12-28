@@ -13,6 +13,7 @@ use super::batch::Job;
 use super::clip::{Clip, ClipFieldError};
 use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
+use super::framing::{Framing, FramingMode};
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
@@ -197,11 +198,10 @@ impl Generator {
         }
 
         on_progress(Progress::Rendering { ratio: 0.0 });
-        let framing = project.render_settings.framing;
         let subtitles_filter = subtitles.as_ref().map(SubtitleFiles::filter);
         let arguments = render_arguments(
             source,
-            framing,
+            clip.framing,
             clip.start,
             frames,
             duration,
@@ -393,12 +393,15 @@ pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
 /// `duration` is the one of these `frames`, in seconds.
 fn render_arguments(
     source: &Source,
-    framing: f64,
+    framing: Framing,
     start: f64,
     frames: u32,
     duration: f64,
     subtitles_filter: Option<String>,
 ) -> Vec<String> {
+    let position = match framing.mode {
+        FramingMode::Manual => framing.position,
+    };
     // Reading starts at the key image before the clip, with negative times. `fps` then
     // begins with the image displayed at `start`, even if it appeared long before, as in
     // the recording of a still screen. For the same reason the last image is held.
@@ -410,7 +413,7 @@ fn render_arguments(
         // only: with an even width, the zone reaches the right edge of an even image.
         format!(
             "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
-             :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{framing}'"
+             :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{position}'"
         ),
         format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
         "setsar=1".to_owned(),

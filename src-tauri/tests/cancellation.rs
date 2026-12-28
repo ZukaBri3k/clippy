@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use clippy_lib::engine::{Engine, GenerationError, Job, JobState, Progress};
 use common::{
-    Scene, create_project, draft, export, files, generate, ids, jobs, launch, open_engine, status,
-    three_clips,
+    Scene, create_project, draft, export, files, generate, ids, jobs, launch, manual, open_engine,
+    set_position, status, three_clips,
 };
 
 /// Long enough to be stopped during its rendering.
@@ -138,8 +138,7 @@ async fn a_clip_is_launched_again_with_the_current_settings_next_to_its_previous
     let scene = three_clips().await;
     let first = scene.generate(0).await.unwrap();
     let content = std::fs::read(&first.path).unwrap();
-    let id = &scene.project.id;
-    scene.engine.set_framing(id, 0.0).unwrap();
+    set_position(&scene, 0, 0.0);
 
     let second = scene.generate(0).await.unwrap();
 
@@ -151,7 +150,7 @@ async fn a_clip_is_launched_again_with_the_current_settings_next_to_its_previous
     assert_ne!(std::fs::read(&second.path).unwrap(), content);
     let jobs = jobs(&scene);
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].settings.framing, 0.0);
+    assert_eq!(jobs[0].clip.framing, manual(0.0));
 }
 
 #[tokio::test]
@@ -164,7 +163,7 @@ async fn a_clip_cancelled_then_launched_again_during_the_batch_is_generated_once
     let relaunch = async {
         wait_for(engine, |jobs| is_rendering(&jobs[1])).await;
         engine.cancel_clip(&last[0]);
-        engine.set_framing(id, 0.0).unwrap();
+        set_position(&scene, 2, 0.0);
         let relaunched = engine.generate_clips(id, last);
         let (relaunched, ()) = tokio::join!(relaunched, async {
             wait_for(engine, |jobs| status(&jobs[2]) == "waiting").await;
@@ -177,7 +176,7 @@ async fn a_clip_cancelled_then_launched_again_during_the_batch_is_generated_once
     batch.unwrap();
     let jobs = jobs(&scene);
     assert_eq!(statuses(&jobs), ["finished", "cancelled", "finished"]);
-    assert_eq!(jobs[2].settings.framing, 0.0);
+    assert_eq!(jobs[2].clip.framing, manual(0.0));
     assert_eq!(files(&scene.exports), ["001_le-but.mp4", "003_la-fin.mp4"]);
 }
 
