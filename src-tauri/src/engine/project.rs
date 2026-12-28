@@ -2,8 +2,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
+use super::batch::Job;
 use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
 use super::measures::{BatchMeasure, ClipMeasure, Measures};
@@ -73,7 +74,7 @@ impl Default for RenderSettings {
 }
 
 /// Why a project could not be created, restored or changed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ProjectError {
     /// FFprobe, which reads the videos, is not installed.
@@ -130,10 +131,25 @@ pub enum ProjectError {
     NewerProject { path: PathBuf },
 }
 
+/// Everything that is saved about a project.
 #[derive(Serialize, Deserialize)]
-struct ProjectFile<P> {
+pub(super) struct ProjectFile {
     version: u32,
-    project: P,
+    pub project: Project,
+    /// The last job of each clip. The waiting ones are over only if this application is
+    /// not generating them.
+    #[serde(default, deserialize_with = "readable_jobs")]
+    pub jobs: Vec<Job>,
+}
+
+/// Leaves out the jobs written by a later version: they must not make the project
+/// unreadable.
+fn readable_jobs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Job>, D::Error> {
+    let jobs = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(jobs
+        .into_iter()
+        .filter_map(|job| serde_json::from_value(job).ok())
+        .collect())
 }
 
 #[derive(Deserialize)]
@@ -245,22 +261,44 @@ impl Project {
             })
             .collect()
     }
+}
+
+impl ProjectFile {
+    pub(super) fn new(project: Project) -> Self {
+        Self {
+            version: FORMAT_VERSION,
+            project,
+            jobs: Vec::new(),
+        }
+    }
+
+    /// Updates these jobs, or adds them in place of the previous ones of the same clips.
+    /// Forgets those of the clips that were deleted.
+    pub(super) fn record(&mut self, jobs: &[Job]) {
+        for job in jobs {
+            if let Some(known) = self.jobs.iter_mut().find(|known| known.id == job.id) {
+                known.clone_from(job);
+            } else {
+                self.jobs.retain(|old| old.clip.id != job.clip.id);
+                self.jobs.push(job.clone());
+            }
+        }
+        let clips = &self.project.clips;
+        self.jobs
+            .retain(|job| job.is_active() || clips.iter().any(|clip| clip.id == job.clip.id));
+    }
 
     pub(super) fn save(&self, data_dir: &Path) -> io::Result<()> {
-        let file = ProjectFile {
-            version: FORMAT_VERSION,
-            project: self,
-        };
-        storage::write_json(&file_path(data_dir, &self.id), &file)
+        storage::write_json(&file_path(data_dir, &self.project.id), self)
     }
 
     /// Returns `None` when the project file does not exist any more.
     pub(super) fn load(data_dir: &Path, id: &str) -> Result<Option<Self>, ProjectError> {
-        Self::load_file(file_path(data_dir, id))
+        Self::load_path(file_path(data_dir, id))
     }
 
-    /// Same as [`Project::load`], from the path of the project file.
-    pub(super) fn load_file(path: PathBuf) -> Result<Option<Self>, ProjectError> {
+    /// Same as [`ProjectFile::load`], from the path of the file.
+    pub(super) fn load_path(path: PathBuf) -> Result<Option<Self>, ProjectError> {
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -272,13 +310,13 @@ impl Project {
                 Err(ProjectError::NewerProject { path })
             }
             _ => serde_json::from_slice(&bytes)
-                .map(|file: ProjectFile<Self>| Some(file.project))
+                .map(Some)
                 .map_err(|_| ProjectError::UnreadableProject { path }),
         }
     }
 
     pub(super) fn delete(&self, data_dir: &Path) -> io::Result<()> {
-        fs::remove_file(file_path(data_dir, &self.id))
+        fs::remove_file(file_path(data_dir, &self.project.id))
     }
 }
 

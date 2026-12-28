@@ -233,10 +233,12 @@ export type GenerationError =
   | { kind: "sourceWithoutSound" }
   | { kind: "transcriptionFailed"; log: string }
   | { kind: "renderFailed"; log: string }
+  | { kind: "interrupted" }
   | { kind: "invalidExport"; log: string };
 
 /** One generation of a clip. */
 export type Job = {
+  id: string;
   /** The clip as it was at the launch. */
   clip: Clip;
   /** The settings as they were at the launch. */
@@ -246,7 +248,8 @@ export type Job = {
     | { status: "running"; progress: Progress }
     | { status: "finished"; export: Export }
     /** `log` holds the technical details. */
-    | { status: "failed"; error: GenerationError; log: string };
+    | { status: "failed"; error: GenerationError; log: string }
+    | { status: "cancelled" };
 };
 
 export type Step = Progress["step"];
@@ -262,7 +265,7 @@ export type ClipMeasure = {
 export type BatchMeasure = {
   launched: number;
   /** The clips that are over, including the failed ones. Fewer than `launched` when the
-   * batch was interrupted. */
+   * batch was cancelled or interrupted. */
   over: number;
   failed: number;
   seconds: number;
@@ -368,6 +371,13 @@ export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
  * `GenerationError` when the batch is refused: no clip was launched. */
 export const generateClips = (projectId: string, clipIds: string[]) =>
   invoke<void>("generate_clips", { projectId, clipIds });
+
+/** Does nothing when the clip is already over. */
+export const cancelClip = (clipId: string) =>
+  invoke<void>("cancel_clip", { clipId });
+
+/** Cancels every clip that is not over, whatever its project. */
+export const cancelAllClips = () => invoke<void>("cancel_all_clips");
 
 /** How long the last generations of the project took. Up to date as soon as a job is over.
  * Rejects with a `ProjectError`. */

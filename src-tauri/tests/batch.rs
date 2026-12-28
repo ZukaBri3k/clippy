@@ -5,41 +5,13 @@ mod common;
 use std::path::PathBuf;
 
 use clippy_lib::engine::{
-    ClipField, ClipFieldError, ClipRule, Engine, Export, GenerationError, Job, JobState, Progress,
-    RefusedClip, SearchPaths,
+    ClipField, ClipFieldError, ClipRule, Engine, GenerationError, JobState, Progress, RefusedClip,
+    SearchPaths,
 };
-use common::{Scene, draft, files, find_tool, generate, generate_video};
-
-/// A project with three clips that have the same title.
-async fn three_clips() -> Scene {
-    let scene = Scene::new(generate_video, 0.0, 0.5).await;
-    let id = &scene.project.id;
-    scene
-        .engine
-        .add_clip(id, draft("Le but", 0.5, 1.0))
-        .unwrap();
-    let project = scene
-        .engine
-        .add_clip(id, draft("Le but", 1.0, 1.5))
-        .unwrap();
-    Scene { project, ..scene }
-}
-
-fn ids(scene: &Scene) -> Vec<String> {
-    let clips = scene.project.clips.iter();
-    clips.map(|clip| clip.id.clone()).collect()
-}
-
-fn jobs(scene: &Scene) -> Vec<Job> {
-    scene.engine.jobs().borrow().clone()
-}
-
-fn export(job: &Job) -> &Export {
-    match &job.state {
-        JobState::Finished { export } => export,
-        state => panic!("{state:?}"),
-    }
-}
+use common::{
+    Scene, draft, export, files, find_tool, follow, generate, ids, jobs, launch, status,
+    three_clips,
+};
 
 #[tokio::test]
 async fn three_clips_with_the_same_title_give_three_exports() {
@@ -61,37 +33,6 @@ async fn three_clips_with_the_same_title_give_three_exports() {
         assert_eq!(job.clip, *clip);
         assert_eq!(export(job).path, scene.exports.join(name));
         assert_eq!(export(job).renamed_from, None);
-    }
-}
-
-/// Calls `act` with the jobs at each change, until none is waiting or running.
-async fn follow(engine: &Engine, mut act: impl FnMut(&[Job])) {
-    let mut jobs = engine.jobs();
-    loop {
-        jobs.changed().await.unwrap();
-        let current = jobs.borrow_and_update().clone();
-        act(&current);
-        let active = |job: &Job| matches!(job.state, JobState::Waiting | JobState::Running { .. });
-        if !current.iter().any(active) {
-            return;
-        }
-    }
-}
-
-/// Launches all the clips of the scene, and calls `act` at each change.
-async fn launch(scene: &Scene, act: impl FnMut(&[Job])) {
-    let ids = ids(scene);
-    let batch = scene.engine.generate_clips(&scene.project.id, &ids);
-    let (launched, ()) = tokio::join!(batch, follow(&scene.engine, act));
-    launched.unwrap();
-}
-
-fn status(job: &Job) -> &'static str {
-    match job.state {
-        JobState::Waiting => "waiting",
-        JobState::Running { .. } => "running",
-        JobState::Finished { .. } => "finished",
-        JobState::Failed { .. } => "failed",
     }
 }
 

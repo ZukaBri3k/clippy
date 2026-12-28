@@ -21,7 +21,7 @@ pub struct ClipDraft {
 }
 
 /// One value that breaks a rule.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClipFieldError {
     pub field: ClipField,
     /// The value received.
@@ -29,7 +29,7 @@ pub struct ClipFieldError {
     pub rule: ClipRule,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ClipField {
     Start,
@@ -37,7 +37,7 @@ pub enum ClipField {
 }
 
 /// What a value must respect.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ClipRule {
     /// Be a finite number.

@@ -15,7 +15,7 @@ use super::media_tools;
 const MAX_TITLE_LENGTH: usize = 60;
 
 /// A finished and verified file.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Export {
     pub path: PathBuf,

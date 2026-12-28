@@ -219,6 +219,18 @@ pub async fn generate_clips(
 }
 
 #[tauri::command]
+pub async fn cancel_clip(engine: State<'_, Engine>, clip_id: String) -> Result<(), ()> {
+    engine.cancel_clip(&clip_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_all_clips(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_all_clips();
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn project_measures(
     engine: State<'_, Engine>,
     project_id: String,

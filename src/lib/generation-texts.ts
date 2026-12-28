@@ -36,7 +36,7 @@ export function describeBatch(batch: BatchMeasure): string {
   const { launched, over, failed, seconds } = batch;
   const clips =
     over < launched
-      ? `interrompu après ${over} clip${over > 1 ? "s" : ""} sur ${launched}`
+      ? `${over} clip${over > 1 ? "s" : ""} sur ${launched}`
       : `${over} clips`;
   const failures = failed > 0 ? `, dont ${failed} en erreur` : "";
   return `Dernier lot : ${clips}${failures}, en ${formatElapsed(seconds)}`;
@@ -59,7 +59,7 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "alreadyLaunched":
       return {
         title: "Un de ces clips est déjà en cours de génération",
-        text: "Attendez qu'il soit terminé. Aucun autre clip n'a été lancé.",
+        text: "Attendez qu'il soit terminé, ou annulez-le. Aucun autre clip n'a été lancé.",
       };
     case "invalidClips":
       return {
@@ -125,6 +125,11 @@ export function describeGenerationError(reason: unknown): ErrorText {
       return {
         title: "FFmpeg n'a pas pu produire le clip",
         text: "Aucun fichier n'a été créé. Vérifiez l'espace disponible sur votre disque, puis réessayez.",
+      };
+    case "interrupted":
+      return {
+        title: "La génération a été interrompue",
+        text: "L'application a été fermée avant la fin de ce clip. Relancez-le pour obtenir son fichier.",
       };
     case "invalidExport":
       return {

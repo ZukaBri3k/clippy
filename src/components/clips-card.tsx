@@ -5,9 +5,11 @@ import {
   Clapperboard,
   Download,
   Pencil,
+  RotateCcw,
   Trash2,
   TriangleAlert,
   Upload,
+  X,
 } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
@@ -140,7 +142,7 @@ export function ClipsCard({
             lastBatch={measures.lastBatch}
           />
         )}
-        <RemovedClips project={project} generation={generation} />
+        <RemainingClips project={project} generation={generation} />
         {hasClips && (
           <ul className="divide-y rounded-lg border">
             {project.clips.map((clip) => (
@@ -246,9 +248,9 @@ function BatchBar({
   );
 }
 
-/** The clips that were launched, then removed from the list or left in another project.
- * Their generation goes on, and its failure must not go unnoticed. */
-function RemovedClips({
+/** What is left to generate, with the clips that were launched, then removed from the list
+ * or left in another project. Their generation goes on, and its failure must not go unnoticed. */
+function RemainingClips({
   project,
   generation,
 }: {
@@ -258,18 +260,30 @@ function RemovedClips({
   const remaining = generation.jobs.filter(isActive).length;
   const removed = generation.jobs.filter(
     (job) =>
+      generation.isRecent(job) &&
       job.state.status !== "finished" &&
+      job.state.status !== "cancelled" &&
       !project.clips.some((clip) => clip.id === job.clip.id),
   );
   return (
     <>
       {remaining > 0 && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {remaining === 1
-            ? "Encore 1 clip à terminer."
-            : `Encore ${remaining} clips à terminer.`}{" "}
-          Vous pouvez continuer à modifier vos clips.
-        </p>
+        <div className="flex items-center gap-3">
+          <p className="flex-1 text-sm text-muted-foreground" role="status">
+            {remaining === 1
+              ? "Encore 1 clip à terminer."
+              : `Encore ${remaining} clips à terminer.`}{" "}
+            Vous pouvez continuer à modifier vos clips.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void generation.cancelAll()}
+          >
+            <X />
+            Tout annuler
+          </Button>
+        </div>
       )}
       {removed.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg border p-3">
@@ -282,7 +296,9 @@ function RemovedClips({
                 <p className="min-w-0 flex-1 font-medium break-words">
                   {job.clip.title}
                 </p>
-                {!isActive(job) && (
+                {isActive(job) ? (
+                  <CancelButton clip={job.clip} generation={generation} />
+                ) : (
                   <Button
                     variant="outline"
                     size="sm"
@@ -299,6 +315,26 @@ function RemovedClips({
         </div>
       )}
     </>
+  );
+}
+
+function CancelButton({
+  clip,
+  generation,
+}: {
+  clip: Clip;
+  generation: Generation;
+}) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`Annuler « ${clip.title} »`}
+      onClick={() => void generation.cancel(clip.id)}
+    >
+      <X />
+      Annuler
+    </Button>
   );
 }
 
@@ -326,6 +362,10 @@ function ClipRow({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const job = generation.jobOf(clip.id);
+  // The measure is then the one of an earlier generation.
+  const stopped =
+    job?.state.status === "cancelled" ||
+    (job?.state.status === "failed" && job.state.error.kind === "interrupted");
   // The problem was solved since: the clip can be generated again.
   const solved =
     job?.state.status === "failed" &&
@@ -402,21 +442,25 @@ function ClipRow({
             end={clip.end}
             clipTitle={clip.title}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={
-              generation.isBusy(clip.id) ||
-              !sourceFound ||
-              errors !== undefined ||
-              project.renderSettings.destination === null
-            }
-            aria-label={`Générer « ${clip.title} »`}
-            onClick={() => void generation.generate(project.id, [clip.id])}
-          >
-            <Clapperboard />
-            Générer
-          </Button>
+          {isActive(job) ? (
+            <CancelButton clip={clip} generation={generation} />
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={
+                generation.isBusy(clip.id) ||
+                !sourceFound ||
+                errors !== undefined ||
+                project.renderSettings.destination === null
+              }
+              aria-label={`${job ? "Relancer" : "Générer"} « ${clip.title} »`}
+              onClick={() => void generation.generate(project.id, [clip.id])}
+            >
+              {job ? <RotateCcw /> : <Clapperboard />}
+              {job ? "Relancer" : "Générer"}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -453,7 +497,7 @@ function ClipRow({
       {job && !solved && (
         <GenerationStatus job={job} clip={clip} project={project} />
       )}
-      {measure && !isActive(job) && <ClipTime measure={measure} />}
+      {measure && !isActive(job) && !stopped && <ClipTime measure={measure} />}
     </li>
   );
 }
