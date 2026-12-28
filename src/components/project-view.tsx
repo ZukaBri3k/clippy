@@ -81,11 +81,7 @@ export function ProjectView({
         <PendingReference
           link={pendingReference}
           disabled={creating}
-          attach={
-            project
-              ? () => void attachReference(project.id, pendingReference)
-              : undefined
-          }
+          attach={project ? () => void attachReference(project.id) : undefined}
           forget={forgetReference}
         />
       )}

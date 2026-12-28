@@ -6,14 +6,14 @@ mod common;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clippy_lib::engine::{ImportProgress, Project, ProjectError};
+use clippy_lib::engine::{Engine, ImportProgress, Project, ProjectError, SearchPaths};
 use common::{create_project, generate, generate_video, open_engine};
 use tempfile::TempDir;
 
-/// Serves every request with `respond`, which receives the requested path, and returns the
+/// Serves every request with `respond`, which receives the request without its body, and returns the
 /// address of the server.
 fn serve(respond: impl Fn(&str, &mut TcpStream) + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -22,17 +22,21 @@ fn serve(respond: impl Fn(&str, &mut TcpStream) + Send + 'static) -> String {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
-            let Some(Ok(request)) = lines.next() else {
-                continue;
-            };
-            while lines
-                .next()
-                .is_some_and(|line| line.is_ok_and(|line| !line.is_empty()))
-            {}
-            respond(request.split(' ').nth(1).unwrap(), &mut stream);
+            let head: Vec<String> = lines
+                .by_ref()
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            if !head.is_empty() {
+                respond(&head.join("\n"), &mut stream);
+            }
         }
     });
     address
+}
+
+fn path_of(request: &str) -> &str {
+    request.split(' ').nth(1).unwrap()
 }
 
 /// The client may have left before the end: that is not a failure of the server.
@@ -104,6 +108,47 @@ async fn a_video_is_downloaded_into_the_application_data_with_its_progress() {
     );
 }
 
+#[tokio::test]
+async fn an_address_is_checked_before_the_dependencies() {
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path(), SearchPaths::default());
+
+    for (address, error) in [
+        ("https://youtu.be/dQw4w9WgXcQ", ProjectError::YoutubeLink),
+        ("ma vidéo", ProjectError::InvalidUrl),
+        ("https://video.invalid/v.mp4", ProjectError::FfprobeNotFound),
+    ] {
+        let result = engine.create_project_from_url(address, ignore).await;
+        assert_eq!(result, Err(error), "{address}");
+    }
+}
+
+/// The address a redirection comes from can hold a private access token.
+#[tokio::test]
+async fn the_address_is_not_given_to_the_server_it_redirects_to() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(dir.path());
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let received = requests.clone();
+    let address = serve(move |request, stream| {
+        received.lock().unwrap().push(request.to_owned());
+        if path_of(request) == "/first?token=secret" {
+            send(stream, "302 Found\r\nLocation: /second", b"");
+        } else {
+            send(stream, "404 Not Found", b"");
+        }
+    });
+
+    let result = engine
+        .create_project_from_url(&format!("{address}/first?token=secret"), ignore)
+        .await;
+
+    assert_eq!(result, Err(ProjectError::DownloadRefused { status: 404 }));
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(!requests[1].contains("secret"), "{}", requests[1]);
+}
+
 /// Serves the beginning of a file, then nothing more until the client leaves.
 fn serve_stalled() -> String {
     serve(|_, stream| {
@@ -134,7 +179,7 @@ async fn an_address_that_does_not_give_a_video_is_refused_without_leaving_a_file
     let video = std::fs::read(video).unwrap();
     let sound = generate("-f lavfi -i sine=d=1 -c:a aac", dir.path().join("a.mp4"));
     let sound = std::fs::read(sound).unwrap();
-    let address = serve(move |path, stream| match path {
+    let address = serve(move |request, stream| match path_of(request) {
         "/page.mp4" => send(
             stream,
             "200 OK\r\nContent-Type: text/html; charset=utf-8",

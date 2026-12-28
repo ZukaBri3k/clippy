@@ -111,8 +111,9 @@ impl Engine {
         address: &str,
         on_progress: impl Fn(ImportProgress),
     ) -> Result<(Download, Source), ProjectError> {
+        let url = download::check(address)?;
         let ffprobe = self.find_ffprobe().await?;
-        let download = download::fetch(address, &self.data_dir, &on_progress).await?;
+        let download = download::fetch(url, &self.data_dir, &on_progress).await?;
         on_progress(ImportProgress::Analysing);
         let source = source::analyse(&ffprobe, &download.path()).await?;
         Ok((download, source))

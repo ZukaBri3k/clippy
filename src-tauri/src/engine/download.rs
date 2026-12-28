@@ -1,5 +1,5 @@
-//! Turns the address of a video into a local file. Nothing else in the engine knows that
-//! a source can come from the network.
+//! Turns the address of a video into a local file. Once the project is created, nothing
+//! distinguishes its source from a file that was already on the disk.
 
 use std::fs;
 use std::io;
@@ -13,6 +13,7 @@ use reqwest::{Client, Response, Url};
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
 
+use super::not_saved;
 use super::project::ProjectError;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -20,8 +21,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 10;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
-/// macOS refuses names longer than 255 bytes.
-const MAX_NAME_BYTES: usize = 200;
+/// Without the extension. macOS refuses names longer than 255 bytes.
+const MAX_STEM_BYTES: usize = 200;
 
 /// Holds the unfinished downloads, each in its own directory.
 const UNFINISHED_DIR: &str = "downloading";
@@ -120,8 +121,8 @@ fn is_youtube(url: &Url) -> bool {
         })
 }
 
-/// Nobody can read or change the file on its way. As in web browsers, this includes the
-/// addresses of this computer, which the tests rely on.
+/// Nobody can read or change the file on its way. This includes a server of this computer,
+/// which the tests rely on.
 fn is_protected(url: &Url) -> bool {
     url.scheme() == "https" || is_local(url)
 }
@@ -154,19 +155,24 @@ fn announces_something_else(response: &Response) -> bool {
         )
 }
 
+/// Reads the address of a file that may be downloaded.
+pub(super) fn check(address: &str) -> Result<Url, ProjectError> {
+    let url = parse(address).ok_or(ProjectError::InvalidUrl)?;
+    if is_youtube(&url) {
+        Err(ProjectError::YoutubeLink)
+    } else if is_protected(&url) {
+        Ok(url)
+    } else {
+        Err(ProjectError::InvalidUrl)
+    }
+}
+
 /// Downloads the file at this address into the application data.
 pub(super) async fn fetch(
-    address: &str,
+    url: Url,
     data_dir: &Path,
     on_progress: &impl Fn(ImportProgress),
 ) -> Result<Download, ProjectError> {
-    let url = parse(address).ok_or(ProjectError::InvalidUrl)?;
-    if is_youtube(&url) {
-        return Err(ProjectError::YoutubeLink);
-    }
-    if !is_protected(&url) {
-        return Err(ProjectError::InvalidUrl);
-    }
     let client = client().map_err(failed)?;
     let response = client.get(url).send().await.map_err(failed)?;
     let status = response.status();
@@ -180,7 +186,7 @@ pub(super) async fn fetch(
     }
 
     let name = file_name(response.url());
-    let download = Download::create(data_dir, name).map_err(not_written)?;
+    let download = Download::create(data_dir, name).map_err(not_saved)?;
     write(response, &download.path(), on_progress).await?;
     Ok(download)
 }
@@ -190,6 +196,8 @@ fn client() -> reqwest::Result<Client> {
         .user_agent(concat!("clippy/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
+        // The address can hold a private access token.
+        .referer(false)
         .redirect(Policy::custom(follow))
         .build()
 }
@@ -225,11 +233,11 @@ async fn write(
 ) -> Result<(), ProjectError> {
     let total = response.content_length();
     let mut received = 0;
-    let mut file = tokio::fs::File::create(path).await.map_err(not_written)?;
+    let mut file = tokio::fs::File::create(path).await.map_err(not_saved)?;
     on_progress(ImportProgress::Downloading { received, total });
     let mut last_report = Instant::now();
     while let Some(chunk) = response.chunk().await.map_err(failed)? {
-        file.write_all(&chunk).await.map_err(not_written)?;
+        file.write_all(&chunk).await.map_err(not_saved)?;
         received += chunk.len() as u64;
         if last_report.elapsed() >= PROGRESS_INTERVAL {
             on_progress(ImportProgress::Downloading { received, total });
@@ -237,8 +245,8 @@ async fn write(
         }
     }
     // Reports a failure of the last write, which `sync_all` would hide.
-    file.flush().await.map_err(not_written)?;
-    file.sync_all().await.map_err(not_written)?;
+    file.flush().await.map_err(not_saved)?;
+    file.sync_all().await.map_err(not_saved)?;
     on_progress(ImportProgress::Downloading { received, total });
     Ok(())
 }
@@ -269,7 +277,7 @@ fn file_name(url: &Url) -> String {
         .map(|extension| extension.to_string_lossy())
         .filter(|extension| extension.len() <= 5)
         .unwrap_or("mp4".into());
-    let end = stem.floor_char_boundary(MAX_NAME_BYTES);
+    let end = stem.floor_char_boundary(MAX_STEM_BYTES);
     format!("{}.{extension}", &stem[..end])
 }
 
@@ -286,10 +294,4 @@ fn failed(error: reqwest::Error) -> ProjectError {
         cause = error.source();
     }
     ProjectError::DownloadFailed { reason }
-}
-
-fn not_written(error: io::Error) -> ProjectError {
-    ProjectError::NotSaved {
-        reason: error.to_string(),
-    }
 }

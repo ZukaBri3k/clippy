@@ -52,76 +52,6 @@ export function useProject() {
       .finally(() => setActivity(null));
   }, []);
 
-  /** Opens the project that `operation` creates, and gives it the waiting reference.
-   * Returns whether a project was created. */
-  const open = useCallback(
-    async (operation: () => Promise<Project>): Promise<boolean> => {
-      // A video can be dropped while another one is being read.
-      if (creating.current) {
-        setError({
-          title: "Une vidéo est déjà en cours d'import",
-          text: "Attendez la fin de cet import, ou annulez-le, avant d'en choisir une autre.",
-        });
-        return false;
-      }
-      creating.current = true;
-      setActivity("creating");
-      setError(null);
-      let created: Project | null = null;
-      try {
-        created = await operation();
-        setProject(created);
-        if (pendingReference !== null) {
-          setProject(await setReference(created.id, pendingReference));
-          setPendingReference(null);
-        }
-      } catch (reason) {
-        // The user knows about it: this is what they asked for.
-        if ((reason as ProjectError)?.kind !== "importCancelled") {
-          setError(describeProjectError(reason));
-        }
-      } finally {
-        creating.current = false;
-        setActivity(null);
-      }
-      return created !== null;
-    },
-    [pendingReference],
-  );
-
-  const create = useCallback(
-    (path: string) => open(() => createProject(path)),
-    [open],
-  );
-
-  /** Creates a project from the address of a video, or keeps a YouTube link until its file
-   * is given. Returns whether the address has been used, and can be cleared. */
-  const createFromUrl = async (address: string): Promise<boolean> => {
-    let isYoutubeLink = false;
-    const created = await open(async () => {
-      // Shown from the start: the server can take a while to answer.
-      setProgress({ step: "downloading", received: 0, total: null });
-      try {
-        return await createProjectFromUrl(address, setProgress);
-      } catch (reason) {
-        isYoutubeLink = (reason as ProjectError)?.kind === "youtubeLink";
-        throw reason;
-      } finally {
-        setProgress(null);
-      }
-    });
-    if (isYoutubeLink) {
-      // Explained next to the request for the file, and not as an error.
-      setError(null);
-      setPendingReference(address.trim());
-    }
-    return created || isYoutubeLink;
-  };
-
-  const cancel = useCallback(() => {
-    cancelImport().catch((reason) => setError(describeProjectError(reason)));
-  }, []);
-
   /** Applies a change that returns the updated project. Changes run one after the other,
    * so that the last response received is always the most recent project. */
   const change = useCallback(
@@ -146,11 +76,89 @@ export function useProject() {
     [],
   );
 
-  /** Gives the waiting reference to the open project instead of the next one. */
-  const attachReference = async (projectId: string, link: string) => {
-    const result = await change(() => setReference(projectId, link));
-    if (result.saved) setPendingReference(null);
+  /** Gives the waiting reference to a project. */
+  const attachReference = useCallback(
+    async (projectId: string) => {
+      if (pendingReference === null) return;
+      const link = pendingReference;
+      const result = await change(() => setReference(projectId, link));
+      if (result.saved) setPendingReference(null);
+    },
+    [pendingReference, change],
+  );
+
+  /** Opens the project that `operation` creates, and gives it the waiting reference.
+   * Returns whether a project was created. */
+  const open = useCallback(
+    async (operation: () => Promise<Project>): Promise<boolean> => {
+      // A video can be dropped while another one is being read.
+      if (creating.current) {
+        setError({
+          title: "Une vidéo est déjà en cours d'import",
+          text: "Attendez la fin de cet import avant d'en choisir une autre.",
+        });
+        return false;
+      }
+      creating.current = true;
+      setActivity("creating");
+      setError(null);
+      let created: Project | null = null;
+      try {
+        created = await operation();
+        setProject(created);
+        setError(null);
+        await attachReference(created.id);
+      } catch (reason) {
+        // The user knows about it: this is what they asked for.
+        if ((reason as ProjectError)?.kind !== "importCancelled") {
+          setError(describeProjectError(reason));
+        }
+      } finally {
+        creating.current = false;
+        setActivity(null);
+      }
+      return created !== null;
+    },
+    [attachReference],
+  );
+
+  const create = useCallback(
+    (path: string) => open(() => createProject(path)),
+    [open],
+  );
+
+  /** Creates a project from the address of a video, or keeps a YouTube link until its file
+   * is given. Returns whether the address has been used, and can be cleared. */
+  const createFromUrl = async (address: string): Promise<boolean> => {
+    let isYoutubeLink = false;
+    let settled = false;
+    const created = await open(async () => {
+      // Shown from the start: the server can take a while to answer.
+      setProgress({ step: "downloading", received: 0, total: null });
+      try {
+        return await createProjectFromUrl(address, (progress) => {
+          // The last messages can arrive after the response.
+          if (!settled) setProgress(progress);
+        });
+      } catch (reason) {
+        isYoutubeLink = (reason as ProjectError)?.kind === "youtubeLink";
+        throw reason;
+      } finally {
+        settled = true;
+        setProgress(null);
+      }
+    });
+    if (isYoutubeLink) {
+      // Explained next to the request for the file, and not as an error.
+      setError(null);
+      setPendingReference(address.trim());
+    }
+    return created || isYoutubeLink;
   };
+
+  const cancel = useCallback(() => {
+    cancelImport().catch((reason) => setError(describeProjectError(reason)));
+  }, []);
 
   return {
     project,
