@@ -48,6 +48,28 @@ export type Diagnostic = {
   chosenFfmpegIgnored: boolean;
 };
 
+export type Source = {
+  path: string;
+  /** In seconds. */
+  duration: number;
+  width: number;
+  height: number;
+  frameRate: number;
+  hasAudio: boolean;
+  hdr: boolean;
+};
+
+export type Project = { id: string; source: Source };
+
+export type ProjectError =
+  | { kind: "ffprobeNotFound" }
+  | { kind: "fileNotFound" }
+  | { kind: "unreadableVideo" }
+  | { kind: "noVideoTrack" }
+  | { kind: "notSaved"; reason: string }
+  | { kind: "unreadableProject"; path: string }
+  | { kind: "newerProject"; path: string };
+
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
 export const setFfmpegPath = (path: string | null) =>
@@ -55,3 +77,10 @@ export const setFfmpegPath = (path: string | null) =>
 
 export const setWhisperModelPath = (path: string | null) =>
   invoke<Diagnostic>("set_whisper_model_path", { path });
+
+/** Rejects with a `ProjectError`. */
+export const createProject = (path: string) =>
+  invoke<Project>("create_project", { path });
+
+/** Rejects with a `ProjectError`. */
+export const lastProject = () => invoke<Project | null>("last_project");

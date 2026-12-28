@@ -8,6 +8,9 @@ use tokio::process::Command;
 /// launch after an installation, which macOS slows down while it checks the binary.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Reading the structure of a large file can take a while on an external or network disk.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
+
 const MINIMUM_VERSION: u32 = 8;
 /// The libavutil version released with FFmpeg 8.0.
 const MINIMUM_LIBAVUTIL_VERSION: u32 = 60;
@@ -128,16 +131,32 @@ pub(super) async fn list_names(path: &Path, listing: &str) -> Option<Vec<String>
     )
 }
 
+/// Returns the FFprobe report on a media file, or `None` when it cannot be read.
+pub(super) async fn probe(ffprobe: &Path, media: &Path) -> Option<String> {
+    let mut command = Command::new(ffprobe);
+    command
+        .args([
+            "-v",
+            "error",
+            "-of",
+            "json",
+            "-show_format",
+            "-show_streams",
+        ])
+        .arg(media);
+    run(command, PROBE_TIMEOUT).await
+}
+
 async fn query(path: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new(path)
-        .args(args)
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(QUERY_TIMEOUT, output)
-        .await
-        .ok()?
-        .ok()?;
+    let mut command = Command::new(path);
+    command.args(args);
+    run(command, QUERY_TIMEOUT).await
+}
+
+/// Returns what the command prints, or `None` when it fails or takes too long.
+async fn run(mut command: Command, timeout: Duration) -> Option<String> {
+    let output = command.stdin(Stdio::null()).kill_on_drop(true).output();
+    let output = tokio::time::timeout(timeout, output).await.ok()?.ok()?;
     output
         .status
         .success()

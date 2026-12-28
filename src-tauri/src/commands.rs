@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri::State;
 
-use crate::engine::{Diagnostic, Engine};
+use crate::engine::{Diagnostic, Engine, Project, ProjectError};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -27,6 +27,19 @@ pub async fn set_whisper_model_path(
 ) -> Result<Diagnostic, String> {
     engine.set_whisper_model_path(path).map_err(not_saved)?;
     Ok(engine.diagnose().await)
+}
+
+#[tauri::command]
+pub async fn create_project(
+    engine: State<'_, Engine>,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    engine.create_project(&path).await
+}
+
+#[tauri::command]
+pub async fn last_project(engine: State<'_, Engine>) -> Result<Option<Project>, ProjectError> {
+    engine.last_project()
 }
 
 fn not_saved(error: std::io::Error) -> String {

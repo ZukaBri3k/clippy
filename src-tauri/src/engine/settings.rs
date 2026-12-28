@@ -1,17 +1,22 @@
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::storage;
+
 const FILE_NAME: &str = "settings.json";
 
-/// Locations chosen by the user. `None` means that nothing was chosen.
+/// What the application remembers between two launches, outside any project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    /// Locations chosen by the user. `None` means that nothing was chosen.
     pub ffmpeg_path: Option<PathBuf>,
     pub whisper_model_path: Option<PathBuf>,
+    /// The project to restore at the next launch.
+    pub last_project_id: Option<String>,
 }
 
 impl Settings {
@@ -24,13 +29,7 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    /// Replaces the file in one step, so that an interruption never leaves half of it.
     pub(super) fn save(&self, data_dir: &Path) -> io::Result<()> {
-        fs::create_dir_all(data_dir)?;
-        let temporary = data_dir.join(format!("{FILE_NAME}.tmp"));
-        let mut file = File::create(&temporary)?;
-        file.write_all(&serde_json::to_vec_pretty(self)?)?;
-        file.sync_all()?;
-        fs::rename(temporary, data_dir.join(FILE_NAME))
+        storage::write_json(&data_dir.join(FILE_NAME), self)
     }
 }

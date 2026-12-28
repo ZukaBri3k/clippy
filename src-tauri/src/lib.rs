@@ -19,6 +19,8 @@ pub fn run() {
             commands::diagnose,
             commands::set_ffmpeg_path,
             commands::set_whisper_model_path,
+            commands::create_project,
+            commands::last_project,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

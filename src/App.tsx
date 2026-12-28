@@ -1,162 +1,77 @@
-import { useCallback, useEffect, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { TriangleAlert } from "lucide-react";
 
-import { CapabilitySummary } from "@/components/capability-summary";
-import { CheckList } from "@/components/check-list";
-import { LocationField } from "@/components/location-field";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { DiagnosticView } from "@/components/diagnostic-view";
+import { ProjectView } from "@/components/project-view";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  diagnose,
-  setFfmpegPath,
-  setWhisperModelPath,
-  type Diagnostic,
-} from "@/lib/engine";
+import { useDiagnostic } from "@/hooks/use-diagnostic";
+import { useProject } from "@/hooks/use-project";
+import { dependencyTexts } from "@/lib/diagnostic-texts";
+
+const views = { project: "Projet", dependencies: "Dépendances" };
+type View = keyof typeof views;
 
 function App() {
-  const [diagnostic, setDiagnostic] = useState<Diagnostic | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [checking, setChecking] = useState(true);
+  const [view, setView] = useState<View>("project");
+  const diagnostic = useDiagnostic();
+  const project = useProject();
 
-  const run = useCallback(async (request: () => Promise<Diagnostic>) => {
-    setChecking(true);
-    setError(null);
-    try {
-      setDiagnostic(await request());
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setChecking(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void run(diagnose);
-  }, [run]);
-
-  const modelFound = diagnostic?.checks.some(
-    ({ dependency, status }) =>
-      dependency === "whisperModel" && status.state === "available",
-  );
-
-  async function choose(
-    title: string,
-    save: (path: string) => Promise<Diagnostic>,
-  ) {
-    try {
-      const path = await open({ title, multiple: false, directory: false });
-      if (path) await run(() => save(path));
-    } catch (reason) {
-      setError(String(reason));
-    }
-  }
+  const missing = (diagnostic.diagnostic?.checks ?? [])
+    .filter(({ status }) => status.state === "unavailable")
+    .map(({ dependency }) => dependencyTexts[dependency].name);
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex items-center justify-between border-b px-6 py-3">
+      <header className="flex items-center gap-6 border-b px-6 py-3">
         <h1 className="font-heading text-lg font-semibold">clippy</h1>
-        <Button
-          variant="outline"
-          disabled={checking}
-          onClick={() => void run(diagnose)}
-        >
-          {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-          {checking ? "Vérification…" : "Relancer la vérification"}
-        </Button>
+        <nav className="flex gap-1">
+          {(Object.keys(views) as View[]).map((key) => (
+            <Button
+              key={key}
+              variant={key === view ? "secondary" : "ghost"}
+              aria-current={key === view ? "page" : undefined}
+              onClick={() => setView(key)}
+            >
+              {views[key]}
+            </Button>
+          ))}
+        </nav>
       </header>
 
       <main className="flex-1 overflow-y-auto bg-muted/40 p-6">
         <div className="mx-auto flex max-w-6xl flex-col gap-6">
-          {error && (
-            <Alert variant="destructive">
-              <CircleAlert />
-              <AlertTitle>L'opération a échoué</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
+          {view === "project" && (diagnostic.error || missing.length > 0) && (
+            <Alert>
+              <TriangleAlert />
+              <AlertTitle>
+                {diagnostic.error
+                  ? "Les dépendances n'ont pas pu être vérifiées"
+                  : "Certaines fonctions sont indisponibles"}
+              </AlertTitle>
+              <AlertDescription>
+                {diagnostic.error ?? `À compléter : ${missing.join(", ")}.`}
+              </AlertDescription>
+              <AlertAction>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setView("dependencies")}
+                >
+                  Voir
+                </Button>
+              </AlertAction>
             </Alert>
           )}
-
-          {!diagnostic && checking && (
-            <p className="text-muted-foreground">
-              Vérification des dépendances…
-            </p>
-          )}
-
-          {diagnostic && (
-            <div className="grid grid-cols-[1fr_20rem] items-start gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Dépendances</CardTitle>
-                  <CardDescription>
-                    Les outils que clippy utilise sur votre Mac.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <CheckList checks={diagnostic.checks} />
-                </CardContent>
-              </Card>
-
-              <div className="flex flex-col gap-6">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Ce que vous pouvez faire</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <CapabilitySummary capabilities={diagnostic.capabilities} />
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Emplacements</CardTitle>
-                    <CardDescription>
-                      Vos choix sont conservés à la fermeture.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-5">
-                    <LocationField
-                      label="FFmpeg"
-                      path={diagnostic.settings.ffmpegPath}
-                      placeholder="Recherche automatique"
-                      resetLabel="Recherche automatique"
-                      warning={
-                        diagnostic.chosenFfmpegIgnored
-                          ? "Ce fichier n'est pas un FFmpeg utilisable : il est ignoré au profit de la recherche automatique."
-                          : undefined
-                      }
-                      disabled={checking}
-                      onChoose={() =>
-                        void choose("Choisir le programme ffmpeg", setFfmpegPath)
-                      }
-                      onReset={() => void run(() => setFfmpegPath(null))}
-                    />
-                    <LocationField
-                      label="Modèle Whisper"
-                      path={diagnostic.settings.whisperModelPath}
-                      placeholder={
-                        modelFound ? "Modèle du projet" : "Aucun modèle choisi"
-                      }
-                      resetLabel="Retirer mon choix"
-                      disabled={checking}
-                      onChoose={() =>
-                        void choose(
-                          "Choisir le modèle Whisper",
-                          setWhisperModelPath,
-                        )
-                      }
-                      onReset={() => void run(() => setWhisperModelPath(null))}
-                    />
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
+          {view === "project" ? (
+            <ProjectView {...project} />
+          ) : (
+            <DiagnosticView {...diagnostic} />
           )}
         </div>
       </main>
