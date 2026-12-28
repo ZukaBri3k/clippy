@@ -622,6 +622,127 @@ async fn a_word_does_not_stay_during_a_long_silence() {
     assert!((30..=60).contains(&first_end), "{first_end}");
 }
 
+/// The number of times the voice was transcribed.
+fn transcriptions(scene: &Scene) -> usize {
+    scene.received.lock().unwrap().len()
+}
+
+#[tokio::test]
+async fn an_srt_that_covers_a_part_of_the_clip_replaces_the_transcription() {
+    let words = vec![word("Transcription", 2.0, 2.5)];
+    let scene = Scene::new(generate_black, (1.0, 4.0), Ok(words)).await;
+    let srt = "1\n00:00:01,500 --> 00:00:02,000\nBonjour\n";
+    let import = |text| scene.engine.import_transcript(&scene.project.id, text);
+    let transcript = import(srt).unwrap().transcript.unwrap();
+
+    let export = scene.generate().await.unwrap();
+
+    // The times of the SRT start with the source, those of the subtitles with the clip.
+    let shown = appearances(&export.path);
+    let [(15, end)] = shown[..] else {
+        panic!("{shown:?}")
+    };
+    assert!((30..=45).contains(&end), "{end}");
+    assert_eq!(transcriptions(&scene), 0);
+    assert!(!export.approximate_subtitles);
+    let used = scene.engine.jobs().borrow()[0].transcript_id.clone();
+    assert_eq!(used, Some(transcript.id));
+
+    // This one stops just before the clip.
+    import("1\n00:00:00,000 --> 00:00:01,000\nBonjour\n").unwrap();
+    let export = scene.generate().await.unwrap();
+    assert_eq!(appearances(&export.path)[0].0, 60);
+    assert_eq!(transcriptions(&scene), 1);
+}
+
+#[tokio::test]
+async fn only_the_words_of_the_srt_spoken_during_the_clip_are_shown() {
+    let expected = show(&["ef", "gh"]).await;
+    let scene = Scene::new(generate_black, (1.0, 1.5), Ok(vec![])).await;
+    let srt = "1\n00:00:00,500 --> 00:00:01,500\nab cd ef gh\n\n\
+               2\n00:00:01,500 --> 00:00:02,000\nij\n";
+    let id = &scene.project.id;
+    scene.engine.import_transcript(id, srt).unwrap();
+
+    let export = scene.generate().await.unwrap().path;
+
+    assert_eq!(texts(&export)[14], expected);
+}
+
+/// A pasted text is only precise to the second.
+#[tokio::test]
+async fn a_pasted_transcript_gives_way_to_the_transcription() {
+    let words = vec![word("Transcription", 2.0, 2.5)];
+    let scene = Scene::new(generate_black, (0.0, 4.0), Ok(words)).await;
+    let id = &scene.project.id;
+    scene.engine.import_transcript(id, "0:01 Bonjour").unwrap();
+
+    let export = scene.generate().await.unwrap();
+
+    assert_eq!(appearances(&export.path)[0].0, 60);
+    assert_eq!(transcriptions(&scene), 1);
+    assert!(!export.approximate_subtitles);
+}
+
+#[tokio::test]
+async fn without_transcription_the_transcript_is_used_where_it_covers_the_clip() {
+    let without_model = SearchPaths {
+        default_whisper_model: None,
+        ..SearchPaths::system()
+    };
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("data"), without_model);
+    let received = Received::default();
+    let scene = Scene::with_engine(engine, dir, generate_black, (1.0, 4.0), received).await;
+    let id = &scene.project.id;
+
+    for (text, approximate) in [
+        ("0:02 Bonjour", true),
+        ("1\n00:00:02,000 --> 00:00:02,500\nBonjour\n", false),
+    ] {
+        scene.engine.import_transcript(id, text).unwrap();
+        let export = scene.generate().await.unwrap();
+        assert_eq!(export.approximate_subtitles, approximate, "{text}");
+        assert_eq!(appearances(&export.path)[0].0, 30, "{text}");
+    }
+
+    // One clip that is not covered is enough to refuse them all.
+    let draft = ClipDraft {
+        title: "Sans texte".to_owned(),
+        start: 0.0,
+        end: 1.0,
+    };
+    let project = scene.engine.add_clip(id, draft).unwrap();
+    let clips: Vec<String> = project.clips.iter().map(|clip| clip.id.clone()).collect();
+    let before = files(&scene.exports);
+    assert_eq!(
+        scene.engine.generate_clips(id, &clips).await,
+        Err(GenerationError::SubtitlesUnavailable {
+            dependency: Dependency::WhisperModel,
+            problem: Problem::NotChosen,
+        })
+    );
+    assert_eq!(files(&scene.exports), before);
+}
+
+#[tokio::test]
+async fn a_source_without_sound_can_have_the_subtitles_of_its_transcript() {
+    let silent = |output| {
+        generate(
+            "-f lavfi -i color=black:s=270x480:r=30:d=2 -c:v libx264 -pix_fmt yuv420p",
+            output,
+        )
+    };
+    let scene = Scene::new(silent, (0.0, 2.0), Ok(vec![])).await;
+    let id = &scene.project.id;
+    scene.engine.import_transcript(id, "0:01 Bonjour").unwrap();
+
+    let export = scene.generate().await.unwrap();
+
+    assert_eq!(appearances(&export.path)[0].0, 30);
+    assert!(export.approximate_subtitles);
+}
+
 /// The clip is refused with this error, but can be generated without subtitles.
 async fn assert_refused(scene: &Scene, expected: GenerationError) {
     assert_eq!(scene.generate().await, Err(expected));

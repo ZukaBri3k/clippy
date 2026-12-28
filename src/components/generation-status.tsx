@@ -126,6 +126,13 @@ function FinishedExport({ result }: { result: Export }) {
           sous-titres.
         </p>
       )}
+      {result.approximateSubtitles && (
+        <p className="flex items-start gap-2 text-muted-foreground">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+          Les sous-titres viennent du transcript collé, précis à la seconde :
+          ils peuvent être décalés par rapport à la voix.
+        </p>
+      )}
       {failed && (
         <p className="text-destructive">
           Ce fichier ne peut pas être ouvert. Il a peut-être été déplacé ou

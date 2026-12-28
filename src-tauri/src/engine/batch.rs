@@ -11,11 +11,14 @@ use super::project::{Project, RenderSettings};
 
 /// One generation of a clip.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Job {
     /// The clip as it was at the launch, whatever happened to it since.
     pub clip: Clip,
     /// The settings as they were at the launch.
     pub settings: RenderSettings,
+    /// The transcript that the project had at the launch.
+    pub transcript_id: Option<String>,
     pub state: JobState,
 }
 
@@ -102,6 +105,7 @@ impl Queue {
             jobs.extend(clips.clone().map(|clip| Job {
                 clip: clip.clone(),
                 settings: project.render_settings.clone(),
+                transcript_id: project.transcript.as_ref().map(|used| used.id.clone()),
                 state: JobState::Waiting,
             }));
             true

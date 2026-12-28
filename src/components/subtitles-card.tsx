@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { TranscriptSection } from "@/components/transcript-section";
 import { Label } from "@/components/ui/label";
 import type { useProject } from "@/hooks/use-project";
 import {
@@ -42,8 +43,8 @@ export function SubtitlesCard({
       <CardHeader>
         <CardTitle>Sous-titres</CardTitle>
         <CardDescription>
-          La voix est transcrite sur votre Mac, puis le texte est incrusté dans
-          les clips par groupes de mots.
+          Le texte est incrusté dans les clips par groupes de mots. Il vient de
+          votre transcript, ou de la voix transcrite sur votre Mac.
         </CardDescription>
         <CardAction className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
           <div className="flex items-center gap-2">
@@ -77,8 +78,8 @@ export function SubtitlesCard({
           </div>
         </CardAction>
       </CardHeader>
-      {problem && (
-        <CardContent>
+      <CardContent className="flex flex-col gap-4">
+        {problem && (
           <p id={`${id}-problem`} className="flex items-start gap-2 text-sm">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
             <span>
@@ -88,21 +89,33 @@ export function SubtitlesCard({
                 : "Les clips peuvent être générés sans sous-titres."}
             </span>
           </p>
-        </CardContent>
-      )}
+        )}
+        <TranscriptSection project={project} change={change} />
+      </CardContent>
     </Card>
   );
 }
 
-/** Why the subtitles cannot be made for now, or `null` when they can. */
+/** What limits the subtitles for now, or `null` when they can always be made. */
 function describeUnavailable(
   project: Project,
   capabilities: Capabilities | null,
 ): string | null {
-  if (!project.source.hasAudio) {
-    return "Cette vidéo n'a pas de son à transcrire.";
-  }
   // Without FFmpeg nothing can be generated, which is explained elsewhere.
-  if (!capabilities?.generation || capabilities.transcription) return null;
-  return "Les sous-titres sont indisponibles : l'onglet « Dépendances » explique ce qui manque.";
+  if (!capabilities?.generation) return null;
+  if (!capabilities.subtitles) {
+    return "Les sous-titres sont indisponibles : l'onglet « Dépendances » explique ce qui manque.";
+  }
+  if (project.source.hasAudio && capabilities.transcription) return null;
+  const reason = project.source.hasAudio
+    ? "La voix ne peut pas être transcrite : l'onglet « Dépendances » explique ce qui manque."
+    : "Cette vidéo n'a pas de son à transcrire.";
+  switch (project.transcript?.format) {
+    case undefined:
+      return `${reason} Les sous-titres demandent un transcript.`;
+    case "srt":
+      return `${reason} Seuls les clips couverts par le transcript peuvent avoir des sous-titres.`;
+    case "timedText":
+      return `${reason} Seuls les clips couverts par le transcript peuvent avoir des sous-titres, qui seront approximatifs : il n'est précis qu'à la seconde.`;
+  }
 }

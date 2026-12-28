@@ -208,6 +208,31 @@ pub async fn set_subtitles(
     engine.set_subtitles(&project_id, subtitles)
 }
 
+#[tauri::command]
+pub async fn read_transcript_file(
+    engine: State<'_, Engine>,
+    path: PathBuf,
+) -> Result<String, ProjectError> {
+    engine.read_transcript_file(&path)
+}
+
+#[tauri::command]
+pub async fn import_transcript(
+    engine: State<'_, Engine>,
+    project_id: String,
+    text: String,
+) -> Result<Project, ProjectError> {
+    engine.import_transcript(&project_id, &text)
+}
+
+#[tauri::command]
+pub async fn remove_transcript(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Project, ProjectError> {
+    engine.remove_transcript(&project_id)
+}
+
 /// Answers when all the clips are over. The batch goes on if the interface is reloaded.
 #[tauri::command]
 pub async fn generate_clips(

@@ -114,6 +114,16 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Ce fichier ne peut pas être lu",
         text: "Il a été déplacé, est protégé en lecture ou n'est pas un texte. Choisissez un fichier JSON.",
       };
+    case "unreadableTranscriptFile":
+      return {
+        title: "Ce fichier ne peut pas être lu",
+        text: "Il a été déplacé, est protégé en lecture ou n'est pas un texte. Choisissez un fichier SRT ou un texte.",
+      };
+    case "noTranscriptEntry":
+      return {
+        title: "Aucun repère temporel n'a été compris",
+        text: "Chaque passage doit être précédé de son temps, par exemple « 1:05 Bonjour », ou suivre le format SRT. Le transcript du projet n'a pas été modifié.",
+      };
     case "notExported":
       return {
         title: "Les clips n'ont pas pu être exportés",
