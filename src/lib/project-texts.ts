@@ -167,6 +167,10 @@ export const describeNotANumber = (text: string) =>
 export const formatSeconds = (seconds: number) =>
   `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}\u00a0s`;
 
+/** Writes a position that keeps the same width while it changes. */
+export const formatPosition = (seconds: number) =>
+  `${seconds.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}\u00a0s`;
+
 /** Writes a value to be edited in a field, with all its decimals. */
 export const editableSeconds = (seconds: number) =>
   seconds.toLocaleString("fr-FR", {
