@@ -61,8 +61,10 @@ export function ClipForm({
     const result = await save({ title, start, end });
     setSaving(false);
     if (!result.saved) {
+      const fieldErrors =
+        result.refusal?.kind === "invalidClip" ? result.refusal.errors : [];
       const describe = (field: ClipField) =>
-        result.fieldErrors
+        fieldErrors
           .filter((error) => error.field === field)
           .map(describeClipFieldError)
           .join(" ") || undefined;

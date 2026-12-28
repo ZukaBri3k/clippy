@@ -3,6 +3,7 @@
 
 mod clip;
 mod diagnostic;
+mod exchange;
 mod export;
 mod generation;
 mod media_tools;
@@ -12,12 +13,15 @@ mod source;
 mod storage;
 mod whisper_model;
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
+use exchange::ClipList;
+pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
 pub use generation::{GenerationError, Progress};
 pub use media_tools::SearchPaths;
@@ -122,6 +126,32 @@ impl Engine {
 
     pub fn delete_clip(&self, project_id: &str, clip_id: &str) -> Result<Project, ProjectError> {
         self.update_project(project_id, |project| project.delete_clip(clip_id))
+    }
+
+    /// Reads the text of a file, to be given to [`Engine::import_clips`].
+    pub fn read_clips_file(&self, path: &Path) -> Result<String, ProjectError> {
+        fs::read_to_string(path).map_err(|_| ProjectError::UnreadableClipsFile)
+    }
+
+    /// Imports every clip of a text in the exchange format, or none if there is any error.
+    pub fn import_clips(
+        &self,
+        project_id: &str,
+        json: &str,
+        mode: ImportMode,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.import_clips(json, mode))
+    }
+
+    /// Writes the clips in the exchange format. An existing file is replaced.
+    pub fn export_clips(&self, project_id: &str, path: &Path) -> Result<(), ProjectError> {
+        let project =
+            Project::load(&self.data_dir, project_id)?.ok_or(ProjectError::ProjectNotFound)?;
+        storage::write_json(path, &ClipList::new(&project.clips)).map_err(|error| {
+            ProjectError::NotExported {
+                reason: error.to_string(),
+            }
+        })
     }
 
     /// Chooses the folder that receives the exports of the project.

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::clip::{Clip, ClipDraft, ClipFieldError};
+use super::exchange::{self, ImportError, ImportMode};
 use super::source::Source;
 use super::storage;
 
@@ -51,6 +52,14 @@ pub enum ProjectError {
     NotSaved { reason: String },
     /// At least one value of the clip breaks a rule.
     InvalidClip { errors: Vec<ClipFieldError> },
+    /// The imported text is not JSON. The column counts characters, from 1.
+    MalformedImport { line: usize, column: usize },
+    /// At least one imported value breaks a rule. Nothing was imported.
+    InvalidImport { errors: Vec<ImportError> },
+    /// The file to import does not exist, cannot be read or is not a text.
+    UnreadableClipsFile,
+    /// The clips could not be written to the chosen file.
+    NotExported { reason: String },
     /// The clip to change does not exist any more.
     ClipNotFound,
     /// The project to change does not exist any more.
@@ -100,6 +109,28 @@ impl Project {
 
     pub(super) fn delete_clip(&mut self, id: &str) -> Result<(), ProjectError> {
         self.clips.remove(self.clip_index(id)?);
+        Ok(())
+    }
+
+    pub(super) fn import_clips(
+        &mut self,
+        json: &str,
+        mode: ImportMode,
+    ) -> Result<(), ProjectError> {
+        let drafts = exchange::read(json, self.source.duration)?;
+        if mode == ImportMode::Replace {
+            self.clips.clear();
+        }
+        let first = self.clips.len();
+        self.clips.extend(drafts.into_iter().map(|draft| {
+            // Named below, once the titles of all the clips are known.
+            draft.into_clip(uuid::Uuid::new_v4().to_string(), String::new())
+        }));
+        for index in first..self.clips.len() {
+            if self.clips[index].title.is_empty() {
+                self.clips[index].title = self.default_title(index);
+            }
+        }
         Ok(())
     }
 

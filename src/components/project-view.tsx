@@ -70,6 +70,7 @@ export function ProjectView({
             key={project.id}
             project={project}
             change={change}
+            setError={setError}
             generation={generation}
           />
         </>
