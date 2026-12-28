@@ -14,7 +14,6 @@ use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
 use super::subtitles::{self, SubtitleFiles};
-use super::transcript::TranscriptFormat;
 use super::transcription::{self, Transcriber, Word};
 
 /// Format of every export.
@@ -236,7 +235,8 @@ impl Generator {
         transcription::extract_audio(&self.ffmpeg.path, source, clip.start, duration, &audio)
             .await?;
         let language = project.render_settings.subtitles.language;
-        transcriber.transcribe(&audio, language).await
+        let words = transcriber.transcribe(&audio, language).await?;
+        Ok(subtitles::without_stretching(words))
     }
 
     /// Writes the technical log of a failure.
@@ -286,7 +286,7 @@ pub(super) fn given_words(project: &Project, clip: &Clip) -> Option<GivenWords> 
     let words = transcript.words(clip.start, clip.end - clip.start);
     (!words.is_empty()).then_some(GivenWords {
         words,
-        approximate: transcript.format == TranscriptFormat::TimedText,
+        approximate: transcript.is_approximate(),
     })
 }
 

@@ -669,6 +669,48 @@ async fn only_the_words_of_the_srt_spoken_during_the_clip_are_shown() {
     assert_eq!(texts(&export)[14], expected);
 }
 
+/// The text of an SRT can stay long after it was said, or be spoken very slowly.
+#[tokio::test]
+async fn an_srt_entry_longer_than_its_words_covers_the_clip_until_its_end() {
+    let words = vec![word("Transcription", 0.0, 0.5)];
+    let scene = Scene::new(generate_black, (2.5, 3.5), Ok(words)).await;
+    let id = &scene.project.id;
+    for text in ["Oui", "Bonjour à tous"] {
+        let srt = format!("1\n00:00:00,000 --> 00:00:04,000\n{text}\n");
+        scene.engine.import_transcript(id, &srt).unwrap();
+
+        let export = scene.generate().await.unwrap();
+
+        let shown = appearances(&export.path);
+        // A word mostly spoken before the clip is left out.
+        assert!(matches!(shown[..], [(0..=6, 30)]), "{text} : {shown:?}");
+    }
+    assert_eq!(transcriptions(&scene), 0);
+}
+
+#[tokio::test]
+async fn the_text_is_chosen_for_each_clip_of_a_batch() {
+    let words = vec![word("Transcription", 0.5, 1.0)];
+    let scene = Scene::new(generate_black, (0.0, 1.0), Ok(words)).await;
+    let id = &scene.project.id;
+    let srt = "1\n00:00:00,000 --> 00:00:01,000\nBonjour\n";
+    scene.engine.import_transcript(id, srt).unwrap();
+    let draft = ClipDraft {
+        title: "La suite".to_owned(),
+        start: 1.0,
+        end: 2.0,
+    };
+    let project = scene.engine.add_clip(id, draft).unwrap();
+    let clips: Vec<String> = project.clips.iter().map(|clip| clip.id.clone()).collect();
+
+    scene.engine.generate_clips(id, &clips).await.unwrap();
+
+    let first = |name| appearances(&scene.exports.join(name))[0].0;
+    assert_eq!(first("001_le-but.mp4"), 0);
+    assert_eq!(first("002_la-suite.mp4"), 15);
+    assert_eq!(transcriptions(&scene), 1);
+}
+
 /// A pasted text is only precise to the second.
 #[tokio::test]
 async fn a_pasted_transcript_gives_way_to_the_transcription() {

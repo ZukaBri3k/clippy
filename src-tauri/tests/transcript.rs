@@ -134,6 +134,22 @@ async fn the_lines_of_an_srt_that_are_not_understood_are_listed_with_their_posit
 }
 
 #[tokio::test]
+async fn an_srt_without_any_right_arrow_is_not_taken_for_a_pasted_text() {
+    let scene = Scene::new().await;
+
+    let result = scene.engine.import_transcript(
+        &scene.id,
+        "1\n00:00:01,000 -> 00:00:02,000\nUn\n\n2\n00:00:03,000 -> 00:00:04,000\nDeux\n",
+    );
+
+    let Err(ProjectError::NoTranscriptEntry { ignored }) = result else {
+        panic!("{result:?}")
+    };
+    let lines: Vec<usize> = ignored.iter().map(|line| line.line).collect();
+    assert_eq!(lines, [2, 3, 6, 7]);
+}
+
+#[tokio::test]
 async fn the_usual_variants_of_srt_are_understood() {
     let scene = Scene::new().await;
 

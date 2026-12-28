@@ -40,41 +40,47 @@ pub struct IgnoredLine {
     pub text: String,
 }
 
-/// The longest a word of an SRT is taken to last, in seconds: the text can stay after it.
-const MAX_WORD_SECONDS: f64 = 1.5;
-/// The same when the end of the entry is not known, so may be long after the last word.
+/// The longest a word is taken to last, in seconds, when the end of its entry is not known:
+/// the next one can start long after the last word.
 const USUAL_WORD_SECONDS: f64 = 0.6;
+/// How much of a word must be in the clip, in seconds, when it is less than half of it.
+const ENOUGH_SECONDS: f64 = 0.5;
 
 impl Transcript {
+    /// Whether its times are too rough for subtitles: the transcription is better.
+    pub(super) fn is_approximate(&self) -> bool {
+        self.format == TranscriptFormat::TimedText
+    }
+
     /// The words spoken from `start` and during `duration`, in seconds, with the times of a
     /// clip that starts there. Within an entry, they are spread according to their length.
     pub(super) fn words(&self, start: f64, duration: f64) -> Vec<Word> {
         let mut words = Vec::new();
         for entry in &self.entries {
             let texts: Vec<&str> = entry.text.split_whitespace().collect();
-            let longest = match (self.format, entry.end) {
-                (TranscriptFormat::Srt, Some(_)) => MAX_WORD_SECONDS,
-                _ => USUAL_WORD_SECONDS,
+            let usual = USUAL_WORD_SECONDS * texts.len() as f64;
+            let length = match entry.end {
+                Some(end) if self.is_approximate() => usual.min(end - entry.start),
+                Some(end) => end - entry.start,
+                None => usual,
             };
-            let mut length = longest * texts.len() as f64;
-            if let Some(end) = entry.end {
-                length = length.min(end - entry.start);
-            }
             // The space counts too: even the shortest word takes time.
             let weight = |text: &str| text.chars().count() as f64 + 1.0;
             let total: f64 = texts.iter().map(|text| weight(text)).sum();
             let mut position = entry.start - start;
             for text in texts {
-                let end = position + length * weight(text) / total;
-                // A word cut by a limit of the clip belongs to the side that has most of it.
-                if (0.0..duration).contains(&((position + end) / 2.0)) {
-                    words.push(Word {
-                        text: text.to_owned(),
-                        start: position.max(0.0),
-                        end: end.min(duration),
-                    });
+                let word_length = length * weight(text) / total;
+                let word = Word {
+                    text: text.to_owned(),
+                    start: position.max(0.0),
+                    end: (position + word_length).min(duration),
+                };
+                // A short word cut by a limit of the clip belongs to the side that has most
+                // of it.
+                if word.end - word.start >= ENOUGH_SECONDS.min(word_length / 2.0) {
+                    words.push(word);
                 }
-                position = end;
+                position += word_length;
             }
         }
         words
@@ -87,7 +93,7 @@ pub(super) fn read(text: &str) -> Result<Transcript, Vec<IgnoredLine>> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.trim_start_matches('\u{feff}');
     let lines: Vec<&str> = text.split('\n').map(str::trim).collect();
-    let format = if lines.iter().any(|line| starts_period(line)) {
+    let format = if lines.iter().any(|line| is_srt(line)) {
         TranscriptFormat::Srt
     } else {
         TranscriptFormat::TimedText
@@ -146,10 +152,16 @@ fn read_srt(lines: &[&str]) -> (Vec<TranscriptEntry>, Vec<usize>) {
     (entries, ignored)
 }
 
-/// Whether this line begins with `00:00:01,500 -->`.
-fn starts_period(line: &str) -> bool {
-    line.split_once("-->")
-        .is_some_and(|(start, _)| read_time(start.trim()).is_some())
+/// Whether this line gives the times of an SRT entry, even with a wrong arrow or end.
+fn is_srt(line: &str) -> bool {
+    let is_time = |text: &str| read_time(text.trim()).is_some();
+    let starts_period = line
+        .split_once("-->")
+        .is_some_and(|(start, _)| is_time(start));
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    let has_two_times = matches!(parts[..], [start, _, end, ..]
+        if start.contains([',', '.']) && is_time(start) && is_time(end));
+    starts_period || has_two_times
 }
 
 /// Whether this line is meant to give the times of an entry, even with a mistake.

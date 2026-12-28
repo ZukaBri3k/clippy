@@ -1,12 +1,10 @@
-import { useId, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { CircleAlert, FileText, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { FileText, TriangleAlert } from "lucide-react";
 
+import { TextImport } from "@/components/text-import";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import type { ChangeResult, useProject } from "@/hooks/use-project";
+import type { useProject } from "@/hooks/use-project";
 import {
   importTranscript,
   readTranscriptFile,
@@ -15,11 +13,7 @@ import {
   type Project,
   type Transcript,
 } from "@/lib/engine";
-import {
-  describeProjectError,
-  formatDuration,
-  type ErrorText,
-} from "@/lib/project-texts";
+import { formatDuration } from "@/lib/project-texts";
 
 const example = `0:00 Bonjour à tous
 0:04 Aujourd'hui, on parle des baleines
@@ -68,8 +62,25 @@ export function TranscriptSection({
         )}
       </div>
       {importing && (
-        <TranscriptImport
-          save={(text) => change(() => importTranscript(project.id, text))}
+        <TextImport
+          label="Collez un transcript avec ses repères temporels, ou choisissez un fichier SRT"
+          example={example}
+          file={{
+            title: "Choisir un transcript",
+            filter: { name: "Transcript", extensions: ["srt", "txt"] },
+            read: readTranscriptFile,
+          }}
+          describeDetails={(refusal) =>
+            refusal.kind === "noTranscriptEntry" && (
+              <IgnoredLines lines={refusal.ignored} />
+            )
+          }
+          actions={[
+            {
+              label: "Importer",
+              save: (text) => change(() => importTranscript(project.id, text)),
+            },
+          ]}
           onClose={() => setImporting(false)}
         />
       )}
@@ -91,114 +102,6 @@ export function TranscriptSection({
         </Alert>
       )}
     </section>
-  );
-}
-
-/** A file is shown before it is imported, so that it can be corrected on the spot. */
-function TranscriptImport({
-  save,
-  onClose,
-}: {
-  save: (text: string) => Promise<ChangeResult>;
-  onClose: () => void;
-}) {
-  const id = useId();
-  const [text, setText] = useState("");
-  const [error, setError] = useState<
-    (ErrorText & { lines?: IgnoredLine[] }) | null
-  >(null);
-  const [busy, setBusy] = useState(false);
-
-  async function chooseFile() {
-    setBusy(true);
-    try {
-      const path = await open({
-        title: "Choisir un transcript",
-        multiple: false,
-        directory: false,
-        filters: [{ name: "Transcript", extensions: ["srt", "txt"] }],
-      });
-      if (path) {
-        setText(await readTranscriptFile(path));
-        setError(null);
-      }
-    } catch (reason) {
-      setError(describeProjectError(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    const result = await save(text);
-    setBusy(false);
-    if (result.saved) {
-      onClose();
-    } else if (result.refusal) {
-      setError({
-        ...describeProjectError(result.refusal),
-        lines:
-          result.refusal.kind === "noTranscriptEntry"
-            ? result.refusal.ignored
-            : undefined,
-      });
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3">
-      <div className="flex items-end justify-between gap-3">
-        <Label htmlFor={`${id}-text`}>
-          Collez un transcript avec ses repères temporels, ou choisissez un
-          fichier SRT
-        </Label>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => void chooseFile()}
-        >
-          Choisir un fichier…
-        </Button>
-      </div>
-      <Textarea
-        id={`${id}-text`}
-        className="h-48 resize-y font-mono"
-        value={text}
-        placeholder={example}
-        spellCheck={false}
-        autoCorrect="off"
-        autoCapitalize="off"
-        autoFocus
-        readOnly={busy}
-        aria-invalid={error !== null}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(event) => setText(event.target.value)}
-      />
-      {error && (
-        <Alert id={`${id}-error`} variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{error.title}</AlertTitle>
-          <AlertDescription className="min-w-0 break-words">
-            <p>{error.text}</p>
-            {error.lines && <IgnoredLines lines={error.lines} />}
-          </AlertDescription>
-        </Alert>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy || text.trim() === ""}
-          onClick={() => void submit()}
-        >
-          Importer
-        </Button>
-        <Button variant="ghost" disabled={busy} onClick={onClose}>
-          Annuler
-        </Button>
-      </div>
-    </div>
   );
 }
 
