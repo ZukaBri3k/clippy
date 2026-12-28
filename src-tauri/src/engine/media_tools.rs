@@ -8,6 +8,10 @@ use tokio::process::Command;
 /// launch after an installation, which macOS slows down while it checks the binary.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 
+const MINIMUM_VERSION: u32 = 8;
+/// The libavutil version released with FFmpeg 8.0.
+const MINIMUM_LIBAVUTIL_VERSION: u32 = 60;
+
 /// Where FFmpeg and FFprobe are searched when the user has not chosen a location.
 #[derive(Debug, Clone, Default)]
 pub struct SearchPaths {
@@ -45,6 +49,8 @@ impl SearchPaths {
 pub(super) struct Tool {
     pub path: PathBuf,
     pub version: String,
+    /// Whether this is version 8 or later.
+    pub supported: bool,
 }
 
 /// Returns the first FFmpeg that runs: the preferred path, then the search locations.
@@ -61,29 +67,56 @@ pub(super) async fn find_ffprobe(search: &SearchPaths, ffmpeg: Option<&Path>) ->
 
 async fn find(name: &str, search: &SearchPaths, preferred: Option<PathBuf>) -> Option<Tool> {
     for path in preferred.into_iter().chain(search.candidates(name)) {
-        if let Some(version) = read_version(&path, name).await {
-            return Some(Tool { path, version });
+        let Some(output) = query(&path, &["-version"]).await else {
+            continue;
+        };
+        if let Some(version) = read_version(&output, name) {
+            return Some(Tool {
+                supported: is_supported(&version, &output),
+                path,
+                version,
+            });
         }
     }
     None
 }
 
 /// Reads `9.1` from `ffmpeg version 9.1 Copyright (c) …`.
-async fn read_version(path: &Path, name: &str) -> Option<String> {
-    let output = query(path, &["-version"]).await?;
+fn read_version(output: &str, name: &str) -> Option<String> {
     let rest = output.strip_prefix(name)?.strip_prefix(" version ")?;
     rest.split_whitespace().next().map(str::to_owned)
 }
 
+/// Reads the major version of `9.1`, or of `n9.1` as some builds write it. Development
+/// builds are named after a commit or a date (`2026-12-01-git-…`), so they are judged by
+/// their libavutil version.
+fn is_supported(version: &str, output: &str) -> bool {
+    match leading_number(version.trim_start_matches('n')) {
+        Some(major) if major < 1000 => major >= MINIMUM_VERSION,
+        _ => output
+            .lines()
+            .find_map(|line| line.strip_prefix("libavutil"))
+            .and_then(|versions| leading_number(versions.trim_start()))
+            .is_some_and(|major| major >= MINIMUM_LIBAVUTIL_VERSION),
+    }
+}
+
+/// Reads the number before the first dot. A commit such as `2024abc` is not one.
+fn leading_number(text: &str) -> Option<u32> {
+    text.split(['.', '-']).next()?.parse().ok()
+}
+
 /// Lists the names printed by `-encoders` or `-filters`: the second column of each line.
-pub(super) async fn list_names(path: &Path, listing: &str) -> Vec<String> {
-    query(path, &["-hide_banner", listing])
-        .await
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| line.split_whitespace().nth(1))
-        .map(str::to_owned)
-        .collect()
+/// `None` means that FFmpeg did not answer, which says nothing about its capabilities.
+pub(super) async fn list_names(path: &Path, listing: &str) -> Option<Vec<String>> {
+    let output = query(path, &["-hide_banner", listing]).await?;
+    Some(
+        output
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 async fn query(path: &Path, args: &[&str]) -> Option<String> {

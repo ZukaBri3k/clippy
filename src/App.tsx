@@ -123,7 +123,7 @@ function App() {
                       resetLabel="Recherche automatique"
                       warning={
                         diagnostic.chosenFfmpegIgnored
-                          ? "Ce fichier n'est pas un FFmpeg utilisable. La recherche automatique a pris le relais."
+                          ? "Ce fichier n'est pas un FFmpeg utilisable : il est ignoré au profit de la recherche automatique."
                           : undefined
                       }
                       disabled={checking}

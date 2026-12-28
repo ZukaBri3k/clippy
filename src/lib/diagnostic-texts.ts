@@ -57,7 +57,7 @@ export function describeProblem(problem: Problem): {
       return {
         title: "Introuvable",
         remedy: {
-          text: "Installez ffmpeg-full avec Homebrew, puis relancez la vérification. S'il est déjà installé ailleurs, indiquez son emplacement.",
+          text: "Installez ffmpeg-full avec Homebrew, puis relancez la vérification. S'il est déjà installé ailleurs, choisissez le programme ffmpeg dans « Emplacements » : FFprobe est cherché dans le même dossier.",
           command: installFfmpeg,
         },
       };
@@ -74,11 +74,19 @@ export function describeProblem(problem: Problem): {
           command: installFfmpeg,
         },
       };
+    case "queryFailed":
+      return {
+        title: "Vérification impossible",
+        remedy: {
+          text: "FFmpeg n'a pas répondu correctement. Relancez la vérification ; si le problème persiste, réinstallez ffmpeg-full.",
+          command: "brew reinstall ffmpeg-full",
+        },
+      };
     case "unsupportedVersion":
       return {
         title: `Version ${problem.version} non prise en charge`,
         remedy: {
-          text: `La version 8 ou une version plus récente est nécessaire. FFmpeg utilisé : ${problem.path}`,
+          text: `La version 8 ou une version plus récente est nécessaire. FFmpeg utilisé : ${problem.path}. Installez ffmpeg-full. Si vous avez choisi ce FFmpeg vous-même, revenez ensuite à la recherche automatique.`,
           command: installFfmpeg,
         },
       };
@@ -103,6 +111,14 @@ export function describeProblem(problem: Problem): {
       return {
         title: "Ce fichier n'est pas un modèle Whisper",
         remedy: chooseModel,
+      };
+    case "incompleteModel":
+      return {
+        title: "Ce modèle est incomplet",
+        remedy: {
+          ...chooseModel,
+          text: `Son téléchargement a sans doute été interrompu. ${chooseModel.text}`,
+        },
       };
     case "englishOnlyModel":
       return {

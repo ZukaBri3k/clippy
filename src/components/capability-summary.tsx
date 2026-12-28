@@ -1,5 +1,4 @@
-import { CircleCheck, CircleX } from "lucide-react";
-
+import { StatusIcon } from "@/components/status-icon";
 import type { Capabilities } from "@/lib/engine";
 
 const labels: Record<keyof Capabilities, string> = {
@@ -17,11 +16,7 @@ export function CapabilitySummary({
     <ul className="flex flex-col gap-3 text-sm">
       {(Object.keys(labels) as (keyof Capabilities)[]).map((key) => (
         <li key={key} className="flex items-start gap-2">
-          {capabilities[key] ? (
-            <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-          ) : (
-            <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" />
-          )}
+          <StatusIcon ok={capabilities[key]} />
           <span>
             {labels[key]}
             <span className="block text-xs text-muted-foreground">

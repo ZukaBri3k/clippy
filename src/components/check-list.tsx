@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CircleCheck, CircleX, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 
+import { StatusIcon } from "@/components/status-icon";
 import { Button } from "@/components/ui/button";
 import {
   dependencyTexts,
@@ -25,11 +26,7 @@ function CheckItem({ check: { dependency, impact, status } }: { check: Check }) 
 
   return (
     <li className="flex gap-3 py-3 first:pt-0 last:pb-0">
-      {available ? (
-        <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-      ) : (
-        <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" />
-      )}
+      <StatusIcon ok={available} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
           <span className="font-medium">{name}</span>

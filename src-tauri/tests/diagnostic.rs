@@ -60,13 +60,47 @@ esac
     dir.join("ffmpeg")
 }
 
-/// Writes the header of a whisper.cpp model: the ggml magic, then the vocabulary size.
+/// Adds a line at the start of an installed program, to change how it answers.
+fn prepend_to_script(program: &Path, line: &str) {
+    let script = std::fs::read_to_string(program).unwrap();
+    let script = script.replacen("#!/bin/sh\n", &format!("#!/bin/sh\n{line}\n"), 1);
+    std::fs::write(program, script).unwrap();
+}
+
+/// Writes the smallest complete whisper.cpp model: every section of the format, with one
+/// token and one tensor. It is well formed, but it cannot transcribe anything.
 fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
+    let mut bytes = b"lmgg".to_vec();
+    let numbers = |values: &[i32]| {
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    bytes.extend(numbers(&[
+        vocabulary, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1,
+    ]));
+    bytes.extend(numbers(&[1, 2, 0, 0])); // mel filters: 1 × 2 numbers
+    bytes.extend(numbers(&[1, 2])); // one token of two bytes
+    bytes.extend(b"ab");
+    bytes.extend(numbers(&[2, 4, 1, 3, 2])); // tensor of 3 × 2 half-precision numbers
+    bytes.extend(b"name");
+    bytes.extend([0; 12]);
+
     let path = dir.join("modèle d'essai.bin");
-    let mut bytes = 0x6767_6d6c_u32.to_le_bytes().to_vec();
-    bytes.extend(vocabulary.to_le_bytes());
     std::fs::write(&path, bytes).unwrap();
     path
+}
+
+/// Fails with an explicit message when the machine has no complete FFmpeg.
+fn require_complete_ffmpeg(diagnostic: &Diagnostic) {
+    for check in &diagnostic.checks {
+        assert!(
+            check.dependency == Dependency::WhisperModel
+                || matches!(check.status, Status::Available { .. }),
+            "Ce test demande un FFmpeg complet (brew install ffmpeg-full) : {check:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -79,13 +113,19 @@ async fn a_complete_ffmpeg_and_a_model_make_everything_available() {
 
     let diagnostic = engine.diagnose().await;
 
-    for check in &diagnostic.checks {
-        assert!(
-            matches!(check.status, Status::Available { .. }),
-            "Ce test demande un FFmpeg complet (brew install ffmpeg-full) : {check:?}"
-        );
-    }
-    assert_eq!(diagnostic.checks.len(), 7);
+    require_complete_ffmpeg(&diagnostic);
+    assert!(matches!(
+        status(&diagnostic, Dependency::WhisperModel),
+        Status::Available { .. }
+    ));
+    assert_eq!(
+        diagnostic.capabilities,
+        Capabilities {
+            generation: true,
+            subtitles: true,
+            transcription: true
+        }
+    );
 }
 
 #[tokio::test]
@@ -120,6 +160,7 @@ async fn without_a_model_subtitles_need_a_transcript() {
     let engine = Engine::open(data.path(), system_search());
 
     let not_chosen = engine.diagnose().await;
+    require_complete_ffmpeg(&not_chosen);
     engine
         .set_whisper_model_path(Some(data.path().join("absent.bin")))
         .unwrap();
@@ -181,7 +222,8 @@ async fn an_ffmpeg_without_the_filters_still_exports_without_subtitles() {
 
     for (dependency, impact) in [
         (Dependency::AssFilter, Impact::SubtitlesUnavailable),
-        (Dependency::WhisperFilter, Impact::TranscriptRequired),
+        // A transcript is useless as long as subtitles cannot be drawn.
+        (Dependency::WhisperFilter, Impact::SubtitlesUnavailable),
     ] {
         assert_eq!(problem(&diagnostic, dependency), &Problem::NotIncluded);
         let check = diagnostic
@@ -281,4 +323,65 @@ async fn chosen_locations_survive_a_restart() {
         status(&diagnostic, Dependency::WhisperModel),
         Status::Available { .. }
     ));
+}
+
+#[tokio::test]
+async fn an_interrupted_model_download_is_refused() {
+    let data = TempDir::new().unwrap();
+    let engine = Engine::open(data.path(), SearchPaths::default());
+    let model = write_model(data.path(), 51866);
+    let complete = std::fs::read(&model).unwrap();
+    engine.set_whisper_model_path(Some(model.clone())).unwrap();
+
+    for length in [8, 60, complete.len() - 1] {
+        std::fs::write(&model, &complete[..length]).unwrap();
+        assert_eq!(
+            problem(&engine.diagnose().await, Dependency::WhisperModel),
+            &Problem::IncompleteModel,
+            "{length} bytes out of {}",
+            complete.len()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_development_build_is_judged_by_its_library_version() {
+    // FFmpeg 7 contains libavutil 59, FFmpeg 8 contains libavutil 60.
+    for (libavutil, supported) in [(59, false), (60, true)] {
+        let data = TempDir::new().unwrap();
+        let ffmpeg = install_basic_ffmpeg(data.path(), "N-121000-gabcdef0123");
+        prepend_to_script(
+            &ffmpeg,
+            &format!(
+                r#"case "$*" in *-version*) trap 'echo "libavutil      {libavutil}.  8.100 / {libavutil}.  8.100"' EXIT ;; esac"#
+            ),
+        );
+        let search = SearchPaths {
+            known_dirs: vec![data.path().into()],
+            ..SearchPaths::default()
+        };
+
+        let diagnostic = Engine::open(data.path(), search).diagnose().await;
+
+        assert_eq!(diagnostic.capabilities.generation, supported);
+    }
+}
+
+#[tokio::test]
+async fn a_capability_that_cannot_be_read_is_not_reported_as_missing() {
+    let data = TempDir::new().unwrap();
+    let ffmpeg = install_basic_ffmpeg(data.path(), "8.0");
+    prepend_to_script(&ffmpeg, r#"case "$*" in *-encoders*) exit 1 ;; esac"#);
+    let search = SearchPaths {
+        known_dirs: vec![data.path().into()],
+        ..SearchPaths::default()
+    };
+
+    let diagnostic = Engine::open(data.path(), search).diagnose().await;
+
+    assert_eq!(
+        problem(&diagnostic, Dependency::Libx264),
+        &Problem::QueryFailed
+    );
+    assert!(!diagnostic.capabilities.generation);
 }

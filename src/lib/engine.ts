@@ -20,11 +20,13 @@ export type Problem =
   | { kind: "notFound" }
   | { kind: "ffmpegNotFound" }
   | { kind: "notIncluded" }
+  | { kind: "queryFailed" }
   | { kind: "unsupportedVersion"; path: string; version: string }
   | { kind: "notChosen" }
   | { kind: "fileNotFound" }
   | { kind: "fileUnreadable" }
   | { kind: "notAWhisperModel" }
+  | { kind: "incompleteModel" }
   | { kind: "englishOnlyModel" };
 
 export type Status =
