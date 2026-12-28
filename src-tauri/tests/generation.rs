@@ -583,3 +583,65 @@ fn set_writable(dir: &Path, writable: bool) {
     let mode = if writable { 0o755 } else { 0o555 };
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
 }
+
+#[tokio::test]
+async fn a_clip_before_the_first_image_shows_that_image() {
+    let late = |output| {
+        generate(
+            "-f lavfi -i sine=d=3 -itsoffset 2 -f lavfi -i color=white:s=320x180:r=25:d=2 \
+             -map 1 -map 0 -c:v libx264 -pix_fmt yuv420p -c:a aac",
+            output,
+        )
+    };
+    let scene = Scene::new(late, 0.0, 1.0).await;
+
+    let export = scene.generate(0).await.unwrap().path;
+
+    let images = brightness(&export);
+    assert_eq!(images.len(), 30);
+    assert!(images.iter().all(|image| *image > 200), "{images:?}");
+}
+
+/// Some phones record brightness from 0 to 255 instead of 16 to 235.
+#[tokio::test]
+async fn a_full_range_source_gives_a_standard_export() {
+    let full_range = |output| {
+        generate(
+            "-f lavfi -i testsrc2=s=320x240:r=25:d=0.4 -vf scale=out_range=pc,format=yuvj420p \
+             -c:v libx264 -color_range pc",
+            output,
+        )
+    };
+    let scene = Scene::new(full_range, 0.0, 0.4).await;
+    let format = "stream=pix_fmt";
+    assert_eq!(
+        probe(&scene.project.source.path, format),
+        ["pix_fmt=yuvj420p"]
+    );
+
+    let export = scene.generate(0).await.unwrap().path;
+
+    assert_eq!(probe(&export, format), ["pix_fmt=yuv420p"]);
+}
+
+#[tokio::test]
+async fn only_one_clip_is_rendered_at_a_time() {
+    let scene = Scene::new(generate_video, 0.0, 1.0).await;
+    let (project, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let received = std::sync::Mutex::new(Vec::new());
+    let generate = |name: &'static str| {
+        let received = &received;
+        scene.engine.generate_clip(project, clip, move |progress| {
+            if progress != Progress::Preparation {
+                received.lock().unwrap().push(name);
+            }
+        })
+    };
+
+    let (first, second) = tokio::join!(generate("first"), generate("second"));
+
+    assert_ne!(first.unwrap().path, second.unwrap().path);
+    let mut order = received.into_inner().unwrap();
+    order.dedup();
+    assert_eq!(order.len(), 2, "{order:?}");
+}

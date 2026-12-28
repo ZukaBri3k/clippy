@@ -9,6 +9,7 @@ use super::clip::Clip;
 use super::export::{self, Export};
 use super::media_tools;
 use super::project::{Project, ProjectError};
+use super::source::Source;
 
 /// Format of every export.
 pub(super) const WIDTH: u32 = 1080;
@@ -112,7 +113,7 @@ pub(super) async fn run(
     let frames = frame_count(clip);
     let duration = f64::from(frames) / f64::from(FRAME_RATE);
     on_progress(Progress::Rendering { ratio: 0.0 });
-    let arguments = render_arguments(&source.path, source.has_audio, clip.start, frames);
+    let arguments = render_arguments(source, clip.start, frames, duration);
     media_tools::render(ffmpeg, &arguments, &rendered, |seconds| {
         let ratio = (seconds / duration).clamp(0.0, 1.0);
         on_progress(Progress::Rendering { ratio });
@@ -138,19 +139,18 @@ fn frame_count(clip: &Clip) -> u32 {
 }
 
 /// Everything FFmpeg needs except the output file. The arguments never go through a shell.
-fn render_arguments(source: &Path, has_audio: bool, start: f64, frames: u32) -> Vec<String> {
-    let duration = f64::from(frames) / f64::from(FRAME_RATE);
+/// `duration` is the one of these `frames`, in seconds.
+fn render_arguments(source: &Source, start: f64, frames: u32, duration: f64) -> Vec<String> {
     // Reading starts at the key image before the clip, with negative times. `fps` then
     // begins with the image displayed at `start`, even if it appeared long before, as in
     // the recording of a still screen. For the same reason the last image is held.
     let video_filter = [
-        format!("trim=end={duration}"),
         format!("fps={FRAME_RATE}:start_time=0"),
         "tpad=stop_mode=clone:stop=-1".to_owned(),
         // The largest centred 9:16 zone of the displayed image, whose pixels may not be
         // square. FFmpeg has already applied the rotation.
         format!("crop=w='min(iw,ih*{WIDTH}/{HEIGHT}/sar)':h='min(ih,iw*sar*{HEIGHT}/{WIDTH})'"),
-        format!("scale={WIDTH}:{HEIGHT}"),
+        format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
         "setsar=1".to_owned(),
         "format=yuv420p".to_owned(),
     ]
@@ -165,8 +165,8 @@ fn render_arguments(source: &Path, has_audio: bool, start: f64, frames: u32) -> 
     arguments.push(start.to_string());
     arguments.push("-i".to_owned());
     // The path was read from a JSON project file: it is valid Unicode.
-    arguments.push(source.to_string_lossy().into_owned());
-    if !has_audio {
+    arguments.push(source.path.to_string_lossy().into_owned());
+    if !source.has_audio {
         let silence = format!("anullsrc=r={SAMPLE_RATE}:cl=stereo");
         arguments.extend(["-f", "lavfi", "-i", &silence].map(str::to_owned));
     }
@@ -178,7 +178,7 @@ fn render_arguments(source: &Path, has_audio: bool, start: f64, frames: u32) -> 
             "-map",
             "0:V:0",
             "-map",
-            if has_audio { "0:a:0" } else { "1:a:0" },
+            if source.has_audio { "0:a:0" } else { "1:a:0" },
             "-vf",
             &video_filter,
             "-frames:v",

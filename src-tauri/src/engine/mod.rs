@@ -33,6 +33,8 @@ pub struct Engine {
     settings: Mutex<Settings>,
     /// Held while a project file is read, changed and written back.
     project_changes: Mutex<()>,
+    /// Held while a clip is generated: the next one waits for its turn.
+    generation: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -44,6 +46,7 @@ impl Engine {
             data_dir,
             search,
             project_changes: Mutex::new(()),
+            generation: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -142,6 +145,7 @@ impl Engine {
         on_progress: impl Fn(Progress),
     ) -> Result<Export, GenerationError> {
         on_progress(Progress::Preparation);
+        let _generating = self.generation.lock().await;
         let project =
             Project::load(&self.data_dir, project_id)?.ok_or(ProjectError::ProjectNotFound)?;
         let Tools {

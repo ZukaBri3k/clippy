@@ -93,6 +93,7 @@ struct Stream {
     duration: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+    pix_fmt: Option<String>,
     avg_frame_rate: Option<String>,
     sample_rate: Option<String>,
     channels: Option<u32>,
@@ -112,7 +113,7 @@ impl Stream {
 pub(super) async fn verify(ffprobe: &Path, file: &Path, duration: f64) -> Result<(), String> {
     let report = media_tools::probe(ffprobe, file)
         .await
-        .ok_or("FFprobe cannot read the file")?;
+        .ok_or("FFprobe ne peut pas lire le fichier")?;
     let report: Report = serde_json::from_str(&report).map_err(|error| error.to_string())?;
     let [video, audio] = &report.streams[..] else {
         return Err(format!("{report:?}"));
@@ -124,6 +125,7 @@ pub(super) async fn verify(ffprobe: &Path, file: &Path, duration: f64) -> Result
         .any(|name| name == "mp4")
         && video.codec_name.as_deref() == Some("h264")
         && (video.width, video.height) == (Some(WIDTH), Some(HEIGHT))
+        && video.pix_fmt.as_deref() == Some("yuv420p")
         && video.avg_frame_rate == Some(format!("{FRAME_RATE}/1"))
         && audio.codec_name.as_deref() == Some("aac")
         && audio.sample_rate == Some(SAMPLE_RATE.to_string())
@@ -131,10 +133,12 @@ pub(super) async fn verify(ffprobe: &Path, file: &Path, duration: f64) -> Result
         && video.lasts(duration)
         && audio.lasts(duration);
     if !expected {
-        return Err(format!("{duration} s expected: {report:?}"));
+        return Err(format!(
+            "durée attendue : {duration} s, fichier obtenu : {report:?}"
+        ));
     }
     if !media_tools::can_decode(ffprobe, file, video.index).await {
-        return Err("The image cannot be decoded".to_owned());
+        return Err("l'image ne peut pas être décodée".to_owned());
     }
     Ok(())
 }
