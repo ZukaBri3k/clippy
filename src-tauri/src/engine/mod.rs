@@ -13,6 +13,7 @@ mod settings;
 mod source;
 mod storage;
 mod whisper_model;
+mod youtube;
 
 use std::fs;
 use std::io;
@@ -23,8 +24,8 @@ use tokio::sync::oneshot;
 
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
-use download::Download;
 pub use download::ImportProgress;
+use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
@@ -88,7 +89,7 @@ impl Engine {
         Ok(project)
     }
 
-    /// Downloads the video at this address into the application data, then creates a project
+    /// Downloads the video at this address, a file or a YouTube video, into the application data, then creates a project
     /// from it like [`Engine::create_project`] does. An import in progress is cancelled.
     pub async fn create_project_from_url(
         &self,
@@ -99,7 +100,7 @@ impl Engine {
         *self.current_import.lock().unwrap() = Some(current);
 
         // Dropping an import that is not finished deletes its file.
-        let (mut download, mut source) = tokio::select! {
+        let (mut download, mut source, reference) = tokio::select! {
             biased;
             _ = cancelled => return Err(ProjectError::ImportCancelled),
             imported = self.import(address, on_progress) => imported?,
@@ -108,38 +109,51 @@ impl Engine {
             .move_to_sources(&self.data_dir)
             .map_err(not_saved)?;
         source.path = download.path();
-        let project = Project::new(source);
+        let mut project = Project::new(source);
+        project.reference = reference;
         self.save_new_project(&project).map_err(not_saved)?;
         download.keep();
         Ok(project)
     }
 
+    /// Returns the downloaded file, its characteristics and the reference to keep.
     async fn import(
         &self,
         address: &str,
         on_progress: impl Fn(ImportProgress),
-    ) -> Result<(Download, Source), ProjectError> {
-        let url = download::check(address)?;
+    ) -> Result<(Download, Source, Option<String>), ProjectError> {
+        let address = download::read_address(address)?;
         let ffprobe = self.find_ffprobe().await?;
-        let download = download::fetch(url, &self.data_dir, &on_progress).await?;
+        let (download, reference) = match address {
+            Address::File(url) => {
+                let download = download::fetch(url, &self.data_dir, &on_progress).await?;
+                (download, None)
+            }
+            Address::Youtube(link) => {
+                let yt_dlp = youtube::find_yt_dlp(&self.search)
+                    .await
+                    .ok_or(ProjectError::YtDlpNotFound)?;
+                let download = youtube::fetch(
+                    &yt_dlp.path,
+                    ffprobe.parent().unwrap_or(&ffprobe),
+                    &self.search,
+                    &link,
+                    &self.data_dir,
+                    &on_progress,
+                )
+                .await?;
+                (download, Some(link))
+            }
+        };
         on_progress(ImportProgress::Analysing);
         let source = source::analyse(&ffprobe, &download.path()).await?;
-        Ok((download, source))
+        Ok((download, source, reference))
     }
 
     /// Stops the import in progress, if any, which then fails with
     /// [`ProjectError::ImportCancelled`].
     pub fn cancel_import(&self) {
         self.current_import.lock().unwrap().take();
-    }
-
-    /// Keeps the YouTube link the video of a project comes from. Nothing is downloaded.
-    pub fn set_reference(&self, project_id: &str, link: &str) -> Result<Project, ProjectError> {
-        let link = download::youtube_link(link).ok_or(ProjectError::NotAYoutubeLink)?;
-        self.update_project(project_id, |project| {
-            project.reference = Some(link);
-            Ok(())
-        })
     }
 
     async fn find_ffprobe(&self) -> Result<PathBuf, ProjectError> {

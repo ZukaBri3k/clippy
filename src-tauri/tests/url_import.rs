@@ -5,12 +5,13 @@ mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clippy_lib::engine::{Engine, ImportProgress, Project, ProjectError, SearchPaths};
-use common::{create_project, generate, generate_video, open_engine};
+use clippy_lib::engine::{Engine, ImportProgress, ProjectError, SearchPaths};
+use common::{find_tool, generate, generate_video, open_engine};
 use tempfile::TempDir;
 
 /// Serves every request with `respond`, which receives the request without its body, and returns the
@@ -114,7 +115,6 @@ async fn an_address_is_checked_before_the_dependencies() {
     let engine = Engine::open(dir.path(), SearchPaths::default());
 
     for (address, error) in [
-        ("https://youtu.be/dQw4w9WgXcQ", ProjectError::YoutubeLink),
         ("ma vidéo", ProjectError::InvalidUrl),
         ("https://video.invalid/v.mp4", ProjectError::FfprobeNotFound),
     ] {
@@ -340,51 +340,183 @@ async fn a_download_interrupted_by_the_end_of_the_application_is_deleted_at_the_
     assert_eq!(engine.last_project(), Ok(Some(project)));
 }
 
+/// Installs a program that answers like yt-dlp: `download` is what it does, in the
+/// directory that receives the video. The tests never contact YouTube.
+fn install_yt_dlp(dir: &Path, download: &str) -> SearchPaths {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2026.12.12; exit; fi\n\
+         for link; do :; done\n{download}\n"
+    );
+    std::fs::write(bin.join("yt-dlp"), script).unwrap();
+    let executable = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(bin.join("yt-dlp"), executable).unwrap();
+    let mut search = SearchPaths::system();
+    search.known_dirs.insert(0, bin);
+    search
+}
+
+const YOUTUBE_LINK: &str = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
 #[tokio::test]
-async fn a_youtube_link_is_never_downloaded_and_becomes_the_reference_of_a_project() {
+async fn a_youtube_video_is_downloaded_and_its_link_kept_as_the_reference() {
     let dir = TempDir::new().unwrap();
     let app_data = dir.path().join("data");
-    let engine = open_engine(&app_data);
-    let link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let video = generate_video(dir.path().join("video.mp4"));
+    // YouTube gives the image, then the sound: 800 + 200 bytes.
+    let search = install_yt_dlp(
+        dir.path(),
+        &format!(
+            "[ \"$link\" = '{YOUTUBE_LINK}' ] || exit 1\n\
+             echo 'clippy-total 1000'\n\
+             echo 'clippy-progress 0 800'; echo 'clippy-progress 800 800'; sleep 0.2\n\
+             echo 'clippy-progress 100 200'; echo 'clippy-progress 200 200'\n\
+             cp '{}' \"L'été.mp4\"",
+            video.display()
+        ),
+    );
 
     for link in [
-        link,
+        YOUTUBE_LINK,
         "  https://youtu.be/dQw4w9WgXcQ?t=12\n",
         "http://m.youtube.com/shorts/dQw4w9WgXcQ",
         "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
-        "youtube.com/watch?v=dQw4w9WgXcQ",
+        "youtube.com/watch?list=PL123&v=dQw4w9WgXcQ",
     ] {
-        assert_eq!(
-            engine.create_project_from_url(link, ignore).await,
-            Err(ProjectError::YoutubeLink),
-            "{link}"
-        );
+        let engine = Engine::open(&app_data, search.clone());
+        let progress = Mutex::new(Vec::new());
+        let project = engine
+            .create_project_from_url(link, |step| progress.lock().unwrap().push(step))
+            .await
+            .unwrap_or_else(|error| panic!("{link}: {error:?}"));
+
+        let path = &project.source.path;
+        assert!(path.starts_with(&app_data), "{path:?}");
+        assert_eq!(path.file_name().unwrap(), "L'été.mp4");
+        assert_eq!(project.reference.as_deref(), Some(YOUTUBE_LINK));
+        assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
+
+        let received: Vec<u64> = progress
+            .into_inner()
+            .unwrap()
+            .into_iter()
+            .filter_map(|step| match step {
+                ImportProgress::Downloading { received, .. } => Some(received),
+                ImportProgress::Analysing => None,
+            })
+            .collect();
+        assert!(received.is_sorted(), "{received:?}");
+        assert_eq!(received.last(), Some(&1000));
     }
+}
+
+#[tokio::test]
+async fn a_youtube_video_that_cannot_be_downloaded_is_explained_and_leaves_no_file() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let private = "ERROR: [youtube] dQw4w9WgXcQ: Private video";
+    let refused =
+        format!("echo part > v.mp4.part; echo 'WARNING: old' >&2; echo '{private}' >&2; exit 1");
+    let refusal = ProjectError::YoutubeRefused {
+        reason: "[youtube] dQw4w9WgXcQ: Private video".to_owned(),
+    };
+
+    for (download, link, error) in [
+        (refused.as_str(), YOUTUBE_LINK, refusal),
+        // yt-dlp ignores a live broadcast without calling it an error.
+        ("exit 0", YOUTUBE_LINK, ProjectError::LiveVideo),
+        (
+            "exit 0",
+            "https://www.youtube.com/@chaine",
+            ProjectError::NotAYoutubeVideo,
+        ),
+        (
+            "exit 0",
+            "https://www.youtube.com/playlist?list=PL123",
+            ProjectError::NotAYoutubeVideo,
+        ),
+        (
+            "exit 0",
+            "https://youtu.be/--exec",
+            ProjectError::NotAYoutubeVideo,
+        ),
+    ] {
+        let engine = Engine::open(&app_data, install_yt_dlp(dir.path(), download));
+        let result = engine.create_project_from_url(link, ignore).await;
+        assert_eq!(result, Err(error), "{link}");
+        assert_eq!(files(&app_data), [] as [PathBuf; 0], "{link}");
+    }
+}
+
+#[tokio::test]
+async fn without_yt_dlp_only_youtube_is_unavailable() {
+    let dir = TempDir::new().unwrap();
+    let video = std::fs::read(generate_video(dir.path().join("video.mp4"))).unwrap();
+    let address = serve(move |_, stream| send_video(stream, &video));
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for name in ["ffmpeg", "ffprobe"] {
+        std::os::unix::fs::symlink(find_tool(name), bin.join(name)).unwrap();
+    }
+    let search = SearchPaths {
+        known_dirs: vec![bin],
+        ..SearchPaths::default()
+    };
+    let engine = Engine::open(dir.path().join("data"), search);
+
+    let from_youtube = engine.create_project_from_url(YOUTUBE_LINK, ignore).await;
+    let from_file = engine.create_project_from_url(&address, ignore).await;
+
+    assert_eq!(from_youtube, Err(ProjectError::YtDlpNotFound));
+    assert_eq!(from_file.unwrap().reference, None);
+}
+
+#[tokio::test]
+async fn cancelling_a_youtube_download_stops_everything_it_has_started() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let survivor = dir.path().join("survivor");
+    let search = install_yt_dlp(
+        dir.path(),
+        &format!(
+            "echo part > v.mp4.part; (sleep 1; echo alive > '{}') &\n\
+             sleep 0.2; echo 'clippy-progress 10 800'; wait",
+            survivor.display()
+        ),
+    );
+    let engine = Engine::open(&app_data, search);
+
+    let import = engine.create_project_from_url(YOUTUBE_LINK, |step| {
+        if HAS_STARTED(step) {
+            engine.cancel_import();
+        }
+    });
+    let result = tokio::time::timeout(Duration::from_secs(10), import).await;
+
+    assert_eq!(result, Ok(Err(ProjectError::ImportCancelled)));
     assert_eq!(files(&app_data), [] as [PathBuf; 0]);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!survivor.exists());
+}
 
-    let id = create_project(&engine, dir.path()).await;
-    let with_reference: Project = engine.set_reference(&id, link).unwrap();
-    assert_eq!(with_reference.reference.as_deref(), Some(link));
-    for other in [
-        "",
-        "https://youtube.com.video.invalid/v",
-        "https://notyoutube.com/v",
-    ] {
-        assert_eq!(
-            engine.set_reference(&id, other),
-            Err(ProjectError::NotAYoutubeLink),
-            "{other}"
-        );
-    }
-    assert_eq!(
-        open_engine(&app_data).last_project(),
-        Ok(Some(with_reference))
-    );
+/// Run on demand, with the real yt-dlp and Internet:
+/// `cargo test --test url_import -- --ignored`.
+#[tokio::test]
+#[ignore = "contacts YouTube"]
+async fn the_real_yt_dlp_downloads_a_video() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(dir.path());
 
-    // Without a scheme, the link is completed so that it can be opened.
-    let completed = engine.set_reference(&id, " youtu.be/dQw4w9WgXcQ ").unwrap();
-    assert_eq!(
-        completed.reference.as_deref(),
-        Some("https://youtu.be/dQw4w9WgXcQ")
-    );
+    // « Me at the zoo », nineteen seconds long.
+    let link = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+    let steps = Mutex::new(Vec::new());
+    let project = engine
+        .create_project_from_url(link, |step| steps.lock().unwrap().push(step))
+        .await
+        .unwrap();
+
+    println!("{project:?}\n{:?}", steps.lock().unwrap());
+    assert!((project.source.duration - 19.0).abs() < 1.0);
+    assert!(project.source.has_audio);
 }

@@ -5,11 +5,7 @@ import { ClipsCard } from "@/components/clips-card";
 import { DestinationCard } from "@/components/destination-card";
 import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
-import {
-  DownloadProgress,
-  PendingReference,
-  UrlImport,
-} from "@/components/url-import";
+import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { useGeneration } from "@/hooks/use-generation";
@@ -24,12 +20,9 @@ export function ProjectView({
   error,
   activity,
   progress,
-  pendingReference,
   create,
   createFromUrl,
   cancel,
-  attachReference,
-  forgetReference,
   change,
   setError,
   generation,
@@ -79,15 +72,6 @@ export function ProjectView({
           change={change}
           setError={setError}
           generation={generation}
-        />
-      )}
-
-      {pendingReference !== null && (
-        <PendingReference
-          link={pendingReference}
-          disabled={creating}
-          attach={project ? () => void attachReference(project.id) : undefined}
-          forget={forgetReference}
         />
       )}
 

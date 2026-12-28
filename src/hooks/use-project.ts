@@ -5,7 +5,6 @@ import {
   createProject,
   createProjectFromUrl,
   lastProject,
-  setReference,
   type ImportProgress,
   type Project,
   type ProjectError,
@@ -40,8 +39,6 @@ export function useProject() {
   );
   /** Progress of the import from an address, `null` when there is none. */
   const [progress, setProgress] = useState<ImportProgress | null>(null);
-  /** A YouTube link waiting for the video file it refers to. */
-  const [pendingReference, setPendingReference] = useState<string | null>(null);
   const creating = useRef(false);
   /** Settles when the last requested change is over. */
   const lastChange = useRef<Promise<unknown>>(Promise.resolve());
@@ -76,19 +73,7 @@ export function useProject() {
     [],
   );
 
-  /** Gives the waiting reference to a project. */
-  const attachReference = useCallback(
-    async (projectId: string) => {
-      if (pendingReference === null) return;
-      const link = pendingReference;
-      const result = await change(() => setReference(projectId, link));
-      if (result.saved) setPendingReference(null);
-    },
-    [pendingReference, change],
-  );
-
-  /** Opens the project that `operation` creates, and gives it the waiting reference.
-   * Returns whether a project was created. */
+  /** Opens the project that `operation` creates. Returns whether a project was created. */
   const open = useCallback(
     async (operation: () => Promise<Project>): Promise<boolean> => {
       // A video can be dropped while another one is being read.
@@ -107,7 +92,6 @@ export function useProject() {
         created = await operation();
         setProject(created);
         setError(null);
-        await attachReference(created.id);
       } catch (reason) {
         // The user knows about it: this is what they asked for.
         if ((reason as ProjectError)?.kind !== "importCancelled") {
@@ -119,7 +103,7 @@ export function useProject() {
       }
       return created !== null;
     },
-    [attachReference],
+    [],
   );
 
   const create = useCallback(
@@ -127,12 +111,10 @@ export function useProject() {
     [open],
   );
 
-  /** Creates a project from the address of a video, or keeps a YouTube link until its file
-   * is given. Returns whether the address has been used, and can be cleared. */
-  const createFromUrl = async (address: string): Promise<boolean> => {
-    let isYoutubeLink = false;
-    let settled = false;
-    const created = await open(async () => {
+  /** Creates a project from the address of a video. Returns whether it was created. */
+  const createFromUrl = (address: string) =>
+    open(async () => {
+      let settled = false;
       // Shown from the start: the server can take a while to answer.
       setProgress({ step: "downloading", received: 0, total: null });
       try {
@@ -140,21 +122,11 @@ export function useProject() {
           // The last messages can arrive after the response.
           if (!settled) setProgress(progress);
         });
-      } catch (reason) {
-        isYoutubeLink = (reason as ProjectError)?.kind === "youtubeLink";
-        throw reason;
       } finally {
         settled = true;
         setProgress(null);
       }
     });
-    if (isYoutubeLink) {
-      // Explained next to the request for the file, and not as an error.
-      setError(null);
-      setPendingReference(address.trim());
-    }
-    return created || isYoutubeLink;
-  };
 
   const cancel = useCallback(() => {
     cancelImport().catch((reason) => setError(describeProjectError(reason)));
@@ -165,12 +137,9 @@ export function useProject() {
     error,
     activity,
     progress,
-    pendingReference,
     create,
     createFromUrl,
     cancel,
-    attachReference,
-    forgetReference: () => setPendingReference(null),
     change,
     setError,
   };

@@ -53,11 +53,14 @@ pub enum ProjectError {
     NoVideoTrack,
     /// The address is not a complete HTTPS address.
     InvalidUrl,
-    /// The address is a YouTube link, which gives a page and not the video. It can only be
-    /// the reference of a project.
-    YoutubeLink,
-    /// Only a YouTube link can be the reference of a project.
-    NotAYoutubeLink,
+    /// The address leads to YouTube, but not to one video: a channel or a playlist.
+    NotAYoutubeVideo,
+    /// yt-dlp, which downloads the YouTube videos, is not installed.
+    YtDlpNotFound,
+    /// yt-dlp could not download the video. `reason` is what it reported.
+    YoutubeRefused { reason: String },
+    /// The YouTube video is a live broadcast, which is not over.
+    LiveVideo,
     /// The address leads to something else than a video, such as a web page.
     NotAVideoUrl,
     /// The server answered with an HTTP error.

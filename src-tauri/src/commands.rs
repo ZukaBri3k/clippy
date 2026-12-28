@@ -68,15 +68,6 @@ pub async fn cancel_import(engine: State<'_, Engine>) -> Result<(), ()> {
 }
 
 #[tauri::command]
-pub async fn set_reference(
-    engine: State<'_, Engine>,
-    project_id: String,
-    link: String,
-) -> Result<Project, ProjectError> {
-    engine.set_reference(&project_id, &link)
-}
-
-#[tauri::command]
 pub async fn last_project(
     app: AppHandle,
     engine: State<'_, Engine>,

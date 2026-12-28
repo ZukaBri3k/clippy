@@ -9,15 +9,18 @@ export type Dependency =
   | "aac"
   | "assFilter"
   | "whisperFilter"
-  | "whisperModel";
+  | "whisperModel"
+  | "ytDlp";
 
 export type Impact =
   | "generationBlocked"
   | "subtitlesUnavailable"
-  | "transcriptRequired";
+  | "transcriptRequired"
+  | "youtubeUnavailable";
 
 export type Problem =
   | { kind: "notFound" }
+  | { kind: "ytDlpNotFound" }
   | { kind: "ffmpegNotFound" }
   | { kind: "notIncluded" }
   | { kind: "queryFailed" }
@@ -129,8 +132,10 @@ export type ProjectError =
   | { kind: "incompleteVideo" }
   | { kind: "noVideoTrack" }
   | { kind: "invalidUrl" }
-  | { kind: "youtubeLink" }
-  | { kind: "notAYoutubeLink" }
+  | { kind: "notAYoutubeVideo" }
+  | { kind: "ytDlpNotFound" }
+  | { kind: "youtubeRefused"; reason: string }
+  | { kind: "liveVideo" }
   | { kind: "notAVideoUrl" }
   | { kind: "downloadRefused"; status: number }
   | { kind: "unprotectedRedirect" }
@@ -193,10 +198,6 @@ export const createProjectFromUrl = (
 
 /** The import in progress then rejects with `importCancelled`. */
 export const cancelImport = () => invoke<void>("cancel_import");
-
-/** Rejects with a `ProjectError`. */
-export const setReference = (projectId: string, link: string) =>
-  invoke<Project>("set_reference", { projectId, link });
 
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");

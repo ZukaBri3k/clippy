@@ -1,6 +1,7 @@
 //! Turns the address of a video into a local file. Once the project is created, nothing
 //! distinguishes its source from a file that was already on the disk.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,12 +16,13 @@ use tokio::io::AsyncWriteExt;
 
 use super::not_saved;
 use super::project::ProjectError;
+use super::youtube;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest silence of the server. The whole download can last as long as it needs.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 10;
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+pub(super) const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Without the extension. macOS refuses names longer than 255 bytes.
 const MAX_STEM_BYTES: usize = 200;
 
@@ -44,21 +46,36 @@ pub enum ImportProgress {
 /// A downloaded file, deleted with its directory unless it is kept.
 pub(super) struct Download {
     dir: PathBuf,
-    name: String,
+    name: OsString,
     kept: bool,
 }
 
 impl Download {
-    fn create(data_dir: &Path, name: String) -> io::Result<Self> {
+    /// Creates the directory that receives the file.
+    pub(super) fn create(data_dir: &Path) -> io::Result<Self> {
         let dir = data_dir
             .join(UNFINISHED_DIR)
             .join(uuid::Uuid::new_v4().to_string());
         fs::create_dir_all(&dir)?;
         Ok(Self {
             dir,
-            name,
+            name: OsString::new(),
             kept: false,
         })
+    }
+
+    pub(super) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Finds the file when another program has named it. Returns whether there is one.
+    pub(super) fn take_name_of_only_file(&mut self) -> io::Result<bool> {
+        let entry = fs::read_dir(&self.dir)?.next().transpose()?;
+        self.name = entry
+            .as_ref()
+            .map(fs::DirEntry::file_name)
+            .unwrap_or_default();
+        Ok(entry.is_some())
     }
 
     pub(super) fn path(&self) -> PathBuf {
@@ -94,11 +111,6 @@ pub(super) fn delete_unfinished(data_dir: &Path) {
     let _ = fs::remove_dir_all(data_dir.join(UNFINISHED_DIR));
 }
 
-/// Reads a link to YouTube, completed when it was typed without `https://`.
-pub(super) fn youtube_link(address: &str) -> Option<String> {
-    parse(address).filter(is_youtube).map(String::from)
-}
-
 fn parse(address: &str) -> Option<Url> {
     let address = address.trim();
     match Url::parse(address) {
@@ -107,18 +119,6 @@ fn parse(address: &str) -> Option<Url> {
         }
         result => result.ok(),
     }
-}
-
-fn is_youtube(url: &Url) -> bool {
-    matches!(url.scheme(), "https" | "http")
-        && url.host_str().is_some_and(|host| {
-            ["youtube.com", "youtu.be", "youtube-nocookie.com"]
-                .iter()
-                .any(|site| {
-                    host.strip_suffix(site)
-                        .is_some_and(|start| start.is_empty() || start.ends_with('.'))
-                })
-        })
 }
 
 /// Nobody can read or change the file on its way. This includes a server of this computer,
@@ -155,13 +155,22 @@ fn announces_something_else(response: &Response) -> bool {
         )
 }
 
-/// Reads the address of a file that may be downloaded.
-pub(super) fn check(address: &str) -> Result<Url, ProjectError> {
-    let url = parse(address).ok_or(ProjectError::InvalidUrl)?;
-    if is_youtube(&url) {
-        Err(ProjectError::YoutubeLink)
+/// What an address leads to.
+pub(super) enum Address {
+    File(Url),
+    /// The link to one video.
+    Youtube(String),
+}
+
+/// Reads an address typed by the user, before anything is downloaded.
+pub(super) fn read_address(text: &str) -> Result<Address, ProjectError> {
+    let url = parse(text).ok_or(ProjectError::InvalidUrl)?;
+    if youtube::is_youtube(&url) {
+        youtube::video_link(&url)
+            .map(Address::Youtube)
+            .ok_or(ProjectError::NotAYoutubeVideo)
     } else if is_protected(&url) {
-        Ok(url)
+        Ok(Address::File(url))
     } else {
         Err(ProjectError::InvalidUrl)
     }
@@ -185,8 +194,8 @@ pub(super) async fn fetch(
         return Err(ProjectError::NotAVideoUrl);
     }
 
-    let name = file_name(response.url());
-    let download = Download::create(data_dir, name).map_err(not_saved)?;
+    let mut download = Download::create(data_dir).map_err(not_saved)?;
+    download.name = file_name(response.url()).into();
     write(response, &download.path(), on_progress).await?;
     Ok(download)
 }

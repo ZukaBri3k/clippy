@@ -39,15 +39,25 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Cette adresse n'est pas valide",
         text: "Collez l'adresse complète du fichier vidéo. Elle doit commencer par https://.",
       };
-    case "youtubeLink":
+    case "notAYoutubeVideo":
       return {
-        title: "Un lien YouTube ne donne pas la vidéo",
-        text: "Fournissez le fichier source pour créer le projet.",
+        title: "Ce lien ne mène pas à une vidéo YouTube",
+        text: "C'est peut-être une chaîne ou une playlist. Ouvrez la vidéo voulue, puis copiez son lien.",
       };
-    case "notAYoutubeLink":
+    case "ytDlpNotFound":
       return {
-        title: "Ce lien n'est pas un lien YouTube",
-        text: "Seul un lien YouTube peut être gardé comme référence.",
+        title: "yt-dlp est introuvable",
+        text: "Ce programme télécharge les vidéos YouTube. L'onglet « Dépendances » explique comment l'installer.",
+      };
+    case "youtubeRefused":
+      return {
+        title: "Cette vidéo YouTube n'a pas pu être téléchargée",
+        text: `Elle est peut-être privée, supprimée ou réservée à certains spectateurs. Si d'autres vidéos échouent aussi, mettez yt-dlp à jour avec « brew upgrade yt-dlp ». Détail : ${error.reason}`,
+      };
+    case "liveVideo":
+      return {
+        title: "Cette vidéo est un direct en cours",
+        text: "Attendez la fin du direct, puis collez à nouveau son lien.",
       };
     case "notAVideoUrl":
       return {

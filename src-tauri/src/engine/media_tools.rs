@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -49,7 +50,13 @@ impl SearchPaths {
         }
     }
 
-    fn candidates<'a>(&'a self, name: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    /// All the locations, in the format of the `PATH` variable.
+    pub(super) fn as_path_variable(&self) -> OsString {
+        // A directory whose name contains `:` cannot be part of it.
+        std::env::join_paths(self.known_dirs.iter().chain(&self.path_dirs)).unwrap_or_default()
+    }
+
+    pub(super) fn candidates<'a>(&'a self, name: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
         self.known_dirs
             .iter()
             .chain(&self.path_dirs)
@@ -191,7 +198,7 @@ async fn run_ffprobe(ffprobe: &Path, media: &Path, args: &[&str]) -> Option<Stri
     run(command, PROBE_TIMEOUT).await
 }
 
-async fn query(path: &Path, args: &[&str]) -> Option<String> {
+pub(super) async fn query(path: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new(path);
     command.args(args);
     run(command, QUERY_TIMEOUT).await

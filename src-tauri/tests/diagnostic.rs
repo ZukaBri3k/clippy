@@ -96,12 +96,43 @@ fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
     path
 }
 
+#[tokio::test]
+async fn yt_dlp_is_only_needed_for_youtube() {
+    let data = TempDir::new().unwrap();
+    let mut search = system_search();
+    search.path_dirs.clear();
+    search.known_dirs = vec![data.path().join("bin")];
+    install_basic_ffmpeg(&search.known_dirs[0], "8.0");
+    let engine = Engine::open(data.path().join("data"), search.clone());
+
+    let without = engine.diagnose().await;
+    let program = search.known_dirs[0].join("yt-dlp");
+    std::fs::write(&program, "#!/bin/sh\necho 2026.12.12\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let with = engine.diagnose().await;
+
+    assert_eq!(
+        problem(&without, Dependency::YtDlp),
+        &Problem::YtDlpNotFound
+    );
+    assert!(without.capabilities.generation);
+    assert_eq!(
+        status(&with, Dependency::YtDlp),
+        &Status::Available {
+            path: Some(program),
+            version: Some("2026.12.12".to_owned())
+        }
+    );
+}
+
 /// Fails with an explicit message when the machine has no complete FFmpeg.
 fn require_complete_ffmpeg(diagnostic: &Diagnostic) {
     for check in &diagnostic.checks {
         assert!(
-            check.dependency == Dependency::WhisperModel
-                || matches!(check.status, Status::Available { .. }),
+            matches!(
+                check.dependency,
+                Dependency::WhisperModel | Dependency::YtDlp
+            ) || matches!(check.status, Status::Available { .. }),
             "Ce test demande un FFmpeg complet (brew install ffmpeg-full) : {check:?}"
         );
     }

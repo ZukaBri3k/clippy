@@ -20,6 +20,7 @@ export const dependencyTexts: Record<
     name: "Modèle Whisper",
     role: "Fichier de reconnaissance vocale utilisé par le filtre whisper.",
   },
+  ytDlp: { name: "yt-dlp", role: "Télécharge les vidéos YouTube." },
 };
 
 export const impactTexts: Record<Impact, string> = {
@@ -28,6 +29,8 @@ export const impactTexts: Record<Impact, string> = {
     "Les sous-titres sont indisponibles. L'export sans sous-titres reste possible.",
   transcriptRequired:
     "Les sous-titres ne sont possibles qu'à partir d'un transcript que vous fournissez.",
+  youtubeUnavailable:
+    "Les liens YouTube ne peuvent pas être téléchargés. Tout le reste fonctionne.",
 };
 
 export type Remedy = {
@@ -59,6 +62,14 @@ export function describeProblem(problem: Problem): {
         remedy: {
           text: "Installez ffmpeg-full avec Homebrew, puis relancez la vérification. S'il est déjà installé ailleurs, choisissez le programme ffmpeg dans « Emplacements » : FFprobe est cherché dans le même dossier.",
           command: installFfmpeg,
+        },
+      };
+    case "ytDlpNotFound":
+      return {
+        title: "Introuvable",
+        remedy: {
+          text: "Installez yt-dlp avec Homebrew, puis relancez la vérification.",
+          command: "brew install yt-dlp",
         },
       };
     case "ffmpegNotFound":

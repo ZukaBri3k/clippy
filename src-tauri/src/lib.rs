@@ -22,7 +22,6 @@ pub fn run() {
             commands::create_project,
             commands::create_project_from_url,
             commands::cancel_import,
-            commands::set_reference,
             commands::last_project,
             commands::check_clip,
             commands::add_clip,
