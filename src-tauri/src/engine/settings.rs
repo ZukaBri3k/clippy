@@ -8,15 +8,12 @@ use super::storage;
 
 const FILE_NAME: &str = "settings.json";
 
-/// What the application remembers between two launches, outside any project.
+/// Locations chosen by the user. `None` means that nothing was chosen.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Locations chosen by the user. `None` means that nothing was chosen.
     pub ffmpeg_path: Option<PathBuf>,
     pub whisper_model_path: Option<PathBuf>,
-    /// The project to restore at the next launch.
-    pub last_project_id: Option<String>,
 }
 
 impl Settings {

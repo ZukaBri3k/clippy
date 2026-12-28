@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 
 import { DiagnosticView } from "@/components/diagnostic-view";
@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
 import { useProject } from "@/hooks/use-project";
+import { useVideoDrop } from "@/hooks/use-video-drop";
 import { dependencyTexts } from "@/lib/diagnostic-texts";
 
 const views = { project: "Projet", dependencies: "Dépendances" };
@@ -19,10 +20,28 @@ type View = keyof typeof views;
 
 function App() {
   const [view, setView] = useState<View>("project");
-  const diagnostic = useDiagnostic();
+  const dependencies = useDiagnostic();
   const project = useProject();
 
-  const missing = (diagnostic.diagnostic?.checks ?? [])
+  const { create, setError } = project;
+  const dragging = useVideoDrop(
+    useCallback(
+      (paths) => {
+        setView("project");
+        if (paths.length === 1) {
+          void create(paths[0]);
+        } else {
+          setError({
+            title: "Un projet n'utilise qu'une seule vidéo",
+            text: "Déposez un seul fichier à la fois.",
+          });
+        }
+      },
+      [create, setError],
+    ),
+  );
+
+  const missing = (dependencies.diagnostic?.checks ?? [])
     .filter(({ status }) => status.state === "unavailable")
     .map(({ dependency }) => dependencyTexts[dependency].name);
 
@@ -46,16 +65,16 @@ function App() {
 
       <main className="flex-1 overflow-y-auto bg-muted/40 p-6">
         <div className="mx-auto flex max-w-6xl flex-col gap-6">
-          {view === "project" && (diagnostic.error || missing.length > 0) && (
+          {view === "project" && (dependencies.error || missing.length > 0) && (
             <Alert>
               <TriangleAlert />
               <AlertTitle>
-                {diagnostic.error
+                {dependencies.error
                   ? "Les dépendances n'ont pas pu être vérifiées"
                   : "Certaines fonctions sont indisponibles"}
               </AlertTitle>
               <AlertDescription>
-                {diagnostic.error ?? `À compléter : ${missing.join(", ")}.`}
+                {dependencies.error ?? `À compléter : ${missing.join(", ")}.`}
               </AlertDescription>
               <AlertAction>
                 <Button
@@ -69,9 +88,9 @@ function App() {
             </Alert>
           )}
           {view === "project" ? (
-            <ProjectView {...project} />
+            <ProjectView {...project} dragging={dragging} />
           ) : (
-            <DiagnosticView {...diagnostic} />
+            <DiagnosticView {...dependencies} />
           )}
         </div>
       </main>

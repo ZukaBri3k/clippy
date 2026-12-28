@@ -65,16 +65,24 @@ pub(super) struct Tool {
     pub supported: bool,
 }
 
-/// Returns the first FFmpeg that runs: the preferred path, then the search locations.
-pub(super) async fn find_ffmpeg(search: &SearchPaths, preferred: Option<&Path>) -> Option<Tool> {
-    find("ffmpeg", search, preferred.map(Path::to_owned)).await
+/// The FFmpeg and FFprobe in use, each `None` when no executable runs.
+pub(super) struct Tools {
+    pub ffmpeg: Option<Tool>,
+    pub ffprobe: Option<Tool>,
 }
 
-/// Returns the first FFprobe that runs, starting next to the FFmpeg in use so that both
-/// normally come from the same installation.
-pub(super) async fn find_ffprobe(search: &SearchPaths, ffmpeg: Option<&Path>) -> Option<Tool> {
-    let neighbour = ffmpeg.map(|path| path.with_file_name("ffprobe"));
-    find("ffprobe", search, neighbour).await
+/// Returns the first FFmpeg that runs: the preferred path, then the search locations.
+/// FFprobe is searched next to it first, so that both normally come from the same
+/// installation.
+pub(super) async fn find_tools(search: &SearchPaths, preferred: Option<&Path>) -> Tools {
+    let ffmpeg = find("ffmpeg", search, preferred.map(Path::to_owned)).await;
+    let neighbour = ffmpeg
+        .as_ref()
+        .map(|tool| tool.path.with_file_name("ffprobe"));
+    Tools {
+        ffprobe: find("ffprobe", search, neighbour).await,
+        ffmpeg,
+    }
 }
 
 async fn find(name: &str, search: &SearchPaths, preferred: Option<PathBuf>) -> Option<Tool> {
@@ -133,17 +141,52 @@ pub(super) async fn list_names(path: &Path, listing: &str) -> Option<Vec<String>
 
 /// Returns the FFprobe report on a media file, or `None` when it cannot be read.
 pub(super) async fn probe(ffprobe: &Path, media: &Path) -> Option<String> {
+    let args = ["-of", "json", "-show_format", "-show_streams"];
+    run_ffprobe(ffprobe, media, &args).await
+}
+
+/// Whether an image comes out of the beginning of this stream.
+pub(super) async fn can_decode(ffprobe: &Path, media: &Path, stream: u32) -> bool {
+    // Some codecs need several packets before they give their first image.
+    read_stream(ffprobe, media, stream, "%+#30", "frame=width")
+        .await
+        .is_some_and(|images| !images.trim().is_empty())
+}
+
+/// Whether the file stops before the end of this stream, which is read from the given
+/// time in seconds. The header of a partial file can still announce all of it.
+pub(super) async fn is_cut_short(ffprobe: &Path, media: &Path, stream: u32, from: f64) -> bool {
+    // FFprobe flags as corrupt (`C`) the packet interrupted by the end of the file.
+    read_stream(ffprobe, media, stream, &format!("{from}%"), "packet=flags")
+        .await
+        .is_some_and(|flags| flags.contains('C'))
+}
+
+/// Prints the requested entries for one interval of a stream, in FFprobe's syntax.
+async fn read_stream(
+    ffprobe: &Path,
+    media: &Path,
+    stream: u32,
+    interval: &str,
+    entries: &str,
+) -> Option<String> {
+    let stream = stream.to_string();
+    let args = [
+        "-select_streams",
+        &stream,
+        "-read_intervals",
+        interval,
+        "-show_entries",
+        entries,
+        "-of",
+        "csv=p=0",
+    ];
+    run_ffprobe(ffprobe, media, &args).await
+}
+
+async fn run_ffprobe(ffprobe: &Path, media: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new(ffprobe);
-    command
-        .args([
-            "-v",
-            "error",
-            "-of",
-            "json",
-            "-show_format",
-            "-show_streams",
-        ])
-        .arg(media);
+    command.args(["-v", "error"]).args(args).arg(media);
     run(command, PROBE_TIMEOUT).await
 }
 

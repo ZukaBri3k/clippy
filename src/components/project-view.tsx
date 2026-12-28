@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
 
@@ -16,32 +14,11 @@ export function ProjectView({
   activity,
   create,
   setError,
-}: ReturnType<typeof useProject>) {
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      setDragging(payload.type === "enter" || payload.type === "over");
-      if (payload.type !== "drop") return;
-      const [path, ...others] = payload.paths;
-      if (others.length > 0) {
-        setError({
-          title: "Un projet n'utilise qu'une seule vidéo",
-          text: "Déposez un seul fichier à la fois.",
-        });
-      } else if (path) {
-        void create(path);
-      }
-    });
-    listening.catch((reason) => setError(describeProjectError(reason)));
-    return () => {
-      void listening.then(
-        (stop) => stop(),
-        () => {},
-      );
-    };
-  }, [create, setError]);
-
+  dragging,
+}: ReturnType<typeof useProject> & {
+  /** A file is held over the window. */
+  dragging: boolean;
+}) {
   async function choose() {
     try {
       const path = await open({

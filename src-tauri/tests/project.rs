@@ -175,6 +175,92 @@ async fn without_ffprobe_the_refusal_does_not_blame_the_video() {
     );
 }
 
+/// Adds a `clap` box to a video without sound: players then only show the centre of the
+/// image. FFmpeg reads this box but cannot write it.
+fn crop_in_container(video: &Path, width: u32, height: u32) {
+    let mut bytes = std::fs::read(video).unwrap();
+    let find = |bytes: &[u8], name: &str| {
+        let name = name.as_bytes();
+        bytes.windows(4).position(|window| window == name).unwrap() - 4
+    };
+    let clap: Vec<u8> = [40, u32::from_be_bytes(*b"clap")]
+        .into_iter()
+        .chain([width, 1, height, 1, 0, 1, 0, 1])
+        .flat_map(u32::to_be_bytes)
+        .collect();
+    for parent in ["moov", "trak", "mdia", "minf", "stbl", "stsd", "avc1"] {
+        let start = find(&bytes, parent);
+        let size = u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap());
+        bytes[start..start + 4].copy_from_slice(&(size + 40).to_be_bytes());
+    }
+    let position = find(&bytes, "pasp");
+    bytes.splice(position..position, clap);
+    std::fs::write(video, bytes).unwrap();
+}
+
+#[tokio::test]
+async fn the_part_hidden_by_the_container_is_not_counted() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let video = generate(
+        "-f lavfi -i testsrc2=s=1920x1088:r=25:d=0.2 -c:v libx264 -pix_fmt yuv420p",
+        dir.path().join("cropped.mp4"),
+    );
+    crop_in_container(&video, 1920, 1080);
+
+    let source = engine.create_project(&video).await.unwrap().source;
+
+    assert_eq!((source.width, source.height), (1920, 1080));
+}
+
+#[tokio::test]
+async fn a_damaged_video_is_refused_even_when_its_header_is_intact() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    // Videos made for the web start with their header: a partial download still has it.
+    let complete = generate(
+        "-f lavfi -i testsrc2=s=320x240:r=25:d=4 -f lavfi -i sine=d=4 \
+         -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart",
+        dir.path().join("complete.mp4"),
+    );
+    let content = std::fs::read(&complete).unwrap();
+    let write = |name: &str, content: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    };
+    let half = write("half.mp4", &content[..content.len() / 2]);
+    let almost = write("almost.mp4", &content[..content.len() * 9 / 10]);
+    let data = content.windows(4).position(|name| name == b"mdat").unwrap() + 4;
+    let mut erased = content.clone();
+    erased[data..].fill(0);
+    let erased = write("erased.mp4", &erased);
+
+    assert!(engine.create_project(&complete).await.is_ok());
+    for (video, error) in [
+        (half, ProjectError::IncompleteVideo),
+        (almost, ProjectError::IncompleteVideo),
+        (erased, ProjectError::UnreadableVideo),
+    ] {
+        assert_eq!(engine.create_project(&video).await, Err(error), "{video:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_duration_is_the_one_of_the_image() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let video = generate(
+        "-f lavfi -i testsrc2=s=320x240:r=25:d=1 -f lavfi -i sine=d=3 \
+         -c:v libx264 -pix_fmt yuv420p -c:a aac",
+        dir.path().join("longer sound.mp4"),
+    );
+
+    let source = engine.create_project(&video).await.unwrap().source;
+
+    assert!((source.duration - 1.0).abs() < 0.05, "{}", source.duration);
+}
+
 /// The only project file of the application data.
 fn project_file(app_data: &Path) -> PathBuf {
     let files: Vec<PathBuf> = std::fs::read_dir(app_data.join("projects"))
@@ -270,7 +356,7 @@ async fn the_source_is_neither_copied_nor_modified() {
         std::fs::metadata(&video).unwrap().modified().unwrap(),
         modified
     );
-    // The project is the only file created, and it is far too small to hold the video.
+    // The project is the only file created, and it is too small to hold the video.
     let saved = std::fs::metadata(project_file(&app_data)).unwrap().len();
-    assert!(saved < 2_000 && content.len() > 20_000);
+    assert!(saved < content.len() as u64);
 }

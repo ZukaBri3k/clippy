@@ -50,7 +50,7 @@ export type Diagnostic = {
 
 export type Source = {
   path: string;
-  /** In seconds. */
+  /** Duration of the image, in seconds. */
   duration: number;
   width: number;
   height: number;
@@ -65,6 +65,7 @@ export type ProjectError =
   | { kind: "ffprobeNotFound" }
   | { kind: "fileNotFound" }
   | { kind: "unreadableVideo" }
+  | { kind: "incompleteVideo" }
   | { kind: "noVideoTrack" }
   | { kind: "notSaved"; reason: string }
   | { kind: "unreadableProject"; path: string }

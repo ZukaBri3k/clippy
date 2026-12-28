@@ -9,6 +9,7 @@ use super::storage;
 
 /// Version of the project files written by this application.
 const FORMAT_VERSION: u32 = 1;
+const LAST_PROJECT_FILE_NAME: &str = "last-project.json";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +28,8 @@ pub enum ProjectError {
     FileNotFound,
     /// The file cannot be read, or is not a video.
     UnreadableVideo,
+    /// The end of the video is missing, for instance after an interrupted download.
+    IncompleteVideo,
     /// The file only contains sound.
     NoVideoTrack,
     /// The project could not be written to the data directory.
@@ -85,6 +88,24 @@ impl Project {
 
     pub(super) fn delete(&self, data_dir: &Path) -> io::Result<()> {
         fs::remove_file(file_path(data_dir, &self.id))
+    }
+}
+
+/// Notes which project to restore at the next launch.
+#[derive(Serialize, Deserialize)]
+pub(super) struct LastProject {
+    pub id: String,
+}
+
+impl LastProject {
+    /// A missing or damaged note must not prevent the application from starting.
+    pub(super) fn load(data_dir: &Path) -> Option<Self> {
+        let bytes = fs::read(data_dir.join(LAST_PROJECT_FILE_NAME)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub(super) fn save(&self, data_dir: &Path) -> io::Result<()> {
+        storage::write_json(&data_dir.join(LAST_PROJECT_FILE_NAME), self)
     }
 }
 

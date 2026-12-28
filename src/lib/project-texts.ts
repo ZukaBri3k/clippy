@@ -24,6 +24,11 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Ce fichier ne peut pas être lu comme une vidéo",
         text: "Il est peut-être endommagé, incomplet, protégé en lecture ou d'un autre type. Choisissez un autre fichier, de préférence un MP4.",
       };
+    case "incompleteVideo":
+      return {
+        title: "Cette vidéo est incomplète",
+        text: "La fin du fichier manque, sans doute à cause d'un téléchargement ou d'une copie interrompus. Récupérez-le à nouveau, ou choisissez-en un autre.",
+      };
     case "noVideoTrack":
       return {
         title: "Ce fichier ne contient pas d'image",

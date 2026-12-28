@@ -15,6 +15,7 @@ use std::sync::Mutex;
 
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 pub use media_tools::SearchPaths;
+use project::LastProject;
 pub use project::{Project, ProjectError};
 pub use settings::Settings;
 pub use source::Source;
@@ -55,11 +56,8 @@ impl Engine {
     /// Creates a project from a local video, saves it and makes it the one to restore.
     pub async fn create_project(&self, video: &Path) -> Result<Project, ProjectError> {
         let ffmpeg_path = self.settings.lock().unwrap().ffmpeg_path.clone();
-        let ffmpeg = media_tools::find_ffmpeg(&self.search, ffmpeg_path.as_deref()).await;
-        let ffmpeg = ffmpeg.as_ref().map(|tool| tool.path.as_path());
-        let ffprobe = media_tools::find_ffprobe(&self.search, ffmpeg)
-            .await
-            .ok_or(ProjectError::FfprobeNotFound)?;
+        let tools = media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await;
+        let ffprobe = tools.ffprobe.ok_or(ProjectError::FfprobeNotFound)?;
 
         let video = std::path::absolute(video).map_err(|_| ProjectError::FileNotFound)?;
         let project = Project::new(source::analyse(&ffprobe.path, &video).await?);
@@ -72,18 +70,20 @@ impl Engine {
 
     fn save_new_project(&self, project: &Project) -> io::Result<()> {
         project.save(&self.data_dir)?;
-        self.update_settings(|settings| settings.last_project_id = Some(project.id.clone()))
-            .inspect_err(|_| {
-                // Nothing refers to this project: it must not be left behind.
-                let _ = project.delete(&self.data_dir);
-            })
+        LastProject {
+            id: project.id.clone(),
+        }
+        .save(&self.data_dir)
+        .inspect_err(|_| {
+            // Nothing refers to this project: it must not be left behind.
+            let _ = project.delete(&self.data_dir);
+        })
     }
 
     /// Returns the last opened project, or `None` when there is none to restore.
     pub fn last_project(&self) -> Result<Option<Project>, ProjectError> {
-        let id = self.settings.lock().unwrap().last_project_id.clone();
-        match id {
-            Some(id) => Project::load(&self.data_dir, &id),
+        match LastProject::load(&self.data_dir) {
+            Some(last) => Project::load(&self.data_dir, &last.id),
             None => Ok(None),
         }
     }

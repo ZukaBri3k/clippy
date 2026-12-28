@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::media_tools::{self, SearchPaths, Tool};
+use super::media_tools::{self, SearchPaths, Tool, Tools};
 use super::settings::Settings;
 use super::whisper_model;
 
@@ -106,9 +106,9 @@ pub struct Diagnostic {
 }
 
 pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic {
-    let ffmpeg = media_tools::find_ffmpeg(search, settings.ffmpeg_path.as_deref()).await;
+    let Tools { ffmpeg, ffprobe } =
+        media_tools::find_tools(search, settings.ffmpeg_path.as_deref()).await;
     let ffmpeg_path = ffmpeg.as_ref().map(|tool| tool.path.clone());
-    let ffprobe = media_tools::find_ffprobe(search, ffmpeg_path.as_deref()).await;
 
     let (encoders, filters) = match &ffmpeg_path {
         Some(path) => (
