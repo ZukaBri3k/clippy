@@ -5,6 +5,7 @@ import {
   createProject,
   createProjectFromUrl,
   lastProject,
+  openProject,
   type ImportProgress,
   type Project,
   type ProjectError,
@@ -34,12 +35,12 @@ export type ChangeResult =
 export function useProject() {
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<ErrorText | null>(null);
-  const [activity, setActivity] = useState<"restoring" | "creating" | null>(
+  const [activity, setActivity] = useState<"restoring" | "creating" | "opening" | null>(
     "restoring",
   );
   /** Progress of the import from an address, `null` when there is none. */
   const [progress, setProgress] = useState<ImportProgress | null>(null);
-  const creating = useRef(false);
+  const busy = useRef(false);
   /** Settles when the last requested change is over. */
   const lastChange = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -73,24 +74,27 @@ export function useProject() {
     [],
   );
 
-  /** Opens the project that `operation` creates. Returns whether a project was created. */
+  /** Opens the project that `operation` returns. Returns whether it was opened. */
   const open = useCallback(
-    async (operation: () => Promise<Project>): Promise<boolean> => {
+    async (
+      operation: () => Promise<Project>,
+      activity: "creating" | "opening" = "creating",
+    ): Promise<boolean> => {
       // A video can be dropped while another one is being read.
-      if (creating.current) {
+      if (busy.current) {
         setError({
           title: "Une vidéo est déjà en cours d'import",
           text: "Attendez la fin de cet import avant d'en choisir une autre.",
         });
         return false;
       }
-      creating.current = true;
-      setActivity("creating");
+      busy.current = true;
+      setActivity(activity);
       setError(null);
-      let created: Project | null = null;
+      let opened: Project | null = null;
       try {
-        created = await operation();
-        setProject(created);
+        opened = await operation();
+        setProject(opened);
         setError(null);
       } catch (reason) {
         // The user knows about it: this is what they asked for.
@@ -98,10 +102,10 @@ export function useProject() {
           setError(describeProjectError(reason));
         }
       } finally {
-        creating.current = false;
+        busy.current = false;
         setActivity(null);
       }
-      return created !== null;
+      return opened !== null;
     },
     [],
   );
@@ -110,6 +114,11 @@ export function useProject() {
     (path: string) => open(() => createProject(path)),
     [open],
   );
+
+  /** Opens a project of the list. Returns whether it was opened. */
+  const openExisting = (id: string) =>
+    // The changes requested on the current project come first.
+    open(() => lastChange.current.then(() => openProject(id)), "opening");
 
   /** Creates a project from the address of a video. Returns whether it was created. */
   const createFromUrl = (address: string) =>
@@ -139,6 +148,7 @@ export function useProject() {
     progress,
     create,
     createFromUrl,
+    openExisting,
     cancel,
     change,
     setError,

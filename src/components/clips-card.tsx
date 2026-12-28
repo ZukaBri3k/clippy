@@ -1,11 +1,19 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Clapperboard, Download, Pencil, Trash2, Upload } from "lucide-react";
+import {
+  Clapperboard,
+  Download,
+  Pencil,
+  Trash2,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
 import { ClipsImport } from "@/components/clips-import";
 import { ExtractButton } from "@/components/extract-button";
 import { GenerationStatus } from "@/components/generation-status";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,9 +34,15 @@ import {
   importClips,
   updateClip,
   type Clip,
+  type ClipFieldError,
   type Project,
+  type ProjectCheck,
 } from "@/lib/engine";
-import { describeProjectError, formatSeconds } from "@/lib/project-texts";
+import {
+  describeClipFieldError,
+  describeProjectError,
+  formatSeconds,
+} from "@/lib/project-texts";
 
 type Change = ReturnType<typeof useProject>["change"];
 type SetError = ReturnType<typeof useProject>["setError"];
@@ -36,12 +50,16 @@ type Generation = ReturnType<typeof useGeneration>;
 
 export function ClipsCard({
   project,
+  sourceFound,
+  invalidClips,
   change,
   setError,
   player,
   generation,
 }: {
   project: Project;
+  sourceFound: boolean;
+  invalidClips: ProjectCheck["invalidClips"];
   change: Change;
   setError: SetError;
   player: Player;
@@ -115,7 +133,11 @@ export function ClipsCard({
               <ClipRow
                 key={clip.id}
                 clip={clip}
+                errors={
+                  invalidClips.find(({ clipId }) => clipId === clip.id)?.errors
+                }
                 project={project}
+                sourceFound={sourceFound}
                 change={change}
                 player={player}
                 generation={generation}
@@ -136,13 +158,18 @@ export function ClipsCard({
 
 function ClipRow({
   clip,
+  errors,
   project,
+  sourceFound,
   change,
   player,
   generation,
 }: {
   clip: Clip;
+  /** The rules that the clip breaks since the source was replaced. */
+  errors: ClipFieldError[] | undefined;
   project: Project;
+  sourceFound: boolean;
   change: Change;
   player: Player;
   generation: Generation;
@@ -211,7 +238,10 @@ function ClipRow({
             variant="outline"
             size="sm"
             disabled={
-              generation.running || project.renderSettings.destination === null
+              generation.running ||
+              !sourceFound ||
+              errors !== undefined ||
+              project.renderSettings.destination === null
             }
             aria-label={`Générer « ${clip.title} »`}
             onClick={() => void generation.generate(project.id, clip.id)}
@@ -242,6 +272,16 @@ function ClipRow({
           </Button>
         </div>
       </div>
+      {errors && (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>Ce clip ne correspond plus à la vidéo</AlertTitle>
+          <AlertDescription>
+            {errors.map(describeClipFieldError).join(" ")} Modifiez-le pour
+            pouvoir le générer.
+          </AlertDescription>
+        </Alert>
+      )}
       {state && <GenerationStatus state={state} />}
     </li>
   );

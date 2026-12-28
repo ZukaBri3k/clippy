@@ -85,9 +85,11 @@ pub(super) async fn run(
     let source_not_found = || GenerationError::SourceNotFound {
         path: source.path.clone(),
     };
-    if !source.path.exists() {
+    if !source.is_found() {
         return Err(source_not_found());
     }
+    clip.check(source.duration)
+        .map_err(|errors| ProjectError::InvalidClip { errors })?;
     let destination = project
         .render_settings
         .destination
@@ -121,7 +123,7 @@ pub(super) async fn run(
     .await
     .map_err(|log| GenerationError::RenderFailed { log })?;
     // FFmpeg completes the clip with a still image when the disk of the source is removed.
-    if !source.path.exists() {
+    if !source.is_found() {
         return Err(source_not_found());
     }
 

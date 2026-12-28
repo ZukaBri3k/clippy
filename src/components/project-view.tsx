@@ -1,17 +1,17 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
+import { FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
 import { DestinationCard } from "@/components/destination-card";
+import { ErrorAlert } from "@/components/error-alert";
 import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { useGeneration } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
-import type { Project } from "@/lib/engine";
+import { chooseVideo } from "@/lib/dialogs";
+import type { Project, ProjectCheck } from "@/lib/engine";
 import { describeProjectError } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -26,22 +26,17 @@ export function ProjectView({
   change,
   setError,
   generation,
+  check,
   dragging,
 }: ReturnType<typeof useProject> & {
   generation: ReturnType<typeof useGeneration>;
+  check: ProjectCheck | null;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
   async function choose() {
     try {
-      const path = await open({
-        title: "Choisir une vidéo",
-        multiple: false,
-        directory: false,
-        filters: [
-          { name: "Vidéos", extensions: ["mp4", "m4v", "mov", "mkv", "webm"] },
-        ],
-      });
+      const path = await chooseVideo("Choisir une vidéo");
       if (path) await create(path);
     } catch (reason) {
       setError(describeProjectError(reason));
@@ -53,22 +48,18 @@ export function ProjectView({
   }
 
   const creating = activity === "creating";
+  const sourceFound = check?.sourceFound ?? true;
   return (
     <>
-      {error && (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{error.title}</AlertTitle>
-          <AlertDescription className="break-words">
-            {error.text}
-          </AlertDescription>
-        </Alert>
-      )}
+      {error && <ErrorAlert error={error} />}
 
       {project && (
         <Workspace
-          key={project.id}
+          // The player starts again when its file changes or comes back.
+          key={JSON.stringify([project.id, project.source, sourceFound])}
           project={project}
+          sourceFound={sourceFound}
+          invalidClips={check?.invalidClips ?? []}
           change={change}
           setError={setError}
           generation={generation}
@@ -129,26 +120,41 @@ export function ProjectView({
 
 function Workspace({
   project,
+  sourceFound,
+  invalidClips,
   change,
   setError,
   generation,
 }: {
   project: Project;
+  sourceFound: boolean;
+  invalidClips: ProjectCheck["invalidClips"];
   generation: ReturnType<typeof useGeneration>;
 } & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
   const player = usePlayer(project.source);
   return (
     <>
-      <SourceCard source={project.source} reference={project.reference} />
+      <SourceCard
+        project={project}
+        found={sourceFound}
+        change={change}
+        setError={setError}
+      />
       <DestinationCard project={project} change={change} setError={setError} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* Stays in view while the limits of the clips are adjusted. */}
         <div className="min-w-0 lg:sticky lg:top-0">
-          <PlayerCard source={project.source} player={player} />
+          <PlayerCard
+            source={project.source}
+            found={sourceFound}
+            player={player}
+          />
         </div>
         <div className="min-w-0">
           <ClipsCard
             project={project}
+            sourceFound={sourceFound}
+            invalidClips={invalidClips}
             change={change}
             setError={setError}
             player={player}
