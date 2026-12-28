@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::batch::Job;
 use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
+use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
 use super::storage;
 use super::subtitles::SubtitleSettings;
@@ -29,6 +30,9 @@ pub struct Project {
     /// Projects created before the generation of clips have none.
     #[serde(default)]
     pub render_settings: RenderSettings,
+    /// Projects created before the generations were measured have none.
+    #[serde(default)]
+    pub(super) measures: Measures,
 }
 
 /// What prevents the clips of a project from being generated, as it is right now.
@@ -161,6 +165,7 @@ impl Project {
             reference: None,
             clips: Vec::new(),
             render_settings: RenderSettings::default(),
+            measures: Measures::default(),
         }
     }
 
@@ -182,7 +187,19 @@ impl Project {
 
     pub(super) fn delete_clip(&mut self, id: &str) -> Result<(), ProjectError> {
         self.clips.remove(self.clip_index(id)?);
+        self.measures.forget(id);
         Ok(())
+    }
+
+    pub(super) fn record_measure(&mut self, clip: ClipMeasure, batch: Option<BatchMeasure>) {
+        if batch.is_some() {
+            self.measures.last_batch = batch;
+        }
+        self.measures.forget(&clip.clip_id);
+        // The clip may have been removed during its generation.
+        if self.clip_index(&clip.clip_id).is_ok() {
+            self.measures.clips.push(clip);
+        }
     }
 
     pub(super) fn import_clips(
@@ -193,6 +210,7 @@ impl Project {
         let drafts = exchange::read(json, self.source.duration)?;
         if mode == ImportMode::Replace {
             self.clips.clear();
+            self.measures.clips.clear();
         }
         let first = self.clips.len();
         self.clips.extend(drafts.into_iter().map(|draft| {

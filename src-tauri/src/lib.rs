@@ -46,6 +46,7 @@ pub fn run() {
             commands::generate_clips,
             commands::cancel_clip,
             commands::cancel_all_clips,
+            commands::project_measures,
             commands::follow_jobs,
         ])
         .build(tauri::generate_context!())

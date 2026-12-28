@@ -120,6 +120,12 @@ async fn the_whole_batch_is_cancelled_and_the_finished_exports_stay() {
     );
     assert_eq!(files(&scene.exports), ["001_le-but.mp4"]);
     assert_unused(&scene.exports).await;
+    // Only what was completed is measured.
+    let measures = scene.engine.measures(&scene.project.id).unwrap();
+    assert_eq!(measures.clips.len(), 1);
+    assert_eq!(measures.clips[0].clip_id, ids(&scene)[0]);
+    let batch = measures.last_batch.unwrap();
+    assert_eq!((batch.launched, batch.over, batch.failed), (3, 1, 0));
 
     // Nothing is left to cancel: what is over does not change.
     scene.engine.cancel_all_clips();
@@ -186,7 +192,11 @@ async fn wait_for(engine: &Engine, expected: impl Fn(&[Job]) -> bool) {
 /// The engine of an application that is started again, with the last project open.
 fn restart(scene: &Scene) -> Engine {
     let engine = open_engine(&scene.exports.with_file_name("data"));
-    assert_eq!(engine.last_project(), Ok(Some(scene.project.clone())));
+    let project = engine.last_project().unwrap().unwrap();
+    assert_eq!(
+        (project.id, project.clips),
+        (scene.project.id.clone(), scene.project.clips.clone())
+    );
     engine
 }
 

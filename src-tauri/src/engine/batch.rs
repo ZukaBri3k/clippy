@@ -2,6 +2,7 @@
 //! one does not stop the others.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, watch};
@@ -10,6 +11,7 @@ use uuid::Uuid;
 use super::clip::Clip;
 use super::export::Export;
 use super::generation::{GenerationError, Generator, Progress};
+use super::measures::{BatchMeasure, ClipMeasure, Stopwatch};
 use super::project::{Project, ProjectError, RenderSettings};
 
 /// One generation of a clip. It is saved with its project, including its error: renaming a
@@ -100,23 +102,44 @@ impl Queue {
     ///
     /// The jobs are recorded when they are launched and when they are over. Those that are
     /// still waiting in the record of a closed application were interrupted.
+    ///
+    /// `on_measured` is called at the end of each clip, before its job tells that it is
+    /// over, unless the clip was stopped. A clip launched alone is not a batch.
     pub(super) async fn run(
         &self,
         generator: &Generator,
         project: &Project,
         positions: &[usize],
         record: impl Record,
+        on_measured: impl Fn(ClipMeasure, Option<BatchMeasure>),
     ) -> Result<(), GenerationError> {
         let ids = self.add(project, positions, &record)?;
         let _turn = self.turn.lock().await;
+        let start = Instant::now();
+        let mut over = 0;
+        let mut failed = 0;
         for (&position, id) in positions.iter().zip(ids) {
-            let on_progress = |progress| self.progress(id, progress);
+            let stopwatch = Stopwatch::default();
+            let on_progress = |progress| {
+                stopwatch.follow(progress);
+                self.progress(id, progress);
+            };
             let result = tokio::select! {
                 biased;
                 // Dropping a generation stops its tools, then deletes its files.
                 () = self.until_over(id) => continue,
                 result = generator.run(id, project, position, on_progress) => result,
             };
+            let measure = stopwatch.stop(&project.clips[position].id);
+            over += 1;
+            failed += usize::from(result.is_err());
+            let batch = (positions.len() > 1).then(|| BatchMeasure {
+                launched: positions.len(),
+                over,
+                failed,
+                seconds: start.elapsed().as_secs_f64(),
+            });
+            on_measured(measure, batch);
             let state = match result {
                 Ok(export) => JobState::Finished { export },
                 Err(error) => JobState::Failed {

@@ -8,6 +8,7 @@ mod download;
 mod exchange;
 mod export;
 mod generation;
+mod measures;
 mod media_tools;
 mod project;
 mod project_list;
@@ -38,6 +39,7 @@ pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
+pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
 pub use media_tools::SearchPaths;
 use media_tools::Tools;
 pub use project::{InvalidClip, Project, ProjectCheck, ProjectError, RenderSettings};
@@ -365,8 +367,27 @@ impl Engine {
         let mut generator = Generator::new(self.find_tools().await).await?;
         generator.transcriber = self.transcriber(&generator.ffmpeg.path, &project).await?;
         self.queue
-            .run(&generator, &project, &positions, |jobs| self.record(jobs))
+            .run(
+                &generator,
+                &project,
+                &positions,
+                |jobs| self.record(jobs),
+                |clip, batch| {
+                    // The export matters more than its measure: a failure here is not reported.
+                    let _ = self.update_project(project_id, |project| {
+                        project.record_measure(clip, batch);
+                        Ok(())
+                    });
+                },
+            )
             .await
+    }
+
+    /// Tells how long the last generation of each clip and the last batch of the project
+    /// took, including before a restart. A generation is measured before [`Engine::jobs`]
+    /// tells that it is over.
+    pub fn measures(&self, project_id: &str) -> Result<Measures, ProjectError> {
+        Ok(self.load_project(project_id)?.measures)
     }
 
     /// Stops the generation of this clip, or takes it out of the queue. The other clips
@@ -383,8 +404,9 @@ impl Engine {
     }
 
     /// To be called before the application is closed: nothing can be generated afterwards.
-    /// Every generation that is not over is stopped, and fails with [`GenerationError::Interrupted`]. Returns once the tools are
-    /// stopped and their files deleted.
+    /// Every generation that is not over is stopped, and fails with
+    /// [`GenerationError::Interrupted`]. Returns once the tools are stopped and their files
+    /// deleted.
     pub async fn interrupt_generation(&self) {
         self.queue.interrupt(|jobs| self.record(jobs)).await;
     }

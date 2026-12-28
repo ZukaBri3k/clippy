@@ -126,6 +126,8 @@ export type Project = {
     framing: number;
     subtitles: SubtitleSettings;
   };
+  /** As they were when the project was read: `projectMeasures` gives the current ones. */
+  measures: Measures;
 };
 
 export type ProjectSummary = {
@@ -239,6 +241,32 @@ export type Job = {
     | { status: "cancelled" };
 };
 
+export type Step = Progress["step"];
+
+export type ClipMeasure = {
+  clipId: string;
+  /** The whole generation, without the time spent in the queue. */
+  seconds: number;
+  /** In the order they were done. A failed generation stops at the step that failed. */
+  steps: { step: Step; seconds: number }[];
+};
+
+export type BatchMeasure = {
+  launched: number;
+  /** The clips that are over, including the failed ones. Fewer than `launched` when the
+   * batch was cancelled or interrupted. */
+  over: number;
+  failed: number;
+  seconds: number;
+};
+
+export type Measures = {
+  /** The last generation of each clip, whether it succeeded or not. */
+  clips: ClipMeasure[];
+  /** The last time several clips were launched together. */
+  lastBatch: BatchMeasure | null;
+};
+
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
 export const setFfmpegPath = (path: string | null) =>
@@ -339,6 +367,11 @@ export const cancelClip = (clipId: string) =>
 
 /** Cancels every clip that is not over, whatever its project. */
 export const cancelAllClips = () => invoke<void>("cancel_all_clips");
+
+/** How long the last generations of the project took. Up to date as soon as a job is over.
+ * Rejects with a `ProjectError`. */
+export const projectMeasures = (projectId: string) =>
+  invoke<Measures>("project_measures", { projectId });
 
 /** Calls `onChange` with the last job of each clip, now and then at each change. Only the
  * last caller is told. */

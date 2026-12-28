@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
+import { ClipTime } from "@/components/clip-time";
 import { ClipsImport } from "@/components/clips-import";
 import { ExtractButton } from "@/components/extract-button";
 import { GenerationStatus } from "@/components/generation-status";
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/card";
 import type { Player } from "@/hooks/use-player";
 import { isActive, type Generation } from "@/hooks/use-generation";
+import { useMeasures } from "@/hooks/use-measures";
 import type { useProject } from "@/hooks/use-project";
 import {
   addClip,
@@ -38,9 +40,12 @@ import {
   updateClip,
   type Clip,
   type ClipFieldError,
+  type ClipMeasure,
+  type Measures,
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
+import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
   describeProjectError,
@@ -68,6 +73,7 @@ export function ClipsCard({
 }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const measures = useMeasures(project, generation.jobs);
   const hasClips = project.clips.length > 0;
 
   async function exportList() {
@@ -133,6 +139,7 @@ export function ClipsCard({
             project={project}
             sourceFound={projectCheck.sourceFound}
             generation={generation}
+            lastBatch={measures.lastBatch}
           />
         )}
         <RemainingClips project={project} generation={generation} />
@@ -152,6 +159,9 @@ export function ClipsCard({
                 change={change}
                 player={player}
                 generation={generation}
+                measure={measures.clips.find(
+                  ({ clipId }) => clipId === clip.id,
+                )}
               />
             ))}
           </ul>
@@ -172,10 +182,12 @@ function BatchBar({
   project,
   sourceFound,
   generation,
+  lastBatch,
 }: {
   project: Project;
   sourceFound: boolean;
   generation: Generation;
+  lastBatch: Measures["lastBatch"];
 }) {
   const { error } = generation;
   const ids = project.clips.map((clip) => clip.id);
@@ -213,6 +225,11 @@ function BatchBar({
             : "Générer la sélection"}
         </Button>
       </div>
+      {lastBatch && !ids.some((id) => isActive(generation.jobOf(id))) && (
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {describeBatch(lastBatch)}
+        </p>
+      )}
       {!hasDestination && (
         <p className="text-sm text-muted-foreground">
           Choisissez d'abord un dossier de destination.
@@ -329,6 +346,7 @@ function ClipRow({
   change,
   player,
   generation,
+  measure,
 }: {
   clip: Clip;
   /** The rules that the clip breaks since the source was replaced. */
@@ -338,10 +356,16 @@ function ClipRow({
   change: Change;
   player: Player;
   generation: Generation;
+  /** Absent when the clip was never generated. */
+  measure: ClipMeasure | undefined;
 }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const job = generation.jobOf(clip.id);
+  // The measure is then the one of an earlier generation.
+  const stopped =
+    job?.state.status === "cancelled" ||
+    (job?.state.status === "failed" && job.state.error.kind === "interrupted");
   // The problem was solved since: the clip can be generated again.
   const solved =
     job?.state.status === "failed" &&
@@ -473,6 +497,7 @@ function ClipRow({
       {job && !solved && (
         <GenerationStatus job={job} clip={clip} project={project} />
       )}
+      {measure && !isActive(job) && !stopped && <ClipTime measure={measure} />}
     </li>
   );
 }
