@@ -87,6 +87,8 @@ Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de 
 
 Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
 
+L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
+
 ## Sous-titrer les clips
 
 Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.

@@ -1,12 +1,15 @@
 //! The clips launched together. They are generated one after the other, and the failure of
 //! one does not stop the others.
 
+use std::time::Instant;
+
 use serde::Serialize;
 use tokio::sync::{Mutex, watch};
 
 use super::clip::Clip;
 use super::export::Export;
 use super::generation::{GenerationError, Generator, Progress};
+use super::measures::{BatchMeasure, ClipMeasure, Stopwatch};
 use super::project::{Project, RenderSettings};
 
 /// One generation of a clip.
@@ -65,19 +68,32 @@ impl Queue {
 
     /// Generates the clips at these positions of the list, from 0, and returns when all of
     /// them are over. `project` is a copy: changing the clips or the settings meanwhile has
-    /// no effect here.
+    /// no effect here. `on_measured` is called at the end of each clip, before its job tells
+    /// that it is over.
     pub(super) async fn run(
         &self,
         generator: &Generator,
         project: &Project,
         positions: &[usize],
+        on_measured: impl Fn(ClipMeasure, BatchMeasure),
     ) -> Result<(), GenerationError> {
         self.add(project, positions)?;
         let _turn = self.turn.lock().await;
-        for &position in positions {
+        let start = Instant::now();
+        for (index, &position) in positions.iter().enumerate() {
             let clip = &project.clips[position];
-            let on_progress = |progress| self.set(clip, JobState::Running { progress });
+            let stopwatch = Stopwatch::default();
+            let on_progress = |progress| {
+                stopwatch.follow(progress);
+                self.set(clip, JobState::Running { progress });
+            };
             let result = generator.run(project, position, on_progress).await;
+            let measure = stopwatch.stop(&clip.id);
+            let batch = BatchMeasure {
+                clip_count: index + 1,
+                seconds: start.elapsed().as_secs_f64(),
+            };
+            on_measured(measure, batch);
             let state = match result {
                 Ok(export) => JobState::Finished { export },
                 Err(error) => JobState::Failed {

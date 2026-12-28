@@ -1,21 +1,28 @@
 import { dependencyTexts, describeProblem } from "@/lib/diagnostic-texts";
-import type { GenerationError, Progress } from "@/lib/engine";
+import type { GenerationError, Progress, Step } from "@/lib/engine";
 import {
   describeClipFieldError,
   describeProjectError,
   type ErrorText,
 } from "@/lib/project-texts";
 
+export const stepNames: Record<Step, string> = {
+  preparation: "Préparation",
+  transcription: "Transcription",
+  rendering: "Rendu",
+  verification: "Vérification",
+};
+
 export function describeProgress(progress: Progress): string {
   switch (progress.step) {
     case "preparation":
-      return "Préparation…";
+      return `${stepNames.preparation}…`;
     case "transcription":
-      return "Transcription…";
+      return `${stepNames.transcription}…`;
     case "rendering":
-      return `Rendu : ${Math.floor(progress.ratio * 100)}\u00a0%`;
+      return `${stepNames.rendering} : ${Math.floor(progress.ratio * 100)}\u00a0%`;
     case "verification":
-      return "Vérification…";
+      return `${stepNames.verification}…`;
   }
 }
 

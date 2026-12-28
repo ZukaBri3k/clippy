@@ -236,6 +236,23 @@ export type Job = {
     | { status: "failed"; error: GenerationError; log: string };
 };
 
+export type Step = Progress["step"];
+
+export type ClipMeasure = {
+  clipId: string;
+  /** The whole generation, without the time spent in the queue. */
+  seconds: number;
+  /** In the order they were done. A failed generation stops at the step that failed. */
+  steps: { step: Step; seconds: number }[];
+};
+
+export type Measures = {
+  /** The last generation of each clip, whether it succeeded or not. */
+  clips: ClipMeasure[];
+  /** The clips launched together the last time. */
+  lastBatch: { clipCount: number; seconds: number } | null;
+};
+
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
 export const setFfmpegPath = (path: string | null) =>
@@ -329,6 +346,11 @@ export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
  * `GenerationError` when the batch is refused: no clip was launched. */
 export const generateClips = (projectId: string, clipIds: string[]) =>
   invoke<void>("generate_clips", { projectId, clipIds });
+
+/** How long the last generations of the project took. Up to date as soon as a job is over.
+ * Rejects with a `ProjectError`. */
+export const projectMeasures = (projectId: string) =>
+  invoke<Measures>("project_measures", { projectId });
 
 /** Calls `onChange` with the last job of each clip, now and then at each change. Only the
  * last caller is told. */

@@ -39,6 +39,7 @@ pub fn run() {
             commands::set_framing,
             commands::set_subtitles,
             commands::generate_clips,
+            commands::project_measures,
             commands::follow_jobs,
         ])
         .build(tauri::generate_context!())
