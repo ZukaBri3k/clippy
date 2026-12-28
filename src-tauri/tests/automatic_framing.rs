@@ -233,6 +233,61 @@ async fn the_zone_stays_where_it_is_while_the_face_disappears() {
 }
 
 #[tokio::test]
+async fn a_person_who_turns_away_for_a_moment_stays_the_main_one() {
+    // Another person, smaller, is always there. The main one comes back a bit further.
+    let faces = |image: &Image| {
+        let x = match image.time {
+            ..1.2 => Some(0.3),
+            2.1..3.8 => Some(0.36),
+            _ => None,
+        };
+        let mut faces = vec![face(0.75, 0.17)];
+        faces.extend(x.map(|x| face(x, 0.3)));
+        Ok(faces)
+    };
+    let (scene, _) = automatic(|output| generate_ramp(3.8, output), (0.0, 3.8), faces).await;
+
+    let centres = centres(&scene.generate(0).await.unwrap().path);
+
+    assert_close(centres[50], 0.3);
+    assert_close(centres[110], 0.36);
+    for pair in centres.windows(2) {
+        assert!((pair[1] - pair[0]).abs() < 0.015, "{centres:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_change_of_light_just_before_a_cut_does_not_move_it() {
+    // The first shot becomes brighter during its last three images.
+    let video = |output| {
+        generate(
+            &format!(
+                "-f lavfi -i color=s=640x360:r=30:d=1 -f lavfi -i color=s=640x360:r=30:d=1 \
+                 -filter_complex [0]{RAMP},lutyuv=y=val+60:enable='gte(n\\,27)'[a];\
+                 [1]{RAMP},hflip[b];[a][b]concat \
+                 -c:v libx264 -preset ultrafast -pix_fmt yuv420p"
+            ),
+            output,
+        )
+    };
+    let faces = |image: &Image| {
+        let x = if is_first_shot(image) { 0.3 } else { 0.8 };
+        Ok(vec![face(x, 0.3)])
+    };
+    let (scene, _) = automatic(video, (0.0, 2.0), faces).await;
+
+    let centres = centres(&scene.generate(0).await.unwrap().path);
+
+    assert_close(centres[26], 0.3);
+    for centre in &centres[27..30] {
+        assert_close(*centre, 0.3 + 60.0 / 219.0);
+    }
+    for centre in &centres[30..] {
+        assert_close(*centre, 0.2);
+    }
+}
+
+#[tokio::test]
 async fn a_shot_without_any_face_uses_the_position_of_the_clip() {
     let faces = |image: &Image| {
         Ok(if is_first_shot(image) {

@@ -49,7 +49,8 @@ impl FaceDetector for Vision {
     fn detect(&self, image: &Image) -> Result<Vec<Face>, String> {
         // Vision leaves temporary objects, which would pile up until the end of the thread.
         autoreleasepool(|_| {
-            let buffer = pixel_buffer(image)?;
+            // SAFETY: the buffer is dropped at the end of this function, before the image.
+            let buffer = unsafe { pixel_buffer(image) }?;
             let options = NSDictionary::<VNImageOption, AnyObject>::new();
             // SAFETY: there is no option whose type could be wrong.
             let handler = unsafe {
@@ -84,8 +85,12 @@ impl FaceDetector for Vision {
     }
 }
 
-/// Describes the image to macOS, without copying it: the result must not outlive it.
-fn pixel_buffer(image: &Image) -> Result<CFRetained<CVPixelBuffer>, String> {
+/// Describes the image to macOS, without copying it.
+///
+/// # Safety
+///
+/// The result must not be used once the pixels of the image are gone.
+unsafe fn pixel_buffer(image: &Image) -> Result<CFRetained<CVPixelBuffer>, String> {
     let bytes_per_row = image.width * BYTES_PER_PIXEL;
     assert_eq!(image.pixels.len(), bytes_per_row * image.height);
     let pixels = NonNull::from(image.pixels).cast::<c_void>();

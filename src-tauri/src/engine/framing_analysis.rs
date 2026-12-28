@@ -25,11 +25,12 @@ use super::storage;
 const VERSION: u32 = 1;
 
 /// The faces are searched in smaller images, which is faster.
-const HEIGHT: u32 = 720;
+const ANALYSIS_HEIGHT: u32 = 720;
 
 /// How different two images in a row are on a cut, from 0 to 100.
-const CUT_THRESHOLD: u32 = 10;
-/// Two cuts that are not further apart, in images, are a single one, such as a flash.
+const CUT_THRESHOLD: f64 = 10.0;
+/// Two cuts that are not further apart, in images, are a single one: the sharpest. The other
+/// is a flash or a change of light.
 const FLASH: usize = 4;
 
 /// The least height of a face, in fraction of the image: the smaller ones are far away.
@@ -39,7 +40,8 @@ const LONGEST_MOVE: f64 = 0.06;
 /// Same, added for each image since the face was seen, up to `MOST_MISSED`.
 const MOVE_PER_IMAGE: f64 = 0.01;
 const MOST_MISSED: usize = 5;
-/// Beyond this number of images, a face that comes back is another one.
+/// Beyond this number of images, a face that comes back is another one. A longer time would
+/// mix up people when a camera held in the hand turns from one to another.
 const LONGEST_ABSENCE: usize = FRAME_RATE as usize;
 /// A face seen in fewer images is a mistake, unless the shot itself is very short.
 const FEWEST_IMAGES: usize = 12;
@@ -94,15 +96,15 @@ pub(super) async fn analyse(
     dir: &Path,
     on_progress: impl Fn(f64),
 ) -> Result<FramingAnalysis, String> {
-    let height = source.height.min(HEIGHT);
-    let ratio = f64::from(source.width) / f64::from(source.height);
+    let height = source.height.min(ANALYSIS_HEIGHT);
+    let ratio = source.ratio();
     let width = (f64::from(height) * ratio).round() as u32;
     let cuts = dir.join("cuts.txt");
     // These are the images of the export, chosen in the same way: a cut found here is at the
     // same place there.
     let filter = format!(
         "fps={FRAME_RATE}:start_time=0,tpad=stop_mode=clone:stop=-1,scale={width}:{height},\
-         scdet=t={CUT_THRESHOLD},metadata=print:key=lavfi.scd.time:file={}",
+         scdet,metadata=print:key=lavfi.scd.score:file={}",
         media_tools::filter_value(&cuts)
     );
     let mut child = Command::new(ffmpeg)
@@ -162,23 +164,39 @@ pub(super) async fn analyse(
         return Err(format!("{} images sur {images}\n{report}", faces.len()));
     }
     let cuts = fs::read_to_string(cuts).map_err(|error| error.to_string())?;
-    Ok(follow(&faces, &read_cuts(&cuts), ratio))
+    let mut cuts = read_cuts(&cuts);
+    // FFmpeg may have looked at one more image.
+    cuts.retain(|cut| *cut < faces.len());
+    Ok(follow(&faces, &cuts, ratio))
 }
 
-/// Reads the images that begin a shot, in lines such as `frame:42 pts:42 pts_time:1.4`.
+/// Reads the images that begin a shot. The report holds two lines for each image, such as
+/// `frame:42 pts:42 pts_time:1.4` then `lavfi.scd.score=0.512`.
 fn read_cuts(report: &str) -> Vec<usize> {
-    let mut cuts: Vec<usize> = Vec::new();
+    let mut cuts: Vec<(usize, f64)> = Vec::new();
+    let mut image = 0;
     for line in report.lines() {
-        let number = line
-            .strip_prefix("frame:")
-            .and_then(|rest| rest.split_whitespace().next()?.parse().ok());
-        if let Some(cut) = number
-            && cuts.last().is_none_or(|last| cut - last > FLASH)
-        {
-            cuts.push(cut);
+        if let Some(rest) = line.strip_prefix("frame:") {
+            let number = rest.split_whitespace().next();
+            image = number.and_then(|text| text.parse().ok()).unwrap_or(image);
+        }
+        let score = line.strip_prefix("lavfi.scd.score=");
+        let Some(score) = score.and_then(|text| text.parse::<f64>().ok()) else {
+            continue;
+        };
+        if score < CUT_THRESHOLD {
+            continue;
+        }
+        match cuts.last_mut() {
+            Some(last) if image - last.0 <= FLASH => {
+                if score > last.1 {
+                    *last = (image, score);
+                }
+            }
+            _ => cuts.push((image, score)),
         }
     }
-    cuts
+    cuts.into_iter().map(|(image, _)| image).collect()
 }
 
 /// `faces` holds those of each image, and `ratio` is the width of the image compared with its
@@ -396,6 +414,7 @@ pub(super) struct SavedAnalyses {
 
 #[derive(Serialize, Deserialize)]
 struct SavedAnalysis<Analysis> {
+    // Borrowed to be written, owned when it is read.
     subject: Subject,
     analysis: Analysis,
 }

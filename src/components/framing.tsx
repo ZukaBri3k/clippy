@@ -176,9 +176,9 @@ function PositionControls({ framing }: { framing: Framing }) {
       <Button
         variant="outline"
         size="sm"
-        disabled={!adjustable || framing.isCommon}
+        disabled={!adjustable || framing.isCommonPosition}
         title="Tous les clips passent en manuel, à cette position"
-        onClick={() => void framing.applyToAll()}
+        onClick={() => void framing.applyPositionToAll()}
       >
         Cette position pour tous
       </Button>

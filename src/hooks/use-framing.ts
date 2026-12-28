@@ -98,13 +98,13 @@ export function useFraming(
         project.clips.map(({ id }) => id),
       ),
     /** Every clip of the project is already manual, at this position. */
-    isCommon: project.clips.every((other) =>
+    isCommonPosition: project.clips.every((other) =>
       isSameFraming(other.framing, manual(position)),
     ),
     move,
     save,
     /** Makes every clip of the project manual, at this position. */
-    applyToAll: async () => {
+    applyPositionToAll: async () => {
       if (clipId === undefined) return;
       const chosen = { clipId, position };
       setDraft(chosen);

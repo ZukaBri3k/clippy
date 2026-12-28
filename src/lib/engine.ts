@@ -230,7 +230,8 @@ export type ProjectError =
 
 export type Progress =
   | { step: "preparation" }
-  /** The search for the faces. `ratio` goes from 0 to 1. */
+  /** The search for the faces and the cuts, unless it was already made. `ratio` goes from
+   * 0 to 1. */
   | { step: "analysis"; ratio: number }
   | { step: "transcription" }
   /** `ratio` goes from 0 to 1. */

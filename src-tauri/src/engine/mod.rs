@@ -575,6 +575,7 @@ impl Engine {
             removed.retain(|clip| file.project.clip_index(&clip.id).is_err());
             Ok(())
         })?;
+        // Several changes can remove clips: their analyses are never used again.
         for clip in removed {
             self.saved_analyses().forget(&clip.id);
         }

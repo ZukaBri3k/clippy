@@ -476,8 +476,7 @@ fn fixed_crop(position: f64) -> Vec<String> {
 fn moving_crop(source: &Source, positions: &[f64], dir: &Path) -> io::Result<Vec<String>> {
     // The image is enlarged first: the zone then moves by one pixel of the export at least,
     // instead of one pixel of the source, which would be seen as a tremor.
-    let ratio = f64::from(source.width) / f64::from(source.height);
-    let width = 2 * (f64::from(HEIGHT) * ratio / 2.0).round() as u32;
+    let width = 2 * (f64::from(HEIGHT) * source.ratio() / 2.0).round() as u32;
     let travel = f64::from(width - WIDTH);
     let mut current = None;
     let mut commands = String::new();
