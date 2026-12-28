@@ -43,7 +43,7 @@ impl Framing {
 /// Converts the content of a project file saved when the framing was a setting of the whole
 /// project: each clip receives it. The clip of a job receives the framing of its launch, so
 /// that an export that is up to date stays so.
-pub(super) fn give_to_clips(file: &mut Value) {
+pub(super) fn migrate_project_framing(file: &mut Value) {
     if let Some(project) = file.get_mut("project") {
         let framing = saved_framing(project.get("renderSettings"));
         let clips = project.get_mut("clips").and_then(Value::as_array_mut);

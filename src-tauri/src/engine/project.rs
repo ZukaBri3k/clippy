@@ -324,7 +324,7 @@ impl ProjectFile {
             }
             _ => serde_json::from_slice(&bytes)
                 .and_then(|mut content| {
-                    framing::give_to_clips(&mut content);
+                    framing::migrate_project_framing(&mut content);
                     serde_json::from_value(content)
                 })
                 .map(Some)

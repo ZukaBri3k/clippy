@@ -413,6 +413,11 @@ function ClipRow({
   }
 
   const { controls, playable } = player;
+  /** The player then shows an image of this clip: its framing goes with it. */
+  const goTo = (seconds: number) => {
+    onFrame();
+    controls.goTo(seconds);
+  };
   return (
     <li
       className={cn("flex flex-col gap-2 px-3 py-2", framed && framedStyle)}
@@ -427,14 +432,14 @@ function ClipRow({
             generation.select([clip.id], event.target.checked)
           }
         />
-        {/* Going to a limit of the clip also shows its framing. */}
-        <div className="min-w-0 flex-1" onClick={onFrame}>
+        <div className="min-w-0 flex-1">
           <button
             type="button"
             className="max-w-full cursor-pointer text-left font-medium break-words hover:underline"
             aria-pressed={framed}
             aria-label={`Régler le cadrage de « ${clip.title} »`}
             title="Régler le cadrage de ce clip"
+            onClick={onFrame}
           >
             {clip.title}
           </button>
@@ -446,7 +451,7 @@ function ClipRow({
               disabled={!playable}
               title="Aller au début"
               aria-label={`Aller au début de « ${clip.title} », ${formatSeconds(clip.start)}`}
-              onClick={() => controls.goTo(clip.start)}
+              onClick={() => goTo(clip.start)}
             >
               {formatSeconds(clip.start)}
             </Button>
@@ -458,7 +463,7 @@ function ClipRow({
               disabled={!playable}
               title="Aller à la fin"
               aria-label={`Aller à la fin de « ${clip.title} », ${formatSeconds(clip.end)}`}
-              onClick={() => controls.goTo(clip.end)}
+              onClick={() => goTo(clip.end)}
             >
               {formatSeconds(clip.end)}
             </Button>
