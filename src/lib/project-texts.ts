@@ -131,12 +131,12 @@ export function describeProjectError(reason: unknown): ErrorText {
       };
     case "unreadableProject":
       return {
-        title: "Votre projet n'a pas pu être ouvert",
+        title: "Ce projet ne peut pas être ouvert",
         text: `Son fichier est endommagé ou illisible. Il a été laissé tel quel : ${error.path}`,
       };
     case "newerProject":
       return {
-        title: "Votre projet vient d'une version plus récente de clippy",
+        title: "Ce projet vient d'une version plus récente de clippy",
         text: `Mettez l'application à jour pour le rouvrir. Son fichier a été laissé tel quel : ${error.path}`,
       };
   }
@@ -277,6 +277,18 @@ export function formatSize(bytes: number): string {
   });
   return `${size}\u00a0${unit}`;
 }
+
+export const fileName = (path: string) => path.split("/").pop() ?? path;
+
+/** Writes a date as `28/12/2026 à 19:48`. */
+export const formatDate = (milliseconds: number) => {
+  const date = new Date(milliseconds);
+  const time = date.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${date.toLocaleDateString("fr-FR")} à ${time}`;
+};
 
 export const formatFrameRate = (rate: number) =>
   `${rate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} images/s`;

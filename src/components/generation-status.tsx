@@ -5,16 +5,24 @@ import { CircleAlert, CircleCheck, Clock, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { isSameDefinition } from "@/hooks/use-generation";
-import type { Clip, Export, Job } from "@/lib/engine";
+import type { Clip, Export, Job, Project } from "@/lib/engine";
 import {
   describeGenerationError,
   describeProgress,
 } from "@/lib/generation-texts";
+import { fileName } from "@/lib/project-texts";
 
-/** What happened to the last generation of a clip. `clip` is its current definition. */
-export function GenerationStatus({ job, clip }: { job: Job; clip: Clip }) {
+/** What happened to the last generation of a clip. `clip` is its current definition,
+ * absent when it was removed from the project. */
+export function GenerationStatus({
+  job,
+  clip,
+  project,
+}: { job: Job } & (
+  { clip: Clip; project: Project } | { clip?: undefined; project?: undefined }
+)) {
   const { state } = job;
-  const changed = !isSameDefinition(job.clip, clip);
+  const changed = clip !== undefined && !isSameDefinition(job, clip, project);
   return (
     <div className="flex flex-col gap-1">
       <JobStatus state={state} />
@@ -22,8 +30,8 @@ export function GenerationStatus({ job, clip }: { job: Job; clip: Clip }) {
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-500">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
           {state.status === "finished"
-            ? "Le clip a été modifié depuis : cet export ne correspond plus à sa définition actuelle."
-            : "Le clip a été modifié depuis le lancement : l'export suivra l'ancienne définition."}
+            ? "Le clip ou le cadrage a changé depuis : cet export ne correspond plus aux réglages actuels."
+            : "Le clip ou le cadrage a changé depuis le lancement : l'export suivra les anciens réglages."}
         </p>
       )}
     </div>
@@ -78,7 +86,7 @@ function JobStatus({ state }: { state: Job["state"] }) {
 
 function FinishedExport({ result }: { result: Export }) {
   const [failed, setFailed] = useState(false);
-  const name = result.path.split("/").pop();
+  const name = fileName(result.path);
 
   async function run(action: (path: string) => Promise<void>) {
     try {

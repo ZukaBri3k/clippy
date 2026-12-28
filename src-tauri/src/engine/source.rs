@@ -74,6 +74,12 @@ struct SideData {
     rotation: Option<f64>,
 }
 
+impl Source {
+    pub(super) fn is_found(&self) -> bool {
+        self.path.is_file()
+    }
+}
+
 impl Stream {
     fn is(&self, kind: &str) -> bool {
         self.codec_type.as_deref() == Some(kind)

@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { CircleAlert, Clapperboard, Download, Pencil, Trash2, Upload } from "lucide-react";
+import {
+  CircleAlert,
+  Clapperboard,
+  Download,
+  Pencil,
+  Trash2,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
 import { ClipsImport } from "@/components/clips-import";
@@ -27,21 +35,30 @@ import {
   importClips,
   updateClip,
   type Clip,
+  type ClipFieldError,
   type Project,
+  type ProjectCheck,
 } from "@/lib/engine";
-import { describeProjectError, formatSeconds } from "@/lib/project-texts";
+import {
+  describeClipFieldError,
+  describeProjectError,
+  fileName,
+  formatSeconds,
+} from "@/lib/project-texts";
 
 type Change = ReturnType<typeof useProject>["change"];
 type SetError = ReturnType<typeof useProject>["setError"];
 
 export function ClipsCard({
   project,
+  projectCheck,
   change,
   setError,
   player,
   generation,
 }: {
   project: Project;
+  projectCheck: ProjectCheck;
   change: Change;
   setError: SetError;
   player: Player;
@@ -55,7 +72,7 @@ export function ClipsCard({
     setExporting(true);
     setError(null);
     try {
-      const video = project.source.path.split("/").pop() ?? "";
+      const video = fileName(project.source.path);
       const path = await save({
         title: "Exporter les clips",
         defaultPath: `${video.replace(/\.[^.]+$/, "")} - clips.json`,
@@ -109,7 +126,13 @@ export function ClipsCard({
             onClose={() => setImporting(false)}
           />
         )}
-        {hasClips && <BatchBar project={project} generation={generation} />}
+        {hasClips && (
+          <BatchBar
+            project={project}
+            sourceFound={projectCheck.sourceFound}
+            generation={generation}
+          />
+        )}
         <RemovedClips project={project} generation={generation} />
         {hasClips && (
           <ul className="divide-y rounded-lg border">
@@ -117,7 +140,13 @@ export function ClipsCard({
               <ClipRow
                 key={clip.id}
                 clip={clip}
+                errors={
+                  projectCheck.invalidClips.find(
+                    ({ clipId }) => clipId === clip.id,
+                  )?.errors
+                }
                 project={project}
+                sourceFound={projectCheck.sourceFound}
                 change={change}
                 player={player}
                 generation={generation}
@@ -139,15 +168,17 @@ export function ClipsCard({
 /** Selects the clips and launches them together. */
 function BatchBar({
   project,
+  sourceFound,
   generation,
 }: {
   project: Project;
+  sourceFound: boolean;
   generation: Generation;
 }) {
   const { error } = generation;
   const ids = project.clips.map((clip) => clip.id);
   const selected = project.clips
-    .filter(generation.isSelected)
+    .filter((clip) => generation.isSelected(project, clip))
     .map((clip) => clip.id);
   // The clips already in the queue keep their selection, but are not launched twice.
   const ready = selected.filter((id) => !generation.isBusy(id));
@@ -171,7 +202,7 @@ function BatchBar({
           {selected.length > 1 && "s"}
         </label>
         <Button
-          disabled={ready.length === 0 || !hasDestination}
+          disabled={ready.length === 0 || !hasDestination || !sourceFound}
           onClick={() => void generation.generate(project.id, ready)}
         >
           <Clapperboard />
@@ -245,7 +276,7 @@ function RemovedClips({
                   </Button>
                 )}
               </div>
-              <GenerationStatus job={job} clip={job.clip} />
+              <GenerationStatus job={job} />
             </div>
           ))}
         </div>
@@ -256,13 +287,18 @@ function RemovedClips({
 
 function ClipRow({
   clip,
+  errors,
   project,
+  sourceFound,
   change,
   player,
   generation,
 }: {
   clip: Clip;
+  /** The rules that the clip breaks since the source was replaced. */
+  errors: ClipFieldError[] | undefined;
   project: Project;
+  sourceFound: boolean;
   change: Change;
   player: Player;
   generation: Generation;
@@ -270,6 +306,11 @@ function ClipRow({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const job = generation.jobOf(clip.id);
+  // The problem was solved since: the clip can be generated again.
+  const solved =
+    job?.state.status === "failed" &&
+    job.state.error.kind === "sourceNotFound" &&
+    sourceFound;
 
   if (editing) {
     return (
@@ -285,7 +326,7 @@ function ClipRow({
         />
         {job && (
           <div className="mt-3">
-            <GenerationStatus job={job} clip={clip} />
+            <GenerationStatus job={job} clip={clip} project={project} />
           </div>
         )}
       </li>
@@ -300,7 +341,7 @@ function ClipRow({
           type="checkbox"
           className="size-4 shrink-0 accent-primary"
           aria-label={`Sélectionner « ${clip.title} »`}
-          checked={generation.isSelected(clip)}
+          checked={generation.isSelected(project, clip)}
           onChange={(event) =>
             generation.select([clip.id], event.target.checked)
           }
@@ -345,7 +386,10 @@ function ClipRow({
             variant="outline"
             size="sm"
             disabled={
-              generation.isBusy(clip.id) || project.renderSettings.destination === null
+              generation.isBusy(clip.id) ||
+              !sourceFound ||
+              errors !== undefined ||
+              project.renderSettings.destination === null
             }
             aria-label={`Générer « ${clip.title} »`}
             onClick={() => void generation.generate(project.id, [clip.id])}
@@ -376,7 +420,19 @@ function ClipRow({
           </Button>
         </div>
       </div>
-      {job && <GenerationStatus job={job} clip={clip} />}
+      {errors && (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>Ce clip ne correspond plus à la vidéo</AlertTitle>
+          <AlertDescription>
+            {errors.map(describeClipFieldError).join(" ")} Modifiez-le pour
+            pouvoir le générer.
+          </AlertDescription>
+        </Alert>
+      )}
+      {job && !solved && (
+        <GenerationStatus job={job} clip={clip} project={project} />
+      )}
     </li>
   );
 }

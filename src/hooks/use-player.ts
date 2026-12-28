@@ -19,9 +19,18 @@ const STOP_NOTICE = 0.5;
 
 export type Player = ReturnType<typeof usePlayer>;
 
-/** Plays the source in the `<video>` element that receives `video` and `events`. */
-export function usePlayer({ duration, frameRate }: Source) {
+/** Plays the source in the `<video>` element that receives `key`, `ref` and `events`. When
+ * the file changes, disappears or comes back, the element is replaced and the player starts
+ * again. */
+export function usePlayer(source: Source, found: boolean) {
+  const { duration, frameRate } = source;
+  const key = JSON.stringify([source, found]);
   const video = useRef<HTMLVideoElement>(null);
+  const [element, setElement] = useState<HTMLVideoElement | null>(null);
+  const ref = useCallback((element: HTMLVideoElement | null) => {
+    video.current = element;
+    setElement(element);
+  }, []);
   const [positionStore] = useState(() => createStore(0));
   const [status, setStatus] = useState<"loading" | "ready" | "unplayable">(
     "loading",
@@ -87,9 +96,22 @@ export function usePlayer({ duration, frameRate }: Source) {
     }
   }, [leaveExtract, seek]);
 
+  // Nothing is kept from the previous file.
+  useEffect(
+    () => () => {
+      leaveExtract();
+      nextSeek.current = null;
+      frameTime.current = 0;
+      keepsPosition.current = false;
+      positionStore.set(0);
+      setPlaying(false);
+      setStatus("loading");
+    },
+    [key, leaveExtract, positionStore],
+  );
+
   // While the video plays, the position is the time of the image, as given by the file.
   useEffect(() => {
-    const element = video.current;
     if (!element) return;
     let request = 0;
     const onFrame: VideoFrameRequestCallback = (_, { mediaTime }) => {
@@ -107,7 +129,7 @@ export function usePlayer({ duration, frameRate }: Source) {
       element.pause();
       window.clearTimeout(stopTimer.current);
     };
-  }, [duration, positionStore, stopAtExtractEnd]);
+  }, [element, duration, positionStore, stopAtExtractEnd]);
 
   const controls = useMemo(
     () => ({
@@ -195,7 +217,9 @@ export function usePlayer({ duration, frameRate }: Source) {
   };
 
   return {
-    video,
+    key,
+    ref,
+    duration,
     events,
     status,
     playable: status === "ready",

@@ -51,62 +51,15 @@ pub enum ClipRule {
 }
 
 impl Clip {
-    /// Checks the rules again: the source may have changed since the clip was saved.
+    /// The rules were respected when the clip was saved, but the source may have changed.
     pub(super) fn check(&self, source_duration: f64) -> Result<(), Vec<ClipFieldError>> {
-        let draft = ClipDraft {
-            title: self.title.clone(),
-            start: self.start,
-            end: self.end,
-        };
-        draft.check(source_duration)
+        check_limits(self.start, self.end, source_duration)
     }
 }
 
 impl ClipDraft {
-    /// Checks every rule, so that all the errors are known at once.
     pub(super) fn check(&self, source_duration: f64) -> Result<(), Vec<ClipFieldError>> {
-        let Self { start, end, .. } = *self;
-        let within_source = ClipRule::WithinSource {
-            duration: source_duration,
-        };
-        let errors: Vec<ClipFieldError> = [
-            (ClipField::Start, start, ClipRule::Number, start.is_finite()),
-            (
-                ClipField::Start,
-                start,
-                ClipRule::NotNegative,
-                !start.is_finite() || start >= 0.0,
-            ),
-            (ClipField::End, end, ClipRule::Number, end.is_finite()),
-            // Not implied by the next rule when the start itself is refused.
-            (
-                ClipField::End,
-                end,
-                ClipRule::NotNegative,
-                !end.is_finite() || end >= 0.0,
-            ),
-            (
-                ClipField::End,
-                end,
-                ClipRule::AfterStart,
-                !start.is_finite() || !end.is_finite() || end > start,
-            ),
-            (
-                ClipField::End,
-                end,
-                within_source,
-                !end.is_finite() || end <= source_duration,
-            ),
-        ]
-        .into_iter()
-        .filter(|(.., respected)| !respected)
-        .map(|(field, value, rule, _)| ClipFieldError { field, value, rule })
-        .collect();
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors)
-        }
+        check_limits(self.start, self.end, source_duration)
     }
 
     /// `default_title` replaces an empty title.
@@ -121,5 +74,50 @@ impl ClipDraft {
             start: self.start,
             end: self.end,
         }
+    }
+}
+
+/// Checks every rule, so that all the errors are known at once.
+fn check_limits(start: f64, end: f64, source_duration: f64) -> Result<(), Vec<ClipFieldError>> {
+    let within_source = ClipRule::WithinSource {
+        duration: source_duration,
+    };
+    let errors: Vec<ClipFieldError> = [
+        (ClipField::Start, start, ClipRule::Number, start.is_finite()),
+        (
+            ClipField::Start,
+            start,
+            ClipRule::NotNegative,
+            !start.is_finite() || start >= 0.0,
+        ),
+        (ClipField::End, end, ClipRule::Number, end.is_finite()),
+        // Not implied by the next rule when the start itself is refused.
+        (
+            ClipField::End,
+            end,
+            ClipRule::NotNegative,
+            !end.is_finite() || end >= 0.0,
+        ),
+        (
+            ClipField::End,
+            end,
+            ClipRule::AfterStart,
+            !start.is_finite() || !end.is_finite() || end > start,
+        ),
+        (
+            ClipField::End,
+            end,
+            within_source,
+            !end.is_finite() || end <= source_duration,
+        ),
+    ]
+    .into_iter()
+    .filter(|(.., respected)| !respected)
+    .map(|(field, value, rule, _)| ClipFieldError { field, value, rule })
+    .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
     }
 }

@@ -7,13 +7,15 @@ use tokio::sync::{Mutex, watch};
 use super::clip::Clip;
 use super::export::Export;
 use super::generation::{GenerationError, Generator, Progress};
-use super::project::Project;
+use super::project::{Project, RenderSettings};
 
 /// One generation of a clip.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Job {
     /// The clip as it was at the launch, whatever happened to it since.
     pub clip: Clip,
+    /// The settings as they were at the launch.
+    pub settings: RenderSettings,
     pub state: JobState,
 }
 
@@ -70,7 +72,7 @@ impl Queue {
         project: &Project,
         positions: &[usize],
     ) -> Result<(), GenerationError> {
-        self.add(positions.iter().map(|position| &project.clips[*position]))?;
+        self.add(project, positions)?;
         let _turn = self.turn.lock().await;
         for &position in positions {
             let clip = &project.clips[position];
@@ -89,10 +91,8 @@ impl Queue {
     }
 
     /// Adds every clip, or none if one of them is still in the queue.
-    fn add<'a>(
-        &self,
-        clips: impl Iterator<Item = &'a Clip> + Clone,
-    ) -> Result<(), GenerationError> {
+    fn add(&self, project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
+        let clips = positions.iter().map(|position| &project.clips[*position]);
         let added = self.jobs.send_if_modified(|jobs| {
             let launched = |job: &Job| clips.clone().any(|clip| clip.id == job.clip.id);
             if jobs.iter().any(|job| job.is_active() && launched(job)) {
@@ -101,6 +101,7 @@ impl Queue {
             jobs.retain(|job| !launched(job));
             jobs.extend(clips.clone().map(|clip| Job {
                 clip: clip.clone(),
+                settings: project.render_settings.clone(),
                 state: JobState::Waiting,
             }));
             true

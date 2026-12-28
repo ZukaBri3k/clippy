@@ -5,8 +5,8 @@ mod common;
 use std::path::PathBuf;
 
 use clippy_lib::engine::{
-    ClipField, ClipFieldError, ClipRule, Engine, Export, GenerationError, InvalidClip, Job,
-    JobState, Progress, SearchPaths,
+    ClipField, ClipFieldError, ClipRule, Engine, Export, GenerationError, Job, JobState, Progress,
+    RefusedClip, SearchPaths,
 };
 use common::{Scene, draft, files, find_tool, generate, generate_video};
 
@@ -213,6 +213,7 @@ async fn a_clip_changed_during_the_batch_is_generated_as_it_was_launched() {
             scene.engine.update_clip(id, &second.id, draft).unwrap();
             let third = &scene.project.clips[2].id;
             scene.engine.delete_clip(id, third).unwrap();
+            scene.engine.set_framing(id, 0.0).unwrap();
         }
     })
     .await;
@@ -225,8 +226,10 @@ async fn a_clip_changed_during_the_batch_is_generated_as_it_was_launched() {
     );
     // The job keeps the definition it used, so that the difference can be shown.
     assert_eq!(jobs[1].clip, *second);
+    assert_eq!(jobs[1].settings.framing, 0.5);
     let project = scene.engine.last_project().unwrap().unwrap();
     assert_eq!(project.clips[1].title, "Autre titre");
+    assert_eq!(project.render_settings.framing, 0.0);
 }
 
 /// Launches all the clips, and checks that none was.
@@ -244,21 +247,20 @@ async fn refusal(engine: &Engine, scene: &Scene) -> GenerationError {
 #[tokio::test]
 async fn an_invalid_definition_prevents_the_whole_batch() {
     let scene = three_clips().await;
-    // As if the source had been replaced by a shorter one.
-    let app_data = scene.exports.with_file_name("data");
-    let project = app_data.join(format!("projects/{}.json", scene.project.id));
-    let content = std::fs::read_to_string(&project).unwrap();
-    let mut content: serde_json::Value = serde_json::from_str(&content).unwrap();
-    content["project"]["source"]["duration"] = 0.75.into();
-    std::fs::write(&project, content.to_string()).unwrap();
+    let shorter = generate(
+        "-f lavfi -i testsrc2=s=320x240:r=25:d=0.8 -c:v libx264 -pix_fmt yuv420p",
+        scene.exports.with_file_name("shorter.mp4"),
+    );
+    let id = &scene.project.id;
+    scene.engine.replace_source(id, &shorter).await.unwrap();
 
-    let too_long = |position, end| InvalidClip {
+    let too_long = |position, end| RefusedClip {
         position,
         title: "Le but".to_owned(),
         errors: vec![ClipFieldError {
             field: ClipField::End,
             value: end,
-            rule: ClipRule::WithinSource { duration: 0.75 },
+            rule: ClipRule::WithinSource { duration: 0.8 },
         }],
     };
     assert_eq!(

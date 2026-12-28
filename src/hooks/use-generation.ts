@@ -1,15 +1,24 @@
 import { useEffect, useState } from "react";
 
-import { followJobs, generateClips, type Clip, type Job } from "@/lib/engine";
+import {
+  followJobs,
+  generateClips,
+  type Clip,
+  type Job,
+  type Project,
+} from "@/lib/engine";
 import { describeGenerationError } from "@/lib/generation-texts";
 import type { ErrorText } from "@/lib/project-texts";
 
 export const isActive = (job: Job | undefined) =>
   job?.state.status === "waiting" || job?.state.status === "running";
 
-/** Whether both would give the same export. */
-export const isSameDefinition = (a: Clip, b: Clip) =>
-  a.title === b.title && a.start === b.start && a.end === b.end;
+/** Whether this clip would give the same export now. The destination does not matter. */
+export const isSameDefinition = (job: Job, clip: Clip, project: Project) =>
+  job.clip.title === clip.title &&
+  job.clip.start === clip.start &&
+  job.clip.end === clip.end &&
+  job.settings.framing === project.renderSettings.framing;
 
 /** The clips being generated and the ones to generate. It belongs to the whole
  * application, so that changing view does not lose it. The engine keeps the jobs: they are
@@ -54,10 +63,10 @@ export function useGeneration() {
     }));
 
   /** By default, everything is selected except the clips whose export is up to date. */
-  const isSelected = (clip: Clip) => {
+  const isSelected = (project: Project, clip: Clip) => {
     const job = jobOf(clip.id);
     const upToDate =
-      job?.state.status === "finished" && isSameDefinition(job.clip, clip);
+      job?.state.status === "finished" && isSameDefinition(job, clip, project);
     return choices[clip.id] ?? !upToDate;
   };
 
@@ -65,6 +74,7 @@ export function useGeneration() {
     /** The last job of each clip launched since the application started. */
     jobs: jobs.filter((job) => !hidden.includes(job.clip.id)),
     jobOf,
+    running: jobs.some(isActive),
     /** Whether a clip is in the queue: it cannot be launched again yet. */
     isBusy: (clipId: string) =>
       launching.includes(clipId) || isActive(jobOf(clipId)),

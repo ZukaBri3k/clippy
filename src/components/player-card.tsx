@@ -8,51 +8,80 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
+import { FramingControls, FramingZone } from "@/components/framing";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Framing } from "@/hooks/use-framing";
 import { usePosition, type Player } from "@/hooks/use-player";
 import type { Source } from "@/lib/engine";
 import { formatDuration, formatPosition } from "@/lib/project-texts";
 
 export function PlayerCard({
   source,
+  found,
   player,
+  framing,
 }: {
   source: Source;
+  found: boolean;
   player: Player;
+  framing: Framing;
 }) {
+  const ratio = source.width / source.height;
   return (
     <Card>
       <CardHeader>
         <CardTitle>Lecteur</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {player.status === "unplayable" ? (
+        {!found ? (
+          <p className="text-muted-foreground">
+            La lecture reprendra quand la vidéo sera retrouvée.
+          </p>
+        ) : player.status === "unplayable" ? (
           <Alert>
             <TriangleAlert />
             <AlertTitle>Cette vidéo ne peut pas être lue ici</AlertTitle>
             <AlertDescription>
-              Le lecteur de macOS ne sait pas décoder son format, ou le fichier
-              a été déplacé. Vous pouvez toujours saisir le début et la fin des
-              clips à la main.
+              Le lecteur de macOS ne sait pas décoder son format. Vous pouvez
+              toujours saisir le début et la fin des clips à la main.
             </AlertDescription>
           </Alert>
         ) : (
           <>
-            <video
-              ref={player.video}
-              src={convertFileSrc(source.path)}
-              preload="auto"
-              playsInline
-              className="max-h-[50vh] w-full rounded-lg bg-black"
-              style={{ aspectRatio: `${source.width} / ${source.height}` }}
-              onClick={player.controls.toggle}
-              {...player.events}
-            />
+            <div className="overflow-hidden rounded-lg bg-black">
+              {/* Has exactly the size of the image, for the zone to be at its place. */}
+              <div
+                className="relative mx-auto"
+                style={{ aspectRatio: ratio, maxWidth: `${50 * ratio}vh` }}
+              >
+                <video
+                  key={player.key}
+                  ref={player.ref}
+                  src={convertFileSrc(source.path)}
+                  preload="auto"
+                  playsInline
+                  className="size-full"
+                  onClick={player.controls.toggle}
+                  {...player.events}
+                />
+                {player.playable && (
+                  <FramingZone
+                    source={source}
+                    framing={framing}
+                    onClick={player.controls.toggle}
+                  />
+                )}
+              </div>
+            </div>
             <PlayerControls source={source} player={player} />
           </>
         )}
+        <FramingControls
+          framing={framing}
+          hasPreview={found && player.status !== "unplayable"}
+        />
       </CardContent>
     </Card>
   );

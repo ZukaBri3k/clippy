@@ -10,6 +10,7 @@ mod export;
 mod generation;
 mod media_tools;
 mod project;
+mod project_list;
 mod settings;
 mod source;
 mod storage;
@@ -33,11 +34,12 @@ use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
 use generation::Generator;
-pub use generation::{GenerationError, InvalidClip, Progress};
+pub use generation::{GenerationError, Progress, RefusedClip};
 pub use media_tools::SearchPaths;
 use media_tools::Tools;
 use project::LastProject;
-pub use project::{Project, ProjectError, RenderSettings};
+pub use project::{InvalidClip, Project, ProjectCheck, ProjectError, RenderSettings};
+pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
 
@@ -85,12 +87,16 @@ impl Engine {
 
     /// Creates a project from a local video, saves it and makes it the one to restore.
     pub async fn create_project(&self, video: &Path) -> Result<Project, ProjectError> {
+        let project = Project::new(self.analyse(video).await?);
+        self.save_new_project(&project).map_err(not_saved)?;
+        Ok(project)
+    }
+
+    async fn analyse(&self, video: &Path) -> Result<Source, ProjectError> {
         let ffprobe = self.find_tools().await.ffprobe;
         let ffprobe = ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path;
         let video = std::path::absolute(video).map_err(|_| ProjectError::FileNotFound)?;
-        let project = Project::new(source::analyse(&ffprobe, &video).await?);
-        self.save_new_project(&project).map_err(not_saved)?;
-        Ok(project)
+        source::analyse(&ffprobe, &video).await
     }
 
     /// Downloads a video into the application data, then creates a project from it like
@@ -188,6 +194,42 @@ impl Engine {
         }
     }
 
+    /// Lists every existing project, including those whose video was moved.
+    pub fn projects(&self) -> Result<ProjectList, ProjectError> {
+        project_list::read(&self.data_dir)
+    }
+
+    /// Opens a project of the list, which becomes the one to restore. It can be opened even
+    /// when its video was moved.
+    pub fn open_project(&self, id: &str) -> Result<Project, ProjectError> {
+        let project = self.load_project(id)?;
+        LastProject { id: id.to_owned() }
+            .save(&self.data_dir)
+            .map_err(not_saved)?;
+        Ok(project)
+    }
+
+    /// Tells whether the source of the project is still there, and which clips it no longer
+    /// suits.
+    pub fn check_project(&self, id: &str) -> Result<ProjectCheck, ProjectError> {
+        let project = self.load_project(id)?;
+        Ok(ProjectCheck {
+            source_found: project.source.is_found(),
+            invalid_clips: project.invalid_clips(),
+        })
+    }
+
+    /// Makes the project work on another file, for instance when its source was moved. The
+    /// file is analysed first. Every clip is kept, even those that end after the new source:
+    /// [`Engine::check_project`] reports them.
+    pub async fn replace_source(&self, id: &str, video: &Path) -> Result<Project, ProjectError> {
+        let source = self.analyse(video).await?;
+        self.update_project(id, |project| {
+            project.source = source;
+            Ok(())
+        })
+    }
+
     /// Checks a clip against the rules of [`Engine::add_clip`], without saving anything.
     pub fn check_clip(&self, project_id: &str, draft: &ClipDraft) -> Result<(), ProjectError> {
         self.load_project(project_id)?.check(draft)
@@ -245,6 +287,15 @@ impl Engine {
     ) -> Result<Project, ProjectError> {
         self.update_project(project_id, |project| {
             project.render_settings.destination = Some(destination.to_owned());
+            Ok(())
+        })
+    }
+
+    /// Moves the zone of the image kept by every export of the project, from 0 (left) to
+    /// 1 (right). Beyond these limits, the zone stops at the edge of the image.
+    pub fn set_framing(&self, project_id: &str, framing: f64) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.render_settings.framing = framing.clamp(0.0, 1.0);
             Ok(())
         })
     }

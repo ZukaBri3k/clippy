@@ -48,6 +48,12 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
+## Rouvrir un projet
+
+L'onglet « Mes projets » liste les projets existants, du dernier modifié au plus ancien. Un seul est ouvert à la fois, et l'application rouvre le dernier au démarrage.
+
+Si la vidéo d'un projet a été déplacée, le projet s'ouvre quand même et l'application le signale. « Retrouver la vidéo… » permet d'indiquer son nouvel emplacement, ou un autre fichier, qui est analysé avant d'être associé. Les clips sont conservés : ceux qui dépassent la durée du nouveau fichier sont signalés et doivent être modifiés avant d'être générés.
+
 ## Importer une vidéo depuis une adresse
 
 Collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
@@ -71,13 +77,15 @@ Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depui
 
 ## Générer les clips
 
-Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Par défaut, tous les clips sont cochés, sauf ceux dont l'export est à jour. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
+Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Par défaut, tous les clips sont cochés, sauf ceux dont l'export correspond encore au clip et au cadrage. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
 
 Les clips sont traités un par un, et vous pouvez continuer à les modifier : chacun est généré tel qu'il était au lancement. Si l'un échoue, les autres se terminent, et son journal technique est affiché sur sa ligne.
 
-Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, cadré au centre et sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
+Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination. Si l'application est fermée à ce moment-là, ce dossier reste et peut être supprimé.
+
+Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
 
 ## Lancer les tests
 

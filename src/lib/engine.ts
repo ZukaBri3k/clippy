@@ -117,7 +117,32 @@ export type Project = {
   renderSettings: {
     /** The folder that receives the exports. */
     destination: string | null;
+    /** Where the 9:16 zone that is kept stands, from 0 (left) to 1 (right). */
+    framing: number;
   };
+};
+
+export type ProjectSummary = {
+  id: string;
+  /** Path of the video, which may have been moved since. */
+  source: string;
+  clipCount: number;
+  /** In milliseconds since 1970. */
+  modified: number;
+};
+
+export type ProjectList = {
+  /** The last one modified comes first. */
+  projects: ProjectSummary[];
+  /** Why the other project files cannot be opened. */
+  unreadable: ProjectError[];
+};
+
+export type ProjectCheck = {
+  /** `false` when the video was moved or deleted, or when its disk is not connected. */
+  sourceFound: boolean;
+  /** The clips that break a rule since the source was replaced. */
+  invalidClips: { clipId: string; errors: ClipFieldError[] }[];
 };
 
 export type ImportProgress =
@@ -165,7 +190,7 @@ export type Export = {
   renamedFrom: string | null;
 };
 
-export type InvalidClip = {
+export type RefusedClip = {
   /** In the list, from 1. */
   position: number;
   title: string;
@@ -176,7 +201,7 @@ export type GenerationError =
   | { kind: "project"; error: ProjectError }
   | { kind: "nothingToGenerate" }
   | { kind: "alreadyLaunched" }
-  | { kind: "invalidClips"; clips: InvalidClip[] }
+  | { kind: "invalidClips"; clips: RefusedClip[] }
   | { kind: "ffmpegUnavailable" }
   | { kind: "sourceNotFound"; path: string }
   | { kind: "destinationNotChosen" }
@@ -189,6 +214,8 @@ export type GenerationError =
 export type Job = {
   /** The clip as it was at the launch. */
   clip: Clip;
+  /** The settings as they were at the launch. */
+  settings: Project["renderSettings"];
   state:
     | { status: "waiting" }
     | { status: "running"; progress: Progress }
@@ -224,6 +251,21 @@ export const cancelImport = () => invoke<void>("cancel_import");
 
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");
+
+/** Rejects with a `ProjectError`. */
+export const listProjects = () => invoke<ProjectList>("list_projects");
+
+/** Rejects with a `ProjectError`. */
+export const openProject = (projectId: string) =>
+  invoke<Project>("open_project", { projectId });
+
+/** Rejects with a `ProjectError`. */
+export const checkProject = (projectId: string) =>
+  invoke<ProjectCheck>("check_project", { projectId });
+
+/** The file is analysed first. Rejects with a `ProjectError`. */
+export const replaceSource = (projectId: string, path: string) =>
+  invoke<Project>("replace_source", { projectId, path });
 
 /** Saves nothing. Rejects with a `ProjectError` when the clip breaks a rule. */
 export const checkClip = (projectId: string, draft: ClipDraft) =>
@@ -262,6 +304,10 @@ export const exportClips = (projectId: string, path: string) =>
 /** Rejects with a `ProjectError`. */
 export const setDestination = (projectId: string, path: string) =>
   invoke<Project>("set_destination", { projectId, path });
+
+/** Rejects with a `ProjectError`. */
+export const setFraming = (projectId: string, framing: number) =>
+  invoke<Project>("set_framing", { projectId, framing });
 
 /** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
  * `GenerationError` when the batch is refused: no clip was launched. */

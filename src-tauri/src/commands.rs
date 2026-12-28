@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
     ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Project,
-    ProjectError,
+    ProjectCheck, ProjectError, ProjectList,
 };
 
 #[tauri::command]
@@ -78,6 +78,42 @@ pub async fn last_project(
     if let Some(project) = &project {
         allow_playback(&app, project);
     }
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn list_projects(engine: State<'_, Engine>) -> Result<ProjectList, ProjectError> {
+    engine.projects()
+}
+
+#[tauri::command]
+pub async fn open_project(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Project, ProjectError> {
+    let project = engine.open_project(&project_id)?;
+    allow_playback(&app, &project);
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn check_project(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<ProjectCheck, ProjectError> {
+    engine.check_project(&project_id)
+}
+
+#[tauri::command]
+pub async fn replace_source(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    let project = engine.replace_source(&project_id, &path).await?;
+    allow_playback(&app, &project);
     Ok(project)
 }
 
@@ -152,6 +188,15 @@ pub async fn set_destination(
     path: PathBuf,
 ) -> Result<Project, ProjectError> {
     engine.set_destination(&project_id, &path)
+}
+
+#[tauri::command]
+pub async fn set_framing(
+    engine: State<'_, Engine>,
+    project_id: String,
+    framing: f64,
+) -> Result<Project, ProjectError> {
+    engine.set_framing(&project_id, framing)
 }
 
 /// Answers when all the clips are over. The batch goes on if the interface is reloaded.

@@ -24,6 +24,10 @@ pub fn run() {
             commands::create_project_from_url,
             commands::cancel_import,
             commands::last_project,
+            commands::list_projects,
+            commands::open_project,
+            commands::check_project,
+            commands::replace_source,
             commands::check_clip,
             commands::add_clip,
             commands::update_clip,
@@ -32,6 +36,7 @@ pub fn run() {
             commands::import_clips,
             commands::export_clips,
             commands::set_destination,
+            commands::set_framing,
             commands::generate_clips,
             commands::follow_jobs,
         ])
