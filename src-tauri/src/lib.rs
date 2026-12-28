@@ -21,6 +21,9 @@ pub fn run() {
             commands::set_whisper_model_path,
             commands::create_project,
             commands::last_project,
+            commands::add_clip,
+            commands::update_clip,
+            commands::delete_clip,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

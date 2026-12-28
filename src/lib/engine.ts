@@ -59,7 +59,30 @@ export type Source = {
   hdr: boolean;
 };
 
-export type Project = { id: string; source: Source };
+export type Clip = {
+  id: string;
+  title: string;
+  /** In seconds from the beginning of the source. */
+  start: number;
+  end: number;
+};
+
+export type ClipDraft = Omit<Clip, "id">;
+
+export type ClipField = "start" | "end";
+
+export type ClipFieldError = {
+  field: ClipField;
+  /** The value received. */
+  value: number;
+  rule:
+    | { kind: "number" }
+    | { kind: "notNegative" }
+    | { kind: "afterStart" }
+    | { kind: "withinSource"; duration: number };
+};
+
+export type Project = { id: string; source: Source; clips: Clip[] };
 
 export type ProjectError =
   | { kind: "ffprobeNotFound" }
@@ -68,6 +91,9 @@ export type ProjectError =
   | { kind: "incompleteVideo" }
   | { kind: "noVideoTrack" }
   | { kind: "notSaved"; reason: string }
+  | { kind: "invalidClip"; errors: ClipFieldError[] }
+  | { kind: "clipNotFound" }
+  | { kind: "projectNotFound" }
   | { kind: "unreadableProject"; path: string }
   | { kind: "newerProject"; path: string };
 
@@ -85,3 +111,18 @@ export const createProject = (path: string) =>
 
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");
+
+/** Rejects with a `ProjectError`. */
+export const addClip = (projectId: string, draft: ClipDraft) =>
+  invoke<Project>("add_clip", { projectId, draft });
+
+/** Rejects with a `ProjectError`. */
+export const updateClip = (
+  projectId: string,
+  clipId: string,
+  draft: ClipDraft,
+) => invoke<Project>("update_clip", { projectId, clipId, draft });
+
+/** Rejects with a `ProjectError`. */
+export const deleteClip = (projectId: string, clipId: string) =>
+  invoke<Project>("delete_clip", { projectId, clipId });

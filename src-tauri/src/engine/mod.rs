@@ -1,6 +1,7 @@
 //! The engine holds every rule of the application and knows nothing about Tauri.
 //! The Tauri commands and the automated tests both go through [`Engine`].
 
+mod clip;
 mod diagnostic;
 mod media_tools;
 mod project;
@@ -13,6 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 pub use media_tools::SearchPaths;
 use project::LastProject;
@@ -24,6 +26,8 @@ pub struct Engine {
     data_dir: PathBuf,
     search: SearchPaths,
     settings: Mutex<Settings>,
+    /// Held while a project file is read, changed and written back.
+    project_changes: Mutex<()>,
 }
 
 impl Engine {
@@ -34,6 +38,7 @@ impl Engine {
             settings: Mutex::new(Settings::load(&data_dir)),
             data_dir,
             search,
+            project_changes: Mutex::new(()),
         }
     }
 
@@ -61,10 +66,7 @@ impl Engine {
 
         let video = std::path::absolute(video).map_err(|_| ProjectError::FileNotFound)?;
         let project = Project::new(source::analyse(&ffprobe.path, &video).await?);
-        self.save_new_project(&project)
-            .map_err(|error| ProjectError::NotSaved {
-                reason: error.to_string(),
-            })?;
+        self.save_new_project(&project).map_err(not_saved)?;
         Ok(project)
     }
 
@@ -88,6 +90,38 @@ impl Engine {
         }
     }
 
+    /// Adds a clip at the end of the list. Like every change of a project, it is saved at
+    /// once and the updated project is returned.
+    pub fn add_clip(&self, project_id: &str, draft: ClipDraft) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.add_clip(draft))
+    }
+
+    pub fn update_clip(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        draft: ClipDraft,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.update_clip(clip_id, draft))
+    }
+
+    pub fn delete_clip(&self, project_id: &str, clip_id: &str) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.delete_clip(clip_id))
+    }
+
+    fn update_project(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
+    ) -> Result<Project, ProjectError> {
+        let _changing = self.project_changes.lock().unwrap();
+        let mut project =
+            Project::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)?;
+        change(&mut project)?;
+        project.save(&self.data_dir).map_err(not_saved)?;
+        Ok(project)
+    }
+
     fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
         let mut current = self.settings.lock().unwrap();
         let mut updated = current.clone();
@@ -95,5 +129,11 @@ impl Engine {
         updated.save(&self.data_dir)?;
         *current = updated;
         Ok(())
+    }
+}
+
+fn not_saved(error: io::Error) -> ProjectError {
+    ProjectError::NotSaved {
+        reason: error.to_string(),
     }
 }

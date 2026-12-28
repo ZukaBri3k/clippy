@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri::State;
 
-use crate::engine::{Diagnostic, Engine, Project, ProjectError};
+use crate::engine::{ClipDraft, Diagnostic, Engine, Project, ProjectError};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -40,6 +40,34 @@ pub async fn create_project(
 #[tauri::command]
 pub async fn last_project(engine: State<'_, Engine>) -> Result<Option<Project>, ProjectError> {
     engine.last_project()
+}
+
+#[tauri::command]
+pub async fn add_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    draft: ClipDraft,
+) -> Result<Project, ProjectError> {
+    engine.add_clip(&project_id, draft)
+}
+
+#[tauri::command]
+pub async fn update_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    draft: ClipDraft,
+) -> Result<Project, ProjectError> {
+    engine.update_clip(&project_id, &clip_id, draft)
+}
+
+#[tauri::command]
+pub async fn delete_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+) -> Result<Project, ProjectError> {
+    engine.delete_clip(&project_id, &clip_id)
 }
 
 fn not_saved(error: std::io::Error) -> String {

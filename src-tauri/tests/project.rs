@@ -5,7 +5,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use clippy_lib::engine::{Engine, ProjectError, SearchPaths};
+use clippy_lib::engine::{
+    Clip, ClipDraft, ClipField, ClipFieldError, ClipRule, Engine, Project, ProjectError,
+    SearchPaths,
+};
 use tempfile::TempDir;
 
 fn open_engine(data_dir: &Path) -> Engine {
@@ -319,6 +322,7 @@ fn a_project_created_by_version_0_1_0_is_still_restored() {
     assert_eq!(source.frame_rate, 25.0);
     assert!(source.has_audio);
     assert!(!source.hdr);
+    assert_eq!(project.clips, []);
 }
 
 #[tokio::test]
@@ -409,4 +413,206 @@ async fn the_source_is_neither_copied_nor_modified() {
     // The project is the only file created, and it is too small to hold the video.
     let saved = std::fs::metadata(project_file(&app_data)).unwrap().len();
     assert!(saved < content.len() as u64);
+}
+
+fn draft(title: &str, start: f64, end: f64) -> ClipDraft {
+    ClipDraft {
+        title: title.to_owned(),
+        start,
+        end,
+    }
+}
+
+#[tokio::test]
+async fn an_added_clip_is_restored_with_its_decimals() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let video = generate_video(dir.path().join("video.mp4"));
+    let engine = open_engine(&app_data);
+    let created = engine.create_project(&video).await.unwrap();
+    assert_eq!(created.clips, []);
+
+    let project = engine
+        .add_clip(&created.id, draft("L'accroche", 0.123456, 1.7))
+        .unwrap();
+
+    let [clip] = &project.clips[..] else {
+        panic!("{:?}", project.clips)
+    };
+    assert_eq!(clip.title, "L'accroche");
+    assert_eq!((clip.start, clip.end), (0.123456, 1.7));
+    assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
+}
+
+/// A project on a video of exactly two seconds.
+async fn create_project(engine: &Engine, dir: &Path) -> String {
+    let video = generate_video(dir.join("video.mp4"));
+    let project = engine.create_project(&video).await.unwrap();
+    assert_eq!(project.source.duration, 2.0);
+    project.id
+}
+
+fn invalid(errors: &[(ClipField, f64, ClipRule)]) -> ProjectError {
+    ProjectError::InvalidClip {
+        errors: errors
+            .iter()
+            .map(|(field, value, rule)| ClipFieldError {
+                field: *field,
+                value: *value,
+                rule: rule.clone(),
+            })
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn an_invalid_clip_is_refused_with_the_field_the_value_and_the_rule() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let project = create_project(&engine, dir.path()).await;
+    let too_long = ClipRule::WithinSource { duration: 2.0 };
+
+    for (start, end, errors) in [
+        (
+            -0.1,
+            1.0,
+            &[(ClipField::Start, -0.1, ClipRule::NotNegative)][..],
+        ),
+        (1.0, 1.0, &[(ClipField::End, 1.0, ClipRule::AfterStart)]),
+        (1.0, 0.5, &[(ClipField::End, 0.5, ClipRule::AfterStart)]),
+        (1.0, 2.001, &[(ClipField::End, 2.001, too_long.clone())]),
+        (
+            -1.0,
+            3.0,
+            &[
+                (ClipField::Start, -1.0, ClipRule::NotNegative),
+                (ClipField::End, 3.0, too_long.clone()),
+            ],
+        ),
+        (
+            4.0,
+            3.0,
+            &[
+                (ClipField::End, 3.0, ClipRule::AfterStart),
+                (ClipField::End, 3.0, too_long.clone()),
+            ],
+        ),
+        (
+            f64::INFINITY,
+            1.0,
+            &[(ClipField::Start, f64::INFINITY, ClipRule::Number)],
+        ),
+    ] {
+        assert_eq!(
+            engine.add_clip(&project, draft("Clip", start, end)),
+            Err(invalid(errors)),
+            "{start} - {end}"
+        );
+    }
+    assert_eq!(engine.last_project().unwrap().unwrap().clips, []);
+
+    // The limits themselves are accepted.
+    assert!(engine.add_clip(&project, draft("Tout", 0.0, 2.0)).is_ok());
+}
+
+#[tokio::test]
+async fn a_clip_without_a_title_is_named_after_its_position() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let id = create_project(&engine, dir.path()).await;
+    let titles = |project: Project| -> Vec<String> {
+        project.clips.into_iter().map(|clip| clip.title).collect()
+    };
+
+    engine.add_clip(&id, draft("", 0.0, 1.0)).unwrap();
+    engine.add_clip(&id, draft("  Le but  ", 0.0, 1.0)).unwrap();
+    let project = engine.add_clip(&id, draft("  ", 0.0, 1.0)).unwrap();
+
+    assert_eq!(titles(project), ["Clip 1", "Le but", "Clip 3"]);
+}
+
+#[tokio::test]
+async fn a_clip_keeps_its_identifier_when_it_is_modified_or_moves_in_the_list() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let engine = open_engine(&app_data);
+    let project = create_project(&engine, dir.path()).await;
+    // The same title and overlapping times are accepted.
+    for (start, end) in [(0.0, 1.0), (0.5, 1.5), (0.5, 1.5)] {
+        engine
+            .add_clip(&project, draft("Le but", start, end))
+            .unwrap();
+    }
+    let clips = engine.last_project().unwrap().unwrap().clips;
+    let [first, second, third] = &clips[..] else {
+        panic!("{clips:?}")
+    };
+    assert!(first.id != second.id && second.id != third.id && first.id != third.id);
+
+    engine.delete_clip(&project, &first.id).unwrap();
+    let modified = engine
+        .update_clip(&project, &third.id, draft("La célébration", 0.25, 2.0))
+        .unwrap();
+
+    let expected = Clip {
+        id: third.id.clone(),
+        title: "La célébration".to_owned(),
+        start: 0.25,
+        end: 2.0,
+    };
+    assert_eq!(modified.clips, [second.clone(), expected]);
+    assert_eq!(open_engine(&app_data).last_project(), Ok(Some(modified)));
+}
+
+#[tokio::test]
+async fn a_refused_modification_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let id = create_project(&engine, dir.path()).await;
+    let project = engine.add_clip(&id, draft("Le but", 0.0, 1.0)).unwrap();
+    let clip = &project.clips[0].id;
+
+    assert_eq!(
+        engine.update_clip(&id, clip, draft("Trop long", 0.0, 9.0)),
+        Err(invalid(&[(
+            ClipField::End,
+            9.0,
+            ClipRule::WithinSource { duration: 2.0 }
+        )]))
+    );
+    assert_eq!(
+        engine.update_clip(&id, "unknown", draft("Le but", 0.0, 1.0)),
+        Err(ProjectError::ClipNotFound)
+    );
+    assert_eq!(
+        engine.delete_clip(&id, "unknown"),
+        Err(ProjectError::ClipNotFound)
+    );
+    assert_eq!(
+        engine.delete_clip("unknown", clip),
+        Err(ProjectError::ProjectNotFound)
+    );
+    assert_eq!(engine.last_project(), Ok(Some(project)));
+}
+
+#[tokio::test]
+async fn a_default_title_is_not_given_twice() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let id = create_project(&engine, dir.path()).await;
+    engine.add_clip(&id, draft("", 0.0, 1.0)).unwrap();
+    let project = engine.add_clip(&id, draft("", 0.0, 1.0)).unwrap();
+    let [first, second] = &project.clips[..] else {
+        panic!("{:?}", project.clips)
+    };
+
+    engine.delete_clip(&id, &first.id).unwrap();
+    let project = engine.add_clip(&id, draft("", 0.0, 1.0)).unwrap();
+    assert_eq!(project.clips[1].title, "Clip 3");
+
+    // Emptying a title gives the one of the position, now free.
+    let project = engine
+        .update_clip(&id, &second.id, draft("", 0.0, 1.0))
+        .unwrap();
+    assert_eq!(project.clips[0].title, "Clip 1");
 }
