@@ -1,50 +1,100 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { useCallback, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+
+import { DiagnosticView } from "@/components/diagnostic-view";
+import { ProjectView } from "@/components/project-view";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { useDiagnostic } from "@/hooks/use-diagnostic";
+import { useProject } from "@/hooks/use-project";
+import { useVideoDrop } from "@/hooks/use-video-drop";
+import { dependencyTexts } from "@/lib/diagnostic-texts";
+
+const views = { project: "Projet", dependencies: "Dépendances" };
+type View = keyof typeof views;
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+  const [view, setView] = useState<View>("project");
+  const dependencies = useDiagnostic();
+  const project = useProject();
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+  const { create, setError } = project;
+  const dragging = useVideoDrop(
+    useCallback(
+      (paths) => {
+        setView("project");
+        if (paths.length === 1) {
+          void create(paths[0]);
+        } else {
+          setError({
+            title: "Un projet n'utilise qu'une seule vidéo",
+            text: "Déposez un seul fichier à la fois.",
+          });
+        }
+      },
+      [create, setError],
+    ),
+  );
+
+  const missing = (dependencies.diagnostic?.checks ?? [])
+    .filter(({ status }) => status.state === "unavailable")
+    .map(({ dependency }) => dependencyTexts[dependency].name);
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <div className="flex h-screen flex-col">
+      <header className="flex items-center gap-6 border-b px-6 py-3">
+        <h1 className="font-heading text-lg font-semibold">clippy</h1>
+        <nav className="flex gap-1">
+          {(Object.keys(views) as View[]).map((key) => (
+            <Button
+              key={key}
+              variant={key === view ? "secondary" : "ghost"}
+              aria-current={key === view ? "page" : undefined}
+              onClick={() => setView(key)}
+            >
+              {views[key]}
+            </Button>
+          ))}
+        </nav>
+      </header>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      <main className="flex-1 overflow-y-auto bg-muted/40 p-6">
+        <div className="mx-auto flex max-w-6xl flex-col gap-6">
+          {view === "project" && (dependencies.error || missing.length > 0) && (
+            <Alert>
+              <TriangleAlert />
+              <AlertTitle>
+                {dependencies.error
+                  ? "Les dépendances n'ont pas pu être vérifiées"
+                  : "Certaines fonctions sont indisponibles"}
+              </AlertTitle>
+              <AlertDescription>
+                {dependencies.error ?? `À compléter : ${missing.join(", ")}.`}
+              </AlertDescription>
+              <AlertAction>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setView("dependencies")}
+                >
+                  Voir
+                </Button>
+              </AlertAction>
+            </Alert>
+          )}
+          {view === "project" ? (
+            <ProjectView {...project} dragging={dragging} />
+          ) : (
+            <DiagnosticView {...dependencies} />
+          )}
+        </div>
+      </main>
+    </div>
   );
 }
 

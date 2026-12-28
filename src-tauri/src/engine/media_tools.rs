@@ -1,0 +1,207 @@
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::process::Command;
+
+/// A query such as `-version` answers in milliseconds. The margin covers the first
+/// launch after an installation, which macOS slows down while it checks the binary.
+const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Reading the structure of a large file can take a while on an external or network disk.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
+
+const MINIMUM_VERSION: u32 = 8;
+/// The libavutil version released with FFmpeg 8.0.
+const MINIMUM_LIBAVUTIL_VERSION: u32 = 60;
+
+/// Where FFmpeg, FFprobe and the Whisper model are searched when the user has not chosen a location.
+#[derive(Debug, Clone, Default)]
+pub struct SearchPaths {
+    /// Homebrew directories, searched first: an application started from the Finder does
+    /// not inherit the terminal's `PATH`, and `ffmpeg-full` is never added to it.
+    pub known_dirs: Vec<PathBuf>,
+    /// Directories of the `PATH` variable, searched last.
+    pub path_dirs: Vec<PathBuf>,
+    /// Whisper model to use when this file exists.
+    pub default_whisper_model: Option<PathBuf>,
+}
+
+impl SearchPaths {
+    /// The locations to use on a real machine.
+    pub fn system() -> Self {
+        Self {
+            known_dirs: vec![
+                "/opt/homebrew/opt/ffmpeg-full/bin".into(),
+                "/opt/homebrew/bin".into(),
+            ],
+            path_dirs: std::env::var_os("PATH")
+                .map(|path| std::env::split_paths(&path).collect())
+                .unwrap_or_default(),
+            // The application is built and used on the same Mac, so the project folder
+            // known at build time is also there for the installed version.
+            default_whisper_model: Some(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .with_file_name("models")
+                    .join("ggml-large-v3-turbo-q5_0.bin"),
+            ),
+        }
+    }
+
+    fn candidates<'a>(&'a self, name: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+        self.known_dirs
+            .iter()
+            .chain(&self.path_dirs)
+            .map(move |dir| dir.join(name))
+    }
+}
+
+/// An executable that answered to `-version`.
+#[derive(Debug, Clone)]
+pub(super) struct Tool {
+    pub path: PathBuf,
+    pub version: String,
+    /// Whether this is version 8 or later.
+    pub supported: bool,
+}
+
+/// The FFmpeg and FFprobe in use, each `None` when no executable runs.
+pub(super) struct Tools {
+    pub ffmpeg: Option<Tool>,
+    pub ffprobe: Option<Tool>,
+}
+
+/// Returns the first FFmpeg that runs: the preferred path, then the search locations.
+/// FFprobe is searched next to it first, so that both normally come from the same
+/// installation.
+pub(super) async fn find_tools(search: &SearchPaths, preferred: Option<&Path>) -> Tools {
+    let ffmpeg = find("ffmpeg", search, preferred.map(Path::to_owned)).await;
+    let neighbour = ffmpeg
+        .as_ref()
+        .map(|tool| tool.path.with_file_name("ffprobe"));
+    Tools {
+        ffprobe: find("ffprobe", search, neighbour).await,
+        ffmpeg,
+    }
+}
+
+async fn find(name: &str, search: &SearchPaths, preferred: Option<PathBuf>) -> Option<Tool> {
+    for path in preferred.into_iter().chain(search.candidates(name)) {
+        let Some(output) = query(&path, &["-version"]).await else {
+            continue;
+        };
+        if let Some(version) = read_version(&output, name) {
+            return Some(Tool {
+                supported: is_supported(&version, &output),
+                path,
+                version,
+            });
+        }
+    }
+    None
+}
+
+/// Reads `9.1` from `ffmpeg version 9.1 Copyright (c) …`.
+fn read_version(output: &str, name: &str) -> Option<String> {
+    let rest = output.strip_prefix(name)?.strip_prefix(" version ")?;
+    rest.split_whitespace().next().map(str::to_owned)
+}
+
+/// Reads the major version of `9.1`, or of `n9.1` as some builds write it. Development
+/// builds are named after a commit or a date (`2026-12-01-git-…`), so they are judged by
+/// their libavutil version.
+fn is_supported(version: &str, output: &str) -> bool {
+    match leading_number(version.trim_start_matches('n')) {
+        Some(major) if major < 1000 => major >= MINIMUM_VERSION,
+        _ => output
+            .lines()
+            .find_map(|line| line.strip_prefix("libavutil"))
+            .and_then(|versions| leading_number(versions.trim_start()))
+            .is_some_and(|major| major >= MINIMUM_LIBAVUTIL_VERSION),
+    }
+}
+
+/// Reads the number before the first dot. A commit such as `2024abc` is not one.
+fn leading_number(text: &str) -> Option<u32> {
+    text.split(['.', '-']).next()?.parse().ok()
+}
+
+/// Lists the names printed by `-encoders` or `-filters`: the second column of each line.
+/// `None` means that FFmpeg did not answer, which says nothing about its capabilities.
+pub(super) async fn list_names(path: &Path, listing: &str) -> Option<Vec<String>> {
+    let output = query(path, &["-hide_banner", listing]).await?;
+    Some(
+        output
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// Returns the FFprobe report on a media file, or `None` when it cannot be read.
+pub(super) async fn probe(ffprobe: &Path, media: &Path) -> Option<String> {
+    let args = ["-of", "json", "-show_format", "-show_streams"];
+    run_ffprobe(ffprobe, media, &args).await
+}
+
+/// Whether an image comes out of the beginning of this stream.
+pub(super) async fn can_decode(ffprobe: &Path, media: &Path, stream: u32) -> bool {
+    // Some codecs need several packets before they give their first image.
+    read_stream(ffprobe, media, stream, "%+#30", "frame=width")
+        .await
+        .is_some_and(|images| !images.trim().is_empty())
+}
+
+/// Whether the file stops before the end of this stream, which is read from the given
+/// time in seconds. The header of a partial file can still announce all of it.
+pub(super) async fn is_cut_short(ffprobe: &Path, media: &Path, stream: u32, from: f64) -> bool {
+    // FFprobe flags as corrupt (`C`) the packet interrupted by the end of the file.
+    read_stream(ffprobe, media, stream, &format!("{from}%"), "packet=flags")
+        .await
+        .is_some_and(|flags| flags.contains('C'))
+}
+
+/// Prints the requested entries for one interval of a stream, in FFprobe's syntax.
+async fn read_stream(
+    ffprobe: &Path,
+    media: &Path,
+    stream: u32,
+    interval: &str,
+    entries: &str,
+) -> Option<String> {
+    let stream = stream.to_string();
+    let args = [
+        "-select_streams",
+        &stream,
+        "-read_intervals",
+        interval,
+        "-show_entries",
+        entries,
+        "-of",
+        "csv=p=0",
+    ];
+    run_ffprobe(ffprobe, media, &args).await
+}
+
+async fn run_ffprobe(ffprobe: &Path, media: &Path, args: &[&str]) -> Option<String> {
+    let mut command = Command::new(ffprobe);
+    command.args(["-v", "error"]).args(args).arg(media);
+    run(command, PROBE_TIMEOUT).await
+}
+
+async fn query(path: &Path, args: &[&str]) -> Option<String> {
+    let mut command = Command::new(path);
+    command.args(args);
+    run(command, QUERY_TIMEOUT).await
+}
+
+/// Returns what the command prints, or `None` when it fails or takes too long.
+async fn run(mut command: Command, timeout: Duration) -> Option<String> {
+    let output = command.stdin(Stdio::null()).kill_on_drop(true).output();
+    let output = tokio::time::timeout(timeout, output).await.ok()?.ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}

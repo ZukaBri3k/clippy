@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
+
+import { CapabilitySummary } from "@/components/capability-summary";
+import { CheckList } from "@/components/check-list";
+import { LocationField } from "@/components/location-field";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import type { useDiagnostic } from "@/hooks/use-diagnostic";
+import { diagnose, setFfmpegPath, setWhisperModelPath } from "@/lib/engine";
+import type { Diagnostic } from "@/lib/engine";
+
+export function DiagnosticView({
+  diagnostic,
+  error,
+  checking,
+  run,
+}: ReturnType<typeof useDiagnostic>) {
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const shownError = error ?? dialogError;
+
+  const modelFound = diagnostic?.checks.some(
+    ({ dependency, status }) =>
+      dependency === "whisperModel" && status.state === "available",
+  );
+
+  async function choose(
+    title: string,
+    save: (path: string) => Promise<Diagnostic>,
+  ) {
+    setDialogError(null);
+    try {
+      const path = await open({ title, multiple: false, directory: false });
+      if (path) await run(() => save(path));
+    } catch (reason) {
+      setDialogError(String(reason));
+    }
+  }
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        className="self-end"
+        disabled={checking}
+        onClick={() => void run(diagnose)}
+      >
+        {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+        {checking ? "Vérification…" : "Relancer la vérification"}
+      </Button>
+
+      {shownError && (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>L'opération a échoué</AlertTitle>
+          <AlertDescription>{shownError}</AlertDescription>
+        </Alert>
+      )}
+
+      {!diagnostic && checking && (
+        <p className="text-muted-foreground">Vérification des dépendances…</p>
+      )}
+
+      {diagnostic && (
+        <div className="grid grid-cols-[1fr_20rem] items-start gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Dépendances</CardTitle>
+              <CardDescription>
+                Les outils que clippy utilise sur votre Mac.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <CheckList checks={diagnostic.checks} />
+            </CardContent>
+          </Card>
+
+          <div className="flex flex-col gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Ce que vous pouvez faire</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <CapabilitySummary capabilities={diagnostic.capabilities} />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Emplacements</CardTitle>
+                <CardDescription>
+                  Vos choix sont conservés à la fermeture.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-5">
+                <LocationField
+                  label="FFmpeg"
+                  path={diagnostic.settings.ffmpegPath}
+                  placeholder="Recherche automatique"
+                  resetLabel="Recherche automatique"
+                  warning={
+                    diagnostic.chosenFfmpegIgnored
+                      ? "Ce fichier n'est pas un FFmpeg utilisable : il est ignoré au profit de la recherche automatique."
+                      : undefined
+                  }
+                  disabled={checking}
+                  onChoose={() =>
+                    void choose("Choisir le programme ffmpeg", setFfmpegPath)
+                  }
+                  onReset={() => void run(() => setFfmpegPath(null))}
+                />
+                <LocationField
+                  label="Modèle Whisper"
+                  path={diagnostic.settings.whisperModelPath}
+                  placeholder={
+                    modelFound ? "Modèle du projet" : "Aucun modèle choisi"
+                  }
+                  resetLabel="Retirer mon choix"
+                  disabled={checking}
+                  onChoose={() =>
+                    void choose(
+                      "Choisir le modèle Whisper",
+                      setWhisperModelPath,
+                    )
+                  }
+                  onReset={() => void run(() => setWhisperModelPath(null))}
+                />
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
