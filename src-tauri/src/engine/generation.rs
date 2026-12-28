@@ -2,15 +2,19 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Serialize;
 use tempfile::TempDir;
 
 use super::clip::{Clip, ClipFieldError};
+use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
+use super::subtitles::{self, SubtitleFiles};
+use super::transcription::{self, Transcriber, Word};
 
 /// Format of every export.
 pub(super) const WIDTH: u32 = 1080;
@@ -29,6 +33,8 @@ const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
 #[serde(tag = "step", rename_all = "camelCase")]
 pub enum Progress {
     Preparation,
+    /// Only with subtitles. Its progress is unknown.
+    Transcription,
     /// `ratio` goes from 0 to 1.
     Rendering {
         ratio: f64,
@@ -70,6 +76,17 @@ pub enum GenerationError {
         path: PathBuf,
         reason: String,
     },
+    /// The subtitles need something that is missing. Without them, the clip can be generated.
+    SubtitlesUnavailable {
+        dependency: Dependency,
+        problem: Problem,
+    },
+    /// The source has no sound to transcribe.
+    SourceWithoutSound,
+    /// The speech could not be turned into text. `log` is what the tool reported.
+    TranscriptionFailed {
+        log: String,
+    },
     /// FFmpeg stopped before the end. `log` is what it reported.
     RenderFailed {
         log: String,
@@ -97,8 +114,10 @@ impl From<ProjectError> for GenerationError {
 
 /// The tools that generate the clips, whose capabilities were checked.
 pub(super) struct Generator {
-    ffmpeg: Tool,
+    pub ffmpeg: Tool,
     ffprobe: Tool,
+    /// `None` when the clips have no subtitles.
+    pub transcriber: Option<Arc<dyn Transcriber>>,
 }
 
 impl Generator {
@@ -120,7 +139,11 @@ impl Generator {
         {
             return Err(GenerationError::FfmpegUnavailable);
         }
-        Ok(Self { ffmpeg, ffprobe })
+        Ok(Self {
+            ffmpeg,
+            ffprobe,
+            transcriber: None,
+        })
     }
 
     /// Generates the clip at this position of the list, from 0.
@@ -139,9 +162,34 @@ impl Generator {
 
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
+        let mut subtitles = None;
+        if let Some(transcriber) = &self.transcriber {
+            on_progress(Progress::Transcription);
+            let words = self
+                .transcribe(
+                    &**transcriber,
+                    project,
+                    clip,
+                    duration,
+                    temporary_dir.path(),
+                )
+                .await
+                .map_err(|log| GenerationError::TranscriptionFailed { log })?;
+            subtitles = subtitles::write(temporary_dir.path(), &words, duration)
+                .map_err(|error| not_writable(destination, &error))?;
+        }
+
         on_progress(Progress::Rendering { ratio: 0.0 });
         let framing = project.render_settings.framing;
-        let arguments = render_arguments(source, framing, clip.start, frames, duration);
+        let subtitles_filter = subtitles.as_ref().map(SubtitleFiles::filter);
+        let arguments = render_arguments(
+            source,
+            framing,
+            clip.start,
+            frames,
+            duration,
+            subtitles_filter,
+        );
         media_tools::render(&self.ffmpeg.path, &arguments, &rendered, |seconds| {
             let ratio = (seconds / duration).clamp(0.0, 1.0);
             on_progress(Progress::Rendering { ratio });
@@ -155,8 +203,30 @@ impl Generator {
         export::verify(&self.ffprobe.path, &rendered, duration)
             .await
             .map_err(|log| GenerationError::InvalidExport { log })?;
-        export::place(&rendered, destination, position + 1, &clip.title)
-            .map_err(|error| not_writable(destination, &error))
+        let (path, renamed_from) = export::place(&rendered, destination, position + 1, &clip.title)
+            .map_err(|error| not_writable(destination, &error))?;
+        Ok(Export {
+            path,
+            renamed_from,
+            without_speech: self.transcriber.is_some() && subtitles.is_none(),
+        })
+    }
+
+    /// `duration` is the one of the export, in seconds. The sound is written in `dir`.
+    async fn transcribe(
+        &self,
+        transcriber: &dyn Transcriber,
+        project: &Project,
+        clip: &Clip,
+        duration: f64,
+        dir: &Path,
+    ) -> Result<Vec<Word>, String> {
+        let audio = dir.join("speech.wav");
+        let source = &project.source.path;
+        transcription::extract_audio(&self.ffmpeg.path, source, clip.start, duration, &audio)
+            .await?;
+        let language = project.render_settings.subtitles.language;
+        transcriber.transcribe(&audio, language).await
     }
 
     /// Writes the technical log of a failure.
@@ -170,6 +240,7 @@ impl Generator {
         let tool = |tool: &Tool| format!("{} ({})", tool.path.display(), tool.version);
         let destination = project.render_settings.destination.as_deref();
         let (step, detail) = match error {
+            GenerationError::TranscriptionFailed { log } => ("transcription", log.clone()),
             GenerationError::RenderFailed { log } => ("rendu", log.clone()),
             GenerationError::InvalidExport { log } => ("vérification", log.clone()),
             GenerationError::DestinationNotWritable { reason, .. } => {
@@ -254,6 +325,16 @@ fn frame_count(clip: &Clip) -> u32 {
     (frames.round() as u32).max(1)
 }
 
+/// Keeps the sound of the clip, in seconds from the position FFmpeg was sent to. The
+/// transcription uses it too, so that the words have the times of the image.
+pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
+    // A sound that starts late or stops early is completed with silence.
+    format!(
+        "atrim=start=0:end={duration},aresample={sample_rate}:async=1:first_pts=0,\
+         apad,atrim=end={duration}"
+    )
+}
+
 /// Everything FFmpeg needs except the output file. The arguments never go through a shell.
 /// `duration` is the one of these `frames`, in seconds.
 fn render_arguments(
@@ -262,11 +343,12 @@ fn render_arguments(
     start: f64,
     frames: u32,
     duration: f64,
+    subtitles_filter: Option<String>,
 ) -> Vec<String> {
     // Reading starts at the key image before the clip, with negative times. `fps` then
     // begins with the image displayed at `start`, even if it appeared long before, as in
     // the recording of a still screen. For the same reason the last image is held.
-    let video_filter = [
+    let mut video_filter = vec![
         format!("fps={FRAME_RATE}:start_time=0"),
         "tpad=stop_mode=clone:stop=-1".to_owned(),
         // The largest 9:16 zone of the displayed image, whose pixels may not be square.
@@ -279,13 +361,10 @@ fn render_arguments(
         format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
         "setsar=1".to_owned(),
         "format=yuv420p".to_owned(),
-    ]
-    .join(",");
-    // A sound that starts late or stops early is completed with silence.
-    let audio_filter = format!(
-        "atrim=start=0:end={duration},aresample={SAMPLE_RATE}:async=1:first_pts=0,\
-         apad,atrim=end={duration}"
-    );
+    ];
+    video_filter.extend(subtitles_filter);
+    let video_filter = video_filter.join(",");
+    let audio_filter = audio_filter(SAMPLE_RATE, duration);
 
     let mut arguments: Vec<String> = ["-noaccurate_seek", "-ss"].map(str::to_owned).into();
     arguments.push(start.to_string());

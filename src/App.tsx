@@ -109,6 +109,7 @@ function App() {
               projectCheck={check}
               recheck={refresh}
               generation={generation}
+              capabilities={dependencies.diagnostic?.capabilities ?? null}
               dragging={dragging}
             />
           )}

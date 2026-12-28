@@ -1,11 +1,14 @@
 //! Tests du diagnostic, tous écrits à travers la façade du moteur.
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clippy_lib::engine::{
     Capabilities, Dependency, Diagnostic, Engine, Impact, Problem, SearchPaths, Status,
 };
+use common::write_model;
 use tempfile::TempDir;
 
 /// The reference FFmpeg installation. Tests that need it fail loudly when it is absent.
@@ -69,31 +72,6 @@ fn prepend_to_script(program: &Path, line: &str) {
     let script = std::fs::read_to_string(program).unwrap();
     let script = script.replacen("#!/bin/sh\n", &format!("#!/bin/sh\n{line}\n"), 1);
     std::fs::write(program, script).unwrap();
-}
-
-/// Writes the smallest complete whisper.cpp model: every section of the format, with one
-/// token and one tensor. It is well formed, but it cannot transcribe anything.
-fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
-    let mut bytes = b"lmgg".to_vec();
-    let numbers = |values: &[i32]| {
-        values
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect::<Vec<u8>>()
-    };
-    bytes.extend(numbers(&[
-        vocabulary, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1,
-    ]));
-    bytes.extend(numbers(&[1, 2, 0, 0])); // mel filters: 1 × 2 numbers
-    bytes.extend(numbers(&[1, 2])); // one token of two bytes
-    bytes.extend(b"ab");
-    bytes.extend(numbers(&[2, 4, 1, 3, 2])); // tensor of 3 × 2 half-precision numbers
-    bytes.extend(b"name");
-    bytes.extend([0; 12]);
-
-    let path = dir.join("modèle d'essai.bin");
-    std::fs::write(&path, bytes).unwrap();
-    path
 }
 
 #[tokio::test]

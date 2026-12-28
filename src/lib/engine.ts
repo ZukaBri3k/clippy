@@ -108,6 +108,11 @@ export type ImportError = {
     | { kind: "object" };
 };
 
+/** The language spoken in the source. */
+export type Language = "fr" | "en";
+
+export type SubtitleSettings = { enabled: boolean; language: Language };
+
 export type Project = {
   id: string;
   source: Source;
@@ -119,6 +124,7 @@ export type Project = {
     destination: string | null;
     /** Where the 9:16 zone that is kept stands, from 0 (left) to 1 (right). */
     framing: number;
+    subtitles: SubtitleSettings;
   };
 };
 
@@ -180,6 +186,7 @@ export type ProjectError =
 
 export type Progress =
   | { step: "preparation" }
+  | { step: "transcription" }
   /** `ratio` goes from 0 to 1. */
   | { step: "rendering"; ratio: number }
   | { step: "verification" };
@@ -188,6 +195,8 @@ export type Export = {
   path: string;
   /** The usual name of this export, when a file already had it. */
   renamedFrom: string | null;
+  /** Subtitles were requested, but there was no speech to show. */
+  withoutSpeech: boolean;
 };
 
 export type RefusedClip = {
@@ -207,6 +216,9 @@ export type GenerationError =
   | { kind: "destinationNotChosen" }
   | { kind: "destinationNotFound"; path: string }
   | { kind: "destinationNotWritable"; path: string; reason: string }
+  | { kind: "subtitlesUnavailable"; dependency: Dependency; problem: Problem }
+  | { kind: "sourceWithoutSound" }
+  | { kind: "transcriptionFailed"; log: string }
   | { kind: "renderFailed"; log: string }
   | { kind: "invalidExport"; log: string };
 
@@ -308,6 +320,10 @@ export const setDestination = (projectId: string, path: string) =>
 /** Rejects with a `ProjectError`. */
 export const setFraming = (projectId: string, framing: number) =>
   invoke<Project>("set_framing", { projectId, framing });
+
+/** Rejects with a `ProjectError`. */
+export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
+  invoke<Project>("set_subtitles", { projectId, subtitles });
 
 /** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
  * `GenerationError` when the batch is refused: no clip was launched. */

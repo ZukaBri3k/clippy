@@ -1,5 +1,8 @@
 //! Ce que partagent les tests qui travaillent sur un projet.
 
+// No test file uses all of it.
+#![allow(dead_code)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -51,7 +54,6 @@ pub fn generate_video(output: PathBuf) -> PathBuf {
 }
 
 /// A project on a video of exactly two seconds.
-#[allow(dead_code)] // Not every test file uses it.
 pub async fn create_project(engine: &Engine, dir: &Path) -> String {
     let video = generate_video(dir.join("video.mp4"));
     let project = engine.create_project(&video).await.unwrap();
@@ -59,7 +61,7 @@ pub async fn create_project(engine: &Engine, dir: &Path) -> String {
     project.id
 }
 
-#[allow(dead_code)]
+/// The names in a folder, sorted.
 pub fn files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -70,7 +72,6 @@ pub fn files(dir: &Path) -> Vec<String> {
 }
 
 /// A project whose exports go to a new folder, with one clip.
-#[allow(dead_code)]
 pub struct Scene {
     pub engine: Engine,
     pub project: Project,
@@ -78,7 +79,6 @@ pub struct Scene {
     pub _dir: TempDir,
 }
 
-#[allow(dead_code)]
 impl Scene {
     /// `video` generates the source at the given path.
     pub async fn new(video: impl FnOnce(PathBuf) -> PathBuf, start: f64, end: f64) -> Self {
@@ -107,7 +107,6 @@ impl Scene {
 }
 
 /// Generates one clip and returns what became of it, launch included.
-#[allow(dead_code)]
 pub async fn generate_clip(
     engine: &Engine,
     project: &Project,
@@ -126,11 +125,35 @@ pub async fn generate_clip(
     }
 }
 
-#[allow(dead_code)]
 pub fn draft(title: &str, start: f64, end: f64) -> ClipDraft {
     ClipDraft {
         title: title.to_owned(),
         start,
         end,
     }
+}
+
+/// Writes the smallest complete whisper.cpp model: every section of the format, with one
+/// token and one tensor. It is well formed, but it cannot transcribe anything.
+pub fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
+    let mut bytes = b"lmgg".to_vec();
+    let numbers = |values: &[i32]| {
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    bytes.extend(numbers(&[
+        vocabulary, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1,
+    ]));
+    bytes.extend(numbers(&[1, 2, 0, 0])); // mel filters: 1 × 2 numbers
+    bytes.extend(numbers(&[1, 2])); // one token of two bytes
+    bytes.extend(b"ab");
+    bytes.extend(numbers(&[2, 4, 1, 3, 2])); // tensor of 3 × 2 half-precision numbers
+    bytes.extend(b"name");
+    bytes.extend([0; 12]);
+
+    let path = dir.join("modèle d'essai.bin");
+    std::fs::write(&path, bytes).unwrap();
+    path
 }

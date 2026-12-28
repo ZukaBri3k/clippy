@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -130,19 +130,12 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
         None => (Err(Problem::FfmpegNotFound), Err(Problem::FfmpegNotFound)),
     };
 
-    let default_model = search
-        .default_whisper_model
-        .as_ref()
-        .filter(|path| path.exists());
-    let model = match settings.whisper_model_path.as_ref().or(default_model) {
-        None => unavailable(Problem::NotChosen),
-        Some(path) => match whisper_model::check(path) {
-            Ok(()) => Status::Available {
-                path: Some(path.clone()),
-                version: None,
-            },
-            Err(problem) => unavailable(problem),
+    let model = match chosen_model(search, &settings) {
+        Ok(path) => Status::Available {
+            path: Some(path),
+            version: None,
         },
+        Err(problem) => unavailable(problem),
     };
 
     let ass_filter = included(&filters, "ass");
@@ -189,6 +182,34 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
             && settings.ffmpeg_path != ffmpeg_path,
         settings,
     }
+}
+
+/// Returns the Whisper model to use: the one of the user, or else the default one.
+pub(super) fn chosen_model(search: &SearchPaths, settings: &Settings) -> Result<PathBuf, Problem> {
+    let default_model = search
+        .default_whisper_model
+        .as_ref()
+        .filter(|path| path.exists());
+    let path = settings.whisper_model_path.as_ref().or(default_model);
+    let path = path.ok_or(Problem::NotChosen)?;
+    whisper_model::check(path)?;
+    Ok(path.clone())
+}
+
+/// Fails with the first of these filters that this FFmpeg cannot use.
+pub(super) async fn require_filters(
+    ffmpeg: &Path,
+    required: &[(Dependency, &str)],
+) -> Result<(), (Dependency, Problem)> {
+    let filters = media_tools::list_names(ffmpeg, "-filters")
+        .await
+        .ok_or(Problem::QueryFailed);
+    for (dependency, name) in required {
+        if let Status::Unavailable { problem } = included(&filters, name) {
+            return Err((*dependency, problem));
+        }
+    }
+    Ok(())
 }
 
 impl Capabilities {

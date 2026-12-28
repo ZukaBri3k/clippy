@@ -30,8 +30,8 @@ export function GenerationStatus({
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-500">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
           {state.status === "finished"
-            ? "Le clip ou le cadrage a changé depuis : cet export ne correspond plus aux réglages actuels."
-            : "Le clip ou le cadrage a changé depuis le lancement : l'export suivra les anciens réglages."}
+            ? "Le clip ou les réglages ont changé depuis : cet export ne leur correspond plus."
+            : "Le clip ou les réglages ont changé depuis le lancement : l'export suivra les anciens réglages."}
         </p>
       )}
     </div>
@@ -117,6 +117,13 @@ function FinishedExport({ result }: { result: Export }) {
         <p className="text-muted-foreground">
           « {result.renamedFrom} » existait déjà et a été conservé. Ce clip est
           enregistré sous « {name} ».
+        </p>
+      )}
+      {result.withoutSpeech && (
+        <p className="flex items-start gap-2 text-muted-foreground">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+          Aucune parole n'a été reconnue : ce clip est enregistré sans
+          sous-titres.
         </p>
       )}
       {failed && (
