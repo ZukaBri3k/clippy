@@ -11,6 +11,7 @@ use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
 use super::storage;
 use super::subtitles::SubtitleSettings;
+use super::transcript::{IgnoredLine, Transcript};
 
 /// Version of the project files written by this application.
 const FORMAT_VERSION: u32 = 1;
@@ -24,6 +25,9 @@ pub struct Project {
     /// The YouTube link the video comes from, for information only.
     #[serde(default)]
     pub reference: Option<String>,
+    /// The timed text given by the user, if any.
+    #[serde(default)]
+    pub transcript: Option<Transcript>,
     /// In the order of the list. Projects created by version 0.1.0 have none.
     #[serde(default)]
     pub clips: Vec<Clip>,
@@ -119,6 +123,10 @@ pub enum ProjectError {
     InvalidImport { errors: Vec<ImportError> },
     /// The file to import does not exist, cannot be read or is not a text.
     UnreadableClipsFile,
+    /// The file to import as a transcript does not exist, cannot be read or is not a text.
+    UnreadableTranscriptFile,
+    /// Nothing was understood in the imported transcript. `ignored` holds its lines.
+    NoTranscriptEntry { ignored: Vec<IgnoredLine> },
     /// The clips could not be written to the chosen file.
     NotExported { reason: String },
     /// The clip to change does not exist any more.
@@ -163,6 +171,7 @@ impl Project {
             id: uuid::Uuid::new_v4().to_string(),
             source,
             reference: None,
+            transcript: None,
             clips: Vec::new(),
             render_settings: RenderSettings::default(),
             measures: Measures::default(),

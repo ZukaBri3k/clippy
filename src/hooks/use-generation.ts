@@ -16,13 +16,16 @@ import type { ErrorText } from "@/lib/project-texts";
 export const isActive = (job: Job | undefined) =>
   job?.state.status === "waiting" || job?.state.status === "running";
 
-/** Whether this clip would give the same export now. The destination does not matter. */
+/** Whether this clip would give the same export now. The destination does not matter, nor
+ * does the transcript without subtitles. */
 export const isSameDefinition = (job: Job, clip: Clip, project: Project) =>
   job.clip.title === clip.title &&
   job.clip.start === clip.start &&
   job.clip.end === clip.end &&
   job.settings.framing === project.renderSettings.framing &&
-  haveSameSubtitles(job.settings.subtitles, project.renderSettings.subtitles);
+  haveSameSubtitles(job.settings.subtitles, project.renderSettings.subtitles) &&
+  (!job.settings.subtitles.enabled ||
+    job.transcriptId === (project.transcript?.id ?? null));
 
 /** The language and the style only matter when there are subtitles. */
 const haveSameSubtitles = (a: SubtitleSettings, b: SubtitleSettings) =>

@@ -95,13 +95,29 @@ L'application affiche le temps de la dernière génération de chaque clip, éta
 
 ## Sous-titrer les clips
 
-Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
+Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis le texte est incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
 
 - Deux styles sont proposés. « Groupes de mots », par défaut, fait apparaître les mots ensemble. « Mot surligné » affiche les mêmes groupes et met en jaune le mot prononcé.
 - La voix est transcrite par [whisper.cpp](https://github.com/ggml-org/whisper.cpp), qui aligne chaque mot sur le son (option `--dtw`). Le surlignage demande un modèle qu'il sait aligner : `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3` ou `large-v3-turbo`, compressé ou non. Avec un autre modèle, l'application le signale et les groupes de mots restent possibles.
 - Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
 - Un clip où personne ne parle est exporté sans texte, avec un avertissement.
-- Si Whisper ou le filtre `ass` est indisponible, ou si la vidéo n'a pas de son, la génération est refusée tant que les sous-titres sont actifs. Sans eux, elle reste possible.
+- Si le filtre `ass` est indisponible, la génération est refusée tant que les sous-titres sont actifs. C'est aussi le cas si Whisper est indisponible ou si la vidéo n'a pas de son, sauf si un transcript couvre tous les clips lancés et que le style est « Groupes de mots ». Sans sous-titres, elle reste possible.
+
+## Utiliser un transcript existant
+
+Dans la carte « Sous-titres », importez un fichier SRT ou collez un texte avec ses repères temporels, comme celui qu'affiche YouTube. Les repères s'écrivent `m:ss` ou `h:mm:ss`, sur la même ligne que le texte ou sur la ligne précédente :
+
+```text
+0:00 Bonjour à tous
+0:04
+Aujourd'hui, on parle des baleines
+```
+
+- Les lignes non comprises sont listées avec leur position ; le reste est importé. Le transcript est enregistré avec le projet et peut être remplacé ou retiré.
+- Un **SRT** remplace la transcription dans tous les clips dont il couvre au moins une partie. Les autres clips sont transcrits par Whisper.
+- Un **texte collé** n'est précis qu'à la seconde. Il ne sert que si la transcription est indisponible, et l'application prévient alors que les sous-titres peuvent être décalés.
+- Le style « Mot surligné » n'utilise jamais le transcript, qui ne donne pas le temps de chaque mot : la voix est toujours transcrite.
+- Un SRT ne donne pas le temps de chaque mot : à l'intérieur d'un passage, les mots sont répartis selon leur longueur.
 
 ## Lancer les tests
 
