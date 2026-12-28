@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::framing::ZONE_RATIO;
 use super::media_tools;
 use super::project::ProjectError;
 
@@ -77,6 +78,12 @@ struct SideData {
 impl Source {
     pub(super) fn is_found(&self) -> bool {
         self.path.is_file()
+    }
+
+    /// Whether the 9:16 zone can move in the image. Some vertical videos are a fraction of a
+    /// pixel wider than it: nothing can move.
+    pub(super) fn is_wider_than_zone(&self) -> bool {
+        f64::from(self.width) - f64::from(self.height) * ZONE_RATIO >= 1.0
     }
 }
 

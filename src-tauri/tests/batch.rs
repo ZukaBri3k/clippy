@@ -87,6 +87,7 @@ async fn the_progress_goes_through_each_step_to_the_end() {
             assert!(!files(&scene.exports).contains(&"001_le-but.mp4".to_owned()));
             match progress {
                 Progress::Preparation => assert!(ratios.is_empty()),
+                Progress::Analysis { .. } => panic!("the framing is manual"),
                 Progress::Transcription => panic!("no subtitles were requested"),
                 Progress::Rendering { ratio } => ratios.push(*ratio),
                 Progress::Verification => verified = true,

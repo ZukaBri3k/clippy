@@ -3,8 +3,10 @@ import { useCallback, useRef, useState } from "react";
 import type { useProject } from "@/hooks/use-project";
 import {
   setFraming,
+  setFramingMode,
   type Clip,
   type ClipFraming,
+  type FramingMode,
   type Project,
 } from "@/lib/engine";
 import { canMoveZone, CENTRED, isSameFraming } from "@/lib/framing";
@@ -68,21 +70,40 @@ export function useFraming(
 
   const saved = clip?.framing.position ?? CENTRED;
   const position = draft && draft.clipId === clipId ? draft.position : saved;
+  const mode = clip?.framing.mode ?? "manual";
   const wideEnough = canMoveZone(project.source);
+
+  const applyMode = async (chosen: FramingMode, clipIds: string[]) => {
+    // The position being chosen belongs to the clip whatever its mode is.
+    await save();
+    await change(() => setFramingMode(project.id, clipIds, chosen));
+  };
 
   return {
     clip,
+    mode,
     position,
     /** The image is wider than the zone. */
     wideEnough,
     adjustable: wideEnough && clip !== null,
-    /** Every clip of the project already has this framing. */
+    /** Every clip of the project already has this mode. */
+    isCommonMode: project.clips.every((other) => other.framing.mode === mode),
+    setMode: async (chosen: FramingMode) => {
+      if (clipId !== undefined) await applyMode(chosen, [clipId]);
+    },
+    /** Gives this mode to every clip of the project, without changing their positions. */
+    applyModeToAll: () =>
+      applyMode(
+        mode,
+        project.clips.map(({ id }) => id),
+      ),
+    /** Every clip of the project is already manual, at this position. */
     isCommon: project.clips.every((other) =>
       isSameFraming(other.framing, manual(position)),
     ),
     move,
     save,
-    /** Gives this framing to every clip of the project. */
+    /** Makes every clip of the project manual, at this position. */
     applyToAll: async () => {
       if (clipId === undefined) return;
       const chosen = { clipId, position };

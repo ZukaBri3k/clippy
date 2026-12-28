@@ -13,7 +13,9 @@ use super::batch::Job;
 use super::clip::{Clip, ClipFieldError};
 use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
-use super::framing::{Framing, FramingMode};
+use super::faces::FaceDetector;
+use super::framing::FramingMode;
+use super::framing_analysis::{self, FramingAnalysis, SavedAnalyses, Subject};
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
@@ -38,6 +40,11 @@ const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
 #[serde(tag = "step", rename_all = "camelCase")]
 pub enum Progress {
     Preparation,
+    /// The search for the faces and the cuts. Only for an automatic framing whose analysis is
+    /// not known yet. `ratio` goes from 0 to 1.
+    Analysis {
+        ratio: f64,
+    },
     /// Only for subtitles that do not come from a transcript. Its progress is unknown.
     Transcription,
     /// `ratio` goes from 0 to 1.
@@ -89,6 +96,10 @@ pub enum GenerationError {
     },
     /// The source has no sound to transcribe, and the transcript does not cover every clip.
     SourceWithoutSound,
+    /// The faces or the cuts of the clip could not be searched. `log` tells why.
+    AnalysisFailed {
+        log: String,
+    },
     /// The speech could not be turned into text. `log` is what the tool reported.
     TranscriptionFailed {
         log: String,
@@ -124,13 +135,19 @@ impl From<ProjectError> for GenerationError {
 pub(super) struct Generator {
     pub ffmpeg: Tool,
     ffprobe: Tool,
+    face_detector: Arc<dyn FaceDetector>,
+    saved_analyses: SavedAnalyses,
     /// `None` when the voice cannot be transcribed, or does not have to be.
     pub transcriber: Option<Arc<dyn Transcriber>>,
 }
 
 impl Generator {
     /// Fails when something that no clip can do without is missing.
-    pub(super) async fn new(tools: Tools) -> Result<Self, GenerationError> {
+    pub(super) async fn new(
+        tools: Tools,
+        face_detector: Arc<dyn FaceDetector>,
+        saved_analyses: SavedAnalyses,
+    ) -> Result<Self, GenerationError> {
         let Tools {
             ffmpeg: Some(ffmpeg),
             ffprobe: Some(ffprobe),
@@ -150,6 +167,8 @@ impl Generator {
         Ok(Self {
             ffmpeg,
             ffprobe,
+            face_detector,
+            saved_analyses,
             transcriber: None,
         })
     }
@@ -172,6 +191,18 @@ impl Generator {
 
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
+        let framing_filter =
+            if clip.framing.mode == FramingMode::Automatic && source.is_wider_than_zone() {
+                let analysis = self
+                    .analyse(source, clip, frames, temporary_dir.path(), &on_progress)
+                    .await?;
+                let positions = analysis.positions(clip.framing.position);
+                moving_crop(source, &positions, temporary_dir.path())
+                    .map_err(|error| not_writable(destination, &error))?
+            } else {
+                fixed_crop(clip.framing.position)
+            };
+
         let with_subtitles = project.render_settings.subtitles.enabled;
         let mut subtitles = None;
         let mut approximate = false;
@@ -201,7 +232,7 @@ impl Generator {
         let subtitles_filter = subtitles.as_ref().map(SubtitleFiles::filter);
         let arguments = render_arguments(
             source,
-            clip.framing,
+            framing_filter,
             clip.start,
             frames,
             duration,
@@ -228,6 +259,40 @@ impl Generator {
             without_speech: with_subtitles && subtitles.is_none(),
             approximate_subtitles: approximate && subtitles.is_some(),
         })
+    }
+
+    /// Returns the analysis saved for this clip, or makes it. `dir` receives temporary files.
+    async fn analyse(
+        &self,
+        source: &Source,
+        clip: &Clip,
+        frames: u32,
+        dir: &Path,
+        on_progress: impl Fn(Progress),
+    ) -> Result<FramingAnalysis, GenerationError> {
+        // Read first: the source could be replaced during the analysis.
+        let subject = Subject::new(source, clip);
+        if let Some(saved) = self.saved_analyses.find(&clip.id, &subject) {
+            return Ok(saved);
+        }
+        on_progress(Progress::Analysis { ratio: 0.0 });
+        let detector = &self.face_detector;
+        let on_ratio = |ratio| on_progress(Progress::Analysis { ratio });
+        let analysis = framing_analysis::analyse(
+            &self.ffmpeg.path,
+            detector,
+            source,
+            clip.start,
+            frames,
+            dir,
+            on_ratio,
+        )
+        .await;
+        // An unreadable source explains more than the report of FFmpeg.
+        check_source(source)?;
+        let analysis = analysis.map_err(|log| GenerationError::AnalysisFailed { log })?;
+        self.saved_analyses.save(&clip.id, subject, &analysis);
+        Ok(analysis)
     }
 
     /// `duration` is the one of the export, in seconds. The sound is written in `dir`.
@@ -259,6 +324,7 @@ impl Generator {
         let tool = |tool: &Tool| format!("{} ({})", tool.path.display(), tool.version);
         let destination = project.render_settings.destination.as_deref();
         let (step, detail) = match error {
+            GenerationError::AnalysisFailed { log } => ("analyse du cadrage", log.clone()),
             GenerationError::TranscriptionFailed { log } => ("transcription", log.clone()),
             GenerationError::RenderFailed { log } => ("rendu", log.clone()),
             GenerationError::InvalidExport { log } => ("vérification", log.clone()),
@@ -389,25 +455,9 @@ pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
     )
 }
 
-/// Everything FFmpeg needs except the output file. The arguments never go through a shell.
-/// `duration` is the one of these `frames`, in seconds.
-fn render_arguments(
-    source: &Source,
-    framing: Framing,
-    start: f64,
-    frames: u32,
-    duration: f64,
-    subtitles_filter: Option<String>,
-) -> Vec<String> {
-    let position = match framing.mode {
-        FramingMode::Manual => framing.position,
-    };
-    // Reading starts at the key image before the clip, with negative times. `fps` then
-    // begins with the image displayed at `start`, even if it appeared long before, as in
-    // the recording of a still screen. For the same reason the last image is held.
-    let mut video_filter = vec![
-        format!("fps={FRAME_RATE}:start_time=0"),
-        "tpad=stop_mode=clone:stop=-1".to_owned(),
+/// Keeps the zone at this position, from 0 to 1, in the size of the exports.
+fn fixed_crop(position: f64) -> Vec<String> {
+    vec![
         // The largest 9:16 zone of the displayed image, whose pixels may not be square.
         // FFmpeg has already applied the rotation. It usually cuts at even positions
         // only: with an even width, the zone reaches the right edge of an even image.
@@ -418,7 +468,58 @@ fn render_arguments(
         format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
         "setsar=1".to_owned(),
         "format=yuv420p".to_owned(),
+    ]
+}
+
+/// Same, with one position for each image of the export. They are written in `dir`. The image
+/// must be wider than the zone.
+fn moving_crop(source: &Source, positions: &[f64], dir: &Path) -> io::Result<Vec<String>> {
+    // The image is enlarged first: the zone then moves by one pixel of the export at least,
+    // instead of one pixel of the source, which would be seen as a tremor.
+    let ratio = f64::from(source.width) / f64::from(source.height);
+    let width = 2 * (f64::from(HEIGHT) * ratio / 2.0).round() as u32;
+    let travel = f64::from(width - WIDTH);
+    let mut current = None;
+    let mut commands = String::new();
+    for (index, position) in positions.iter().enumerate() {
+        let left = (travel * position).round() as u32;
+        if current != Some(left) {
+            // Half an image early, whatever the rounding of the times is.
+            let time = ((index as f64 - 0.5) / f64::from(FRAME_RATE)).max(0.0);
+            commands.push_str(&format!("{time:.4} crop x {left};\n"));
+            current = Some(left);
+        }
+    }
+    let path = dir.join("framing.txt");
+    fs::write(&path, commands)?;
+    Ok(vec![
+        format!("scale={width}:{HEIGHT}:out_range=tv"),
+        "setsar=1".to_owned(),
+        "format=yuv420p".to_owned(),
+        format!("sendcmd=f={}", media_tools::filter_value(&path)),
+        // Not only at even positions.
+        format!("crop={WIDTH}:{HEIGHT}:0:0:exact=1"),
+    ])
+}
+
+/// Everything FFmpeg needs except the output file. The arguments never go through a shell.
+/// `duration` is the one of these `frames`, in seconds.
+fn render_arguments(
+    source: &Source,
+    framing_filter: Vec<String>,
+    start: f64,
+    frames: u32,
+    duration: f64,
+    subtitles_filter: Option<String>,
+) -> Vec<String> {
+    // Reading starts at the key image before the clip, with negative times. `fps` then
+    // begins with the image displayed at `start`, even if it appeared long before, as in
+    // the recording of a still screen. For the same reason the last image is held.
+    let mut video_filter = vec![
+        format!("fps={FRAME_RATE}:start_time=0"),
+        "tpad=stop_mode=clone:stop=-1".to_owned(),
     ];
+    video_filter.extend(framing_filter);
     video_filter.extend(subtitles_filter);
     let video_filter = video_filter.join(",");
     let audio_filter = audio_filter(SAMPLE_RATE, duration);

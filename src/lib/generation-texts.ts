@@ -14,6 +14,7 @@ import {
 
 export const stepNames: Record<Step, string> = {
   preparation: "Préparation",
+  analysis: "Analyse",
   transcription: "Transcription",
   rendering: "Rendu",
   verification: "Vérification",
@@ -23,6 +24,8 @@ export function describeProgress(progress: Progress): string {
   switch (progress.step) {
     case "preparation":
       return `${stepNames.preparation}…`;
+    case "analysis":
+      return `${stepNames.analysis} : ${Math.floor(progress.ratio * 100)}\u00a0%`;
     case "transcription":
       return `${stepNames.transcription}…`;
     case "rendering":
@@ -115,6 +118,11 @@ export function describeGenerationError(reason: unknown): ErrorText {
       return {
         title: "Cette vidéo n'a pas de son",
         text: "Il n'y a rien à transcrire. Importez un transcript qui couvre tous ces clips et choisissez le style par groupes de mots, ou désactivez les sous-titres.",
+      };
+    case "analysisFailed":
+      return {
+        title: "Le cadrage automatique n'a pas pu être calculé",
+        text: "Aucun fichier n'a été créé. Réessayez, ou choisissez le cadrage manuel pour ce clip.",
       };
     case "transcriptionFailed":
       return {

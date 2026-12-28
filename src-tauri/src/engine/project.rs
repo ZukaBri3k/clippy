@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::batch::Job;
 use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
-use super::framing::{self, Framing};
+use super::framing::{self, Framing, FramingMode};
 use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
 use super::storage;
@@ -193,6 +193,19 @@ impl Project {
         for id in clip_ids {
             let index = self.clip_index(id)?;
             self.clips[index].framing = framing.within_image();
+        }
+        Ok(())
+    }
+
+    /// Each clip keeps its position.
+    pub(super) fn set_framing_mode(
+        &mut self,
+        clip_ids: &[String],
+        mode: FramingMode,
+    ) -> Result<(), ProjectError> {
+        for id in clip_ids {
+            let index = self.clip_index(id)?;
+            self.clips[index].framing.mode = mode;
         }
         Ok(())
     }

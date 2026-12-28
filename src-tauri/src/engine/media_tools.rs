@@ -252,7 +252,7 @@ pub(super) async fn run_to_end(program: &Path, arguments: &[OsString]) -> Result
     Err(describe_failure(&output.stderr, output.status))
 }
 
-fn describe_failure(log: &[u8], status: ExitStatus) -> String {
+pub(super) fn describe_failure(log: &[u8], status: ExitStatus) -> String {
     format!("{}\n{status}", String::from_utf8_lossy(log).trim())
 }
 

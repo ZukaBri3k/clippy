@@ -42,6 +42,7 @@ pub fn run() {
             commands::export_clips,
             commands::set_destination,
             commands::set_framing,
+            commands::set_framing_mode,
             commands::set_subtitles,
             commands::read_transcript_file,
             commands::import_transcript,

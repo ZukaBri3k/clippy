@@ -66,7 +66,7 @@ export function PlayerCard({
                   onClick={player.controls.toggle}
                   {...player.events}
                 />
-                {player.playable && (
+                {player.playable && framing.mode === "manual" && (
                   <FramingZone
                     source={source}
                     framing={framing}
