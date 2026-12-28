@@ -42,6 +42,11 @@ function App() {
     void run(diagnose);
   }, [run]);
 
+  const modelFound = diagnostic?.checks.some(
+    ({ dependency, status }) =>
+      dependency === "whisperModel" && status.state === "available",
+  );
+
   async function choose(
     title: string,
     save: (path: string) => Promise<Diagnostic>,
@@ -135,8 +140,10 @@ function App() {
                     <LocationField
                       label="Modèle Whisper"
                       path={diagnostic.settings.whisperModelPath}
-                      placeholder="Aucun modèle choisi"
-                      resetLabel="Retirer"
+                      placeholder={
+                        modelFound ? "Modèle du projet" : "Aucun modèle choisi"
+                      }
+                      resetLabel="Retirer mon choix"
                       disabled={checking}
                       onChoose={() =>
                         void choose(

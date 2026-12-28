@@ -12,7 +12,7 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
   brew install ffmpeg-full
   ```
 
-- Pour transcrire la voix, un [modèle Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/main) multilingue, par exemple `ggml-large-v3-turbo-q5_0.bin`. Son emplacement se choisit dans l'application.
+- Pour transcrire la voix, un [modèle Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/main) multilingue, par exemple `ggml-large-v3-turbo-q5_0.bin`. Placé dans le dossier `models/` du projet, ce fichier est utilisé par défaut ; un autre modèle se choisit dans l'application. Ce dossier n'est pas versionné, car GitHub refuse les fichiers de plus de 100 Mo.
 
 Au démarrage, l'application vérifie ces éléments et explique comment installer ceux qui manquent.
 

@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Whisper models: larger than what GitHub accepts
+/models/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

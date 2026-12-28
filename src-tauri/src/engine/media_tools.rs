@@ -12,7 +12,7 @@ const MINIMUM_VERSION: u32 = 8;
 /// The libavutil version released with FFmpeg 8.0.
 const MINIMUM_LIBAVUTIL_VERSION: u32 = 60;
 
-/// Where FFmpeg and FFprobe are searched when the user has not chosen a location.
+/// Where FFmpeg, FFprobe and the Whisper model are searched when the user has not chosen a location.
 #[derive(Debug, Clone, Default)]
 pub struct SearchPaths {
     /// Homebrew directories, searched first: an application started from the Finder does
@@ -20,6 +20,8 @@ pub struct SearchPaths {
     pub known_dirs: Vec<PathBuf>,
     /// Directories of the `PATH` variable, searched last.
     pub path_dirs: Vec<PathBuf>,
+    /// Whisper model to use when this file exists.
+    pub default_whisper_model: Option<PathBuf>,
 }
 
 impl SearchPaths {
@@ -33,6 +35,13 @@ impl SearchPaths {
             path_dirs: std::env::var_os("PATH")
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
+            // The application is built and used on the same Mac, so the project folder
+            // known at build time is also there for the installed version.
+            default_whisper_model: Some(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .with_file_name("models")
+                    .join("ggml-large-v3-turbo-q5_0.bin"),
+            ),
         }
     }
 

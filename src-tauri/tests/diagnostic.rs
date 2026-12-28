@@ -9,8 +9,12 @@ use clippy_lib::engine::{
 use tempfile::TempDir;
 
 /// The reference FFmpeg installation. Tests that need it fail loudly when it is absent.
+/// The Whisper model of the project is left out: it is not versioned.
 fn system_search() -> SearchPaths {
-    SearchPaths::system()
+    SearchPaths {
+        default_whisper_model: None,
+        ..SearchPaths::system()
+    }
 }
 
 fn status(diagnostic: &Diagnostic, dependency: Dependency) -> &Status {
@@ -270,6 +274,7 @@ async fn ffmpeg_is_searched_in_the_chosen_then_known_then_path_locations() {
     let search = SearchPaths {
         known_dirs: vec![known.parent().unwrap().into()],
         path_dirs: vec![on_path.parent().unwrap().into()],
+        ..SearchPaths::default()
     };
     let engine = Engine::open(data.path(), search);
 
@@ -384,4 +389,45 @@ async fn a_capability_that_cannot_be_read_is_not_reported_as_missing() {
         &Problem::QueryFailed
     );
     assert!(!diagnostic.capabilities.generation);
+}
+
+#[tokio::test]
+async fn the_default_model_is_used_until_the_user_chooses_another() {
+    let data = TempDir::new().unwrap();
+    let default_dir = data.path().join("default");
+    std::fs::create_dir(&default_dir).unwrap();
+    let default_model = write_model(&default_dir, 51866);
+    let chosen_model = write_model(data.path(), 51865);
+    let search = SearchPaths {
+        default_whisper_model: Some(default_model.clone()),
+        ..SearchPaths::default()
+    };
+    let engine = Engine::open(data.path(), search);
+    let available = |path: &Path| Status::Available {
+        path: Some(path.into()),
+        version: None,
+    };
+
+    let diagnostic = engine.diagnose().await;
+    assert_eq!(
+        status(&diagnostic, Dependency::WhisperModel),
+        &available(&default_model)
+    );
+
+    engine
+        .set_whisper_model_path(Some(chosen_model.clone()))
+        .unwrap();
+    let diagnostic = engine.diagnose().await;
+    assert_eq!(
+        status(&diagnostic, Dependency::WhisperModel),
+        &available(&chosen_model)
+    );
+
+    engine.set_whisper_model_path(None).unwrap();
+    std::fs::remove_file(&default_model).unwrap();
+    let diagnostic = engine.diagnose().await;
+    assert_eq!(
+        problem(&diagnostic, Dependency::WhisperModel),
+        &Problem::NotChosen
+    );
 }

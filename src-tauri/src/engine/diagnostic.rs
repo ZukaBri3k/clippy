@@ -53,7 +53,7 @@ pub enum Problem {
     QueryFailed,
     /// This FFmpeg is older than version 8, or its version could not be read.
     UnsupportedVersion { path: PathBuf, version: String },
-    /// The user has not chosen a file yet.
+    /// The user has not chosen a file, and there is no default one.
     NotChosen,
     /// The chosen file does not exist any more.
     FileNotFound,
@@ -122,7 +122,11 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
         None => (Err(Problem::FfmpegNotFound), Err(Problem::FfmpegNotFound)),
     };
 
-    let model = match &settings.whisper_model_path {
+    let default_model = search
+        .default_whisper_model
+        .as_ref()
+        .filter(|path| path.exists());
+    let model = match settings.whisper_model_path.as_ref().or(default_model) {
         None => unavailable(Problem::NotChosen),
         Some(path) => match whisper_model::check(path) {
             Ok(()) => Status::Available {
