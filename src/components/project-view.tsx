@@ -2,6 +2,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
+import { DestinationCard } from "@/components/destination-card";
+import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
 import {
   DownloadProgress,
@@ -10,7 +12,10 @@ import {
 } from "@/components/url-import";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import type { useGeneration } from "@/hooks/use-generation";
+import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
+import type { Project } from "@/lib/engine";
 import { describeProjectError } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -27,8 +32,10 @@ export function ProjectView({
   forgetReference,
   change,
   setError,
+  generation,
   dragging,
 }: ReturnType<typeof useProject> & {
+  generation: ReturnType<typeof useGeneration>;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
@@ -66,15 +73,13 @@ export function ProjectView({
       )}
 
       {project && (
-        <>
-          <SourceCard source={project.source} reference={project.reference} />
-          <ClipsCard
-            key={project.id}
-            project={project}
-            change={change}
-            setError={setError}
-          />
-        </>
+        <Workspace
+          key={project.id}
+          project={project}
+          change={change}
+          setError={setError}
+          generation={generation}
+        />
       )}
 
       {pendingReference !== null && (
@@ -132,6 +137,39 @@ export function ProjectView({
             Choisir une vidéo…
           </Button>
           <UrlImport disabled={creating} submit={createFromUrl} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Workspace({
+  project,
+  change,
+  setError,
+  generation,
+}: {
+  project: Project;
+  generation: ReturnType<typeof useGeneration>;
+} & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
+  const player = usePlayer(project.source);
+  return (
+    <>
+      <SourceCard source={project.source} reference={project.reference} />
+      <DestinationCard project={project} change={change} setError={setError} />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        {/* Stays in view while the limits of the clips are adjusted. */}
+        <div className="min-w-0 lg:sticky lg:top-0">
+          <PlayerCard source={project.source} player={player} />
+        </div>
+        <div className="min-w-0">
+          <ClipsCard
+            project={project}
+            change={change}
+            setError={setError}
+            player={player}
+            generation={generation}
+          />
         </div>
       </div>
     </>

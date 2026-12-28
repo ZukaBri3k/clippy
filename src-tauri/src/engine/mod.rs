@@ -5,6 +5,8 @@ mod clip;
 mod diagnostic;
 mod download;
 mod exchange;
+mod export;
+mod generation;
 mod media_tools;
 mod project;
 mod settings;
@@ -25,9 +27,12 @@ use download::Download;
 pub use download::ImportProgress;
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
+pub use export::Export;
+pub use generation::{GenerationError, Progress};
 pub use media_tools::SearchPaths;
+use media_tools::Tools;
 use project::LastProject;
-pub use project::{Project, ProjectError};
+pub use project::{Project, ProjectError, RenderSettings};
 pub use settings::Settings;
 pub use source::Source;
 
@@ -39,6 +44,8 @@ pub struct Engine {
     project_changes: Mutex<()>,
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
+    /// Held while a clip is generated: the next one waits for its turn.
+    generation: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -52,6 +59,7 @@ impl Engine {
             search,
             project_changes: Mutex::new(()),
             current_import: Mutex::new(None),
+            generation: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -135,10 +143,13 @@ impl Engine {
     }
 
     async fn find_ffprobe(&self) -> Result<PathBuf, ProjectError> {
+        let ffprobe = self.find_tools().await.ffprobe;
+        Ok(ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path)
+    }
+
+    async fn find_tools(&self) -> Tools {
         let ffmpeg_path = self.settings.lock().unwrap().ffmpeg_path.clone();
-        let tools = media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await;
-        let ffprobe = tools.ffprobe.ok_or(ProjectError::FfprobeNotFound)?;
-        Ok(ffprobe.path)
+        media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await
     }
 
     fn save_new_project(&self, project: &Project) -> io::Result<()> {
@@ -159,6 +170,11 @@ impl Engine {
             Some(last) => Project::load(&self.data_dir, &last.id),
             None => Ok(None),
         }
+    }
+
+    /// Checks a clip against the rules of [`Engine::add_clip`], without saving anything.
+    pub fn check_clip(&self, project_id: &str, draft: &ClipDraft) -> Result<(), ProjectError> {
+        self.load_project(project_id)?.check(draft)
     }
 
     /// Adds a clip at the end of the list. Like every change of a project, it is saved at
@@ -197,13 +213,52 @@ impl Engine {
 
     /// Writes the clips in the exchange format. An existing file is replaced.
     pub fn export_clips(&self, project_id: &str, path: &Path) -> Result<(), ProjectError> {
-        let project =
-            Project::load(&self.data_dir, project_id)?.ok_or(ProjectError::ProjectNotFound)?;
+        let project = self.load_project(project_id)?;
         storage::write_json(path, &ClipList::new(&project.clips)).map_err(|error| {
             ProjectError::NotExported {
                 reason: error.to_string(),
             }
         })
+    }
+
+    /// Chooses the folder that receives the exports of the project.
+    pub fn set_destination(
+        &self,
+        project_id: &str,
+        destination: &Path,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.render_settings.destination = Some(destination.to_owned());
+            Ok(())
+        })
+    }
+
+    /// Generates the vertical video of a clip in the destination of the project, and calls
+    /// `on_progress` as it goes.
+    pub async fn generate_clip(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        on_progress: impl Fn(Progress),
+    ) -> Result<Export, GenerationError> {
+        on_progress(Progress::Preparation);
+        let _generating = self.generation.lock().await;
+        let project = self.load_project(project_id)?;
+        let Tools {
+            ffmpeg: Some(ffmpeg),
+            ffprobe: Some(ffprobe),
+        } = self.find_tools().await
+        else {
+            return Err(GenerationError::FfmpegUnavailable);
+        };
+        if !ffmpeg.supported || !ffprobe.supported {
+            return Err(GenerationError::FfmpegUnavailable);
+        }
+        generation::run(&ffmpeg.path, &ffprobe.path, &project, clip_id, on_progress).await
+    }
+
+    fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
+        Project::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)
     }
 
     fn update_project(
@@ -212,8 +267,7 @@ impl Engine {
         change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
     ) -> Result<Project, ProjectError> {
         let _changing = self.project_changes.lock().unwrap();
-        let mut project =
-            Project::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)?;
+        let mut project = self.load_project(id)?;
         change(&mut project)?;
         project.save(&self.data_dir).map_err(not_saved)?;
         Ok(project)

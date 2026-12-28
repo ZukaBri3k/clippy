@@ -9,18 +9,22 @@ pub fn open_engine(data_dir: &Path) -> Engine {
     Engine::open(data_dir, SearchPaths::system())
 }
 
-/// Runs the reference FFmpeg, and fails with an explicit message when it is absent.
-/// `arguments` is split on spaces; the output file is added at the end.
-pub fn generate(arguments: &str, output: PathBuf) -> PathBuf {
+/// Finds `ffmpeg` or `ffprobe`, and fails with an explicit message when it is absent.
+pub fn find_tool(name: &str) -> PathBuf {
     let search = SearchPaths::system();
-    let ffmpeg = search
+    search
         .known_dirs
         .iter()
         .chain(&search.path_dirs)
-        .map(|dir| dir.join("ffmpeg"))
+        .map(|dir| dir.join(name))
         .find(|path| path.exists())
-        .expect("Ce test demande FFmpeg (brew install ffmpeg-full)");
-    let result = Command::new(ffmpeg)
+        .expect("Ce test demande FFmpeg (brew install ffmpeg-full)")
+}
+
+/// Runs the reference FFmpeg. `arguments` is split on spaces; the output file is added at
+/// the end.
+pub fn generate(arguments: &str, output: PathBuf) -> PathBuf {
+    let result = Command::new(find_tool("ffmpeg"))
         .args(["-v", "error", "-y"])
         .args(arguments.split_whitespace())
         .arg(&output)

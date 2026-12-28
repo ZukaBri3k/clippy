@@ -111,6 +111,10 @@ export type Project = {
   /** The YouTube link the video comes from. */
   reference: string | null;
   clips: Clip[];
+  renderSettings: {
+    /** The folder that receives the exports. */
+    destination: string | null;
+  };
 };
 
 export type ImportProgress =
@@ -142,6 +146,28 @@ export type ProjectError =
   | { kind: "projectNotFound" }
   | { kind: "unreadableProject"; path: string }
   | { kind: "newerProject"; path: string };
+
+export type Progress =
+  | { step: "preparation" }
+  /** `ratio` goes from 0 to 1. */
+  | { step: "rendering"; ratio: number }
+  | { step: "verification" };
+
+export type Export = {
+  path: string;
+  /** The usual name of this export, when a file already had it. */
+  renamedFrom: string | null;
+};
+
+export type GenerationError =
+  | { kind: "project"; error: ProjectError }
+  | { kind: "ffmpegUnavailable" }
+  | { kind: "sourceNotFound"; path: string }
+  | { kind: "destinationNotChosen" }
+  | { kind: "destinationNotFound"; path: string }
+  | { kind: "destinationNotWritable"; path: string; reason: string }
+  | { kind: "renderFailed"; log: string }
+  | { kind: "invalidExport"; log: string };
 
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
@@ -175,6 +201,10 @@ export const setReference = (projectId: string, link: string) =>
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");
 
+/** Saves nothing. Rejects with a `ProjectError` when the clip breaks a rule. */
+export const checkClip = (projectId: string, draft: ClipDraft) =>
+  invoke<void>("check_clip", { projectId, draft });
+
 /** Rejects with a `ProjectError`. */
 export const addClip = (projectId: string, draft: ClipDraft) =>
   invoke<Project>("add_clip", { projectId, draft });
@@ -204,3 +234,19 @@ export const importClips = (
 /** Rejects with a `ProjectError`. */
 export const exportClips = (projectId: string, path: string) =>
   invoke<void>("export_clips", { projectId, path });
+
+/** Rejects with a `ProjectError`. */
+export const setDestination = (projectId: string, path: string) =>
+  invoke<Project>("set_destination", { projectId, path });
+
+/** Rejects with a `GenerationError`. */
+export const generateClip = (
+  projectId: string,
+  clipId: string,
+  onProgress: (progress: Progress) => void,
+) =>
+  invoke<Export>("generate_clip", {
+    projectId,
+    clipId,
+    onProgress: new Channel<Progress>(onProgress),
+  });

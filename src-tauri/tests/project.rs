@@ -573,3 +573,22 @@ async fn a_default_title_is_not_given_twice() {
         .unwrap();
     assert_eq!(project.clips[0].title, "Clip 1");
 }
+
+#[tokio::test]
+async fn a_clip_is_checked_without_being_saved() {
+    let dir = TempDir::new().unwrap();
+    let engine = open_engine(&dir.path().join("data"));
+    let id = create_project(&engine, dir.path()).await;
+    let project = engine.add_clip(&id, draft("Le but", 0.0, 1.0)).unwrap();
+
+    assert_eq!(engine.check_clip(&id, &draft("", 0.5, 1.5)), Ok(()));
+    assert_eq!(
+        engine.check_clip(&id, &draft("", 1.5, 0.5)),
+        Err(invalid(&[(ClipField::End, 0.5, ClipRule::AfterStart)]))
+    );
+    assert_eq!(
+        engine.check_clip("unknown", &draft("", 0.5, 1.5)),
+        Err(ProjectError::ProjectNotFound)
+    );
+    assert_eq!(engine.last_project(), Ok(Some(project)));
+}
