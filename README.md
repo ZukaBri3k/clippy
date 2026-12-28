@@ -42,6 +42,12 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
+## Générer un clip
+
+Choisissez le dossier de destination du projet, puis « Générer » sur la ligne d'un clip. Le résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, cadré au centre et sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
+
+Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination. Si l'application est fermée à ce moment-là, ce dossier reste et peut être supprimé.
+
 ## Lancer les tests
 
 Les tests passent par le moteur Rust et utilisent le vrai FFmpeg : sans `ffmpeg-full`, ceux qui en dépendent échouent avec un message explicite. Aucun modèle Whisper n'est nécessaire.

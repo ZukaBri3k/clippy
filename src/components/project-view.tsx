@@ -2,9 +2,11 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
+import { DestinationCard } from "@/components/destination-card";
 import { SourceCard } from "@/components/source-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import type { useGeneration } from "@/hooks/use-generation";
 import type { useProject } from "@/hooks/use-project";
 import { describeProjectError } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
@@ -16,8 +18,10 @@ export function ProjectView({
   create,
   change,
   setError,
+  generation,
   dragging,
 }: ReturnType<typeof useProject> & {
+  generation: ReturnType<typeof useGeneration>;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
@@ -57,7 +61,17 @@ export function ProjectView({
       {project && (
         <>
           <SourceCard source={project.source} />
-          <ClipsCard key={project.id} project={project} change={change} />
+          <DestinationCard
+            project={project}
+            change={change}
+            setError={setError}
+          />
+          <ClipsCard
+            key={project.id}
+            project={project}
+            change={change}
+            generation={generation}
+          />
         </>
       )}
 

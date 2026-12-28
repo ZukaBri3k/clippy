@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
+import { useGeneration } from "@/hooks/use-generation";
 import { useProject } from "@/hooks/use-project";
 import { useVideoDrop } from "@/hooks/use-video-drop";
 import { dependencyTexts } from "@/lib/diagnostic-texts";
@@ -22,6 +23,7 @@ function App() {
   const [view, setView] = useState<View>("project");
   const dependencies = useDiagnostic();
   const project = useProject();
+  const generation = useGeneration();
 
   const { create, setError } = project;
   const dragging = useVideoDrop(
@@ -88,7 +90,11 @@ function App() {
             </Alert>
           )}
           {view === "project" ? (
-            <ProjectView {...project} dragging={dragging} />
+            <ProjectView
+              {...project}
+              generation={generation}
+              dragging={dragging}
+            />
           ) : (
             <DiagnosticView {...dependencies} />
           )}

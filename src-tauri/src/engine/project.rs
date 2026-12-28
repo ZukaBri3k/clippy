@@ -20,6 +20,17 @@ pub struct Project {
     /// In the order of the list. Projects created by version 0.1.0 have none.
     #[serde(default)]
     pub clips: Vec<Clip>,
+    /// Projects created before the generation of clips have none.
+    #[serde(default)]
+    pub render_settings: RenderSettings,
+}
+
+/// What applies to every clip generated from the project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RenderSettings {
+    /// The folder that receives the exports. `None` until the user chooses it.
+    pub destination: Option<PathBuf>,
 }
 
 /// Why a project could not be created, restored or changed.
@@ -67,6 +78,7 @@ impl Project {
             id: uuid::Uuid::new_v4().to_string(),
             source,
             clips: Vec::new(),
+            render_settings: RenderSettings::default(),
         }
     }
 
@@ -91,7 +103,7 @@ impl Project {
         Ok(())
     }
 
-    fn clip_index(&self, id: &str) -> Result<usize, ProjectError> {
+    pub(super) fn clip_index(&self, id: &str) -> Result<usize, ProjectError> {
         self.clips
             .iter()
             .position(|clip| clip.id == id)

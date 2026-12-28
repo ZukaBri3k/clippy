@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Clapperboard, Pencil, Trash2 } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
+import { GenerationStatus } from "@/components/generation-status";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { useGeneration } from "@/hooks/use-generation";
 import type { useProject } from "@/hooks/use-project";
 import {
   addClip,
@@ -21,13 +23,16 @@ import {
 import { formatSeconds } from "@/lib/project-texts";
 
 type Change = ReturnType<typeof useProject>["change"];
+type Generation = ReturnType<typeof useGeneration>;
 
 export function ClipsCard({
   project,
   change,
+  generation,
 }: {
   project: Project;
   change: Change;
+  generation: Generation;
 }) {
   return (
     <Card>
@@ -46,8 +51,9 @@ export function ClipsCard({
               <ClipRow
                 key={clip.id}
                 clip={clip}
-                projectId={project.id}
+                project={project}
                 change={change}
+                generation={generation}
               />
             ))}
           </ul>
@@ -63,15 +69,18 @@ export function ClipsCard({
 
 function ClipRow({
   clip,
-  projectId,
+  project,
   change,
+  generation,
 }: {
   clip: Clip;
-  projectId: string;
+  project: Project;
   change: Change;
+  generation: Generation;
 }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const state = generation.states[clip.id];
 
   if (editing) {
     return (
@@ -79,7 +88,7 @@ function ClipRow({
         <ClipForm
           clip={clip}
           submitLabel="Enregistrer"
-          save={(draft) => change(() => updateClip(projectId, clip.id, draft))}
+          save={(draft) => change(() => updateClip(project.id, clip.id, draft))}
           onSaved={() => setEditing(false)}
           onCancel={() => setEditing(false)}
         />
@@ -88,40 +97,55 @@ function ClipRow({
   }
 
   return (
-    <li className="flex items-center gap-4 px-3 py-2">
-      <span className="min-w-0 flex-1 font-medium break-words">
-        {clip.title}
-      </span>
-      <span className="text-muted-foreground tabular-nums">
-        {formatSeconds(clip.start)} à {formatSeconds(clip.end)}
-      </span>
-      <span className="w-24 text-right tabular-nums">
-        <span className="sr-only">Durée : </span>
-        {formatSeconds(clip.end - clip.start)}
-      </span>
-      <div className="flex gap-1">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Modifier « ${clip.title} »`}
-          onClick={() => setEditing(true)}
-        >
-          <Pencil />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={deleting}
-          aria-label={`Supprimer « ${clip.title} »`}
-          onClick={async () => {
-            setDeleting(true);
-            await change(() => deleteClip(projectId, clip.id));
-            setDeleting(false);
-          }}
-        >
-          <Trash2 />
-        </Button>
+    <li className="flex flex-col gap-2 px-3 py-2">
+      <div className="flex items-center gap-4">
+        <span className="min-w-0 flex-1 font-medium break-words">
+          {clip.title}
+        </span>
+        <span className="text-muted-foreground tabular-nums">
+          {formatSeconds(clip.start)} à {formatSeconds(clip.end)}
+        </span>
+        <span className="w-24 text-right tabular-nums">
+          <span className="sr-only">Durée : </span>
+          {formatSeconds(clip.end - clip.start)}
+        </span>
+        <div className="flex gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={
+              generation.running || project.renderSettings.destination === null
+            }
+            aria-label={`Générer « ${clip.title} »`}
+            onClick={() => void generation.generate(project.id, clip.id)}
+          >
+            <Clapperboard />
+            Générer
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Modifier « ${clip.title} »`}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={deleting}
+            aria-label={`Supprimer « ${clip.title} »`}
+            onClick={async () => {
+              setDeleting(true);
+              await change(() => deleteClip(project.id, clip.id));
+              setDeleting(false);
+            }}
+          >
+            <Trash2 />
+          </Button>
+        </div>
       </div>
+      {state && <GenerationStatus state={state} />}
     </li>
   );
 }

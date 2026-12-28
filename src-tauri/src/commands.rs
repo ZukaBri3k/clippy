@@ -3,8 +3,11 @@
 use std::path::PathBuf;
 
 use tauri::State;
+use tauri::ipc::Channel;
 
-use crate::engine::{ClipDraft, Diagnostic, Engine, Project, ProjectError};
+use crate::engine::{
+    ClipDraft, Diagnostic, Engine, Export, GenerationError, Progress, Project, ProjectError,
+};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -68,6 +71,30 @@ pub async fn delete_clip(
     clip_id: String,
 ) -> Result<Project, ProjectError> {
     engine.delete_clip(&project_id, &clip_id)
+}
+
+#[tauri::command]
+pub async fn set_destination(
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    engine.set_destination(&project_id, &path)
+}
+
+#[tauri::command]
+pub async fn generate_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    on_progress: Channel<Progress>,
+) -> Result<Export, GenerationError> {
+    engine
+        .generate_clip(&project_id, &clip_id, |progress| {
+            // The interface may have been reloaded: the generation goes on without it.
+            let _ = on_progress.send(progress);
+        })
+        .await
 }
 
 fn not_saved(error: std::io::Error) -> String {
