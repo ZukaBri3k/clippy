@@ -19,6 +19,7 @@ mod transcription;
 mod whisper_model;
 mod youtube;
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -39,8 +40,8 @@ use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use media_tools::SearchPaths;
 use media_tools::Tools;
-use project::LastProject;
 pub use project::{InvalidClip, Project, ProjectCheck, ProjectError, RenderSettings};
+use project::{LastProject, ProjectFile};
 pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
@@ -102,7 +103,7 @@ impl Engine {
     /// Creates a project from a local video, saves it and makes it the one to restore.
     pub async fn create_project(&self, video: &Path) -> Result<Project, ProjectError> {
         let project = Project::new(self.analyse(video).await?);
-        self.save_new_project(&project).map_err(not_saved)?;
+        let project = self.save_new_project(project).map_err(not_saved)?;
         Ok(project)
     }
 
@@ -136,7 +137,7 @@ impl Engine {
         source.path = download.path();
         let mut project = Project::new(source);
         project.reference = reference;
-        self.save_new_project(&project).map_err(not_saved)?;
+        let project = self.save_new_project(project).map_err(not_saved)?;
         download.keep();
         Ok(project)
     }
@@ -188,24 +189,38 @@ impl Engine {
         media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await
     }
 
-    fn save_new_project(&self, project: &Project) -> io::Result<()> {
-        project.save(&self.data_dir)?;
+    fn save_new_project(&self, project: Project) -> io::Result<Project> {
+        let file = ProjectFile::new(project);
+        file.save(&self.data_dir)?;
         LastProject {
-            id: project.id.clone(),
+            id: file.project.id.clone(),
         }
         .save(&self.data_dir)
         .inspect_err(|_| {
             // Nothing refers to this project: it must not be left behind.
-            let _ = project.delete(&self.data_dir);
-        })
+            let _ = file.delete(&self.data_dir);
+        })?;
+        Ok(file.project)
     }
 
-    /// Returns the last opened project, or `None` when there is none to restore.
+    /// Opens the last project again, or returns `None` when there is none to restore.
     pub fn last_project(&self) -> Result<Option<Project>, ProjectError> {
         match LastProject::load(&self.data_dir) {
-            Some(last) => Project::load(&self.data_dir, &last.id),
+            Some(last) => {
+                let file = ProjectFile::load(&self.data_dir, &last.id)?;
+                Ok(file.map(|file| self.restore_jobs(file)))
+            }
             None => Ok(None),
         }
+    }
+
+    /// Makes the jobs of a project known again, and deletes what the interrupted ones left
+    /// in their destination.
+    fn restore_jobs(&self, file: ProjectFile) -> Project {
+        for job in self.queue.restore(&file.project, file.jobs) {
+            generation::delete_unfinished(&job);
+        }
+        file.project
     }
 
     /// Lists every existing project, including those whose video was moved.
@@ -216,11 +231,11 @@ impl Engine {
     /// Opens a project of the list, which becomes the one to restore. It can be opened even
     /// when its video was moved.
     pub fn open_project(&self, id: &str) -> Result<Project, ProjectError> {
-        let project = self.load_project(id)?;
+        let file = self.load_file(id)?;
         LastProject { id: id.to_owned() }
             .save(&self.data_dir)
             .map_err(not_saved)?;
-        Ok(project)
+        Ok(self.restore_jobs(file))
     }
 
     /// Tells whether the source of the project is still there, and which clips it no longer
@@ -349,11 +364,48 @@ impl Engine {
         generation::check(&project, &positions)?;
         let mut generator = Generator::new(self.find_tools().await).await?;
         generator.transcriber = self.transcriber(&generator.ffmpeg.path, &project).await?;
-        self.queue.run(&generator, &project, &positions).await
+        self.queue
+            .run(&generator, &project, &positions, |jobs| self.record(jobs))
+            .await
     }
 
-    /// The last job of each clip launched since the engine was opened, whatever its
-    /// project. The receiver always gives the current state and tells when it changes.
+    /// Stops the generation of this clip, or takes it out of the queue. The other clips
+    /// go on. Nothing happens when it is already over.
+    pub fn cancel_clip(&self, clip_id: &str) {
+        self.queue
+            .cancel(|job| job.clip.id == clip_id, |jobs| self.record(jobs));
+    }
+
+    /// Stops the current generation and empties the queue, whatever the project. The
+    /// exports that are finished stay.
+    pub fn cancel_all_clips(&self) {
+        self.queue.cancel(|_| true, |jobs| self.record(jobs));
+    }
+
+    /// To be called before the application is closed. Every generation that is not over is
+    /// stopped, and fails with [`GenerationError::Interrupted`]. Returns once the tools are
+    /// stopped and their files deleted.
+    pub async fn interrupt_generation(&self) {
+        self.queue.interrupt(|jobs| self.record(jobs)).await;
+    }
+
+    /// Saves the state of these jobs in the files of their projects.
+    fn record(&self, jobs: &[Job]) -> Result<(), ProjectError> {
+        let mut by_project: HashMap<&str, Vec<Job>> = HashMap::new();
+        for job in jobs {
+            let jobs = by_project.entry(&job.project_id).or_default();
+            jobs.push(job.clone());
+        }
+        for (id, jobs) in by_project {
+            self.update_file(id, |file| {
+                file.record(&jobs);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The last job of each clip, in all the projects opened since the engine was. The receiver always gives the current state and tells when it changes.
     pub fn jobs(&self) -> watch::Receiver<Vec<Job>> {
         self.queue.jobs()
     }
@@ -395,7 +447,11 @@ impl Engine {
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
-        Project::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)
+        Ok(self.load_file(id)?.project)
+    }
+
+    fn load_file(&self, id: &str) -> Result<ProjectFile, ProjectError> {
+        ProjectFile::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)
     }
 
     fn update_project(
@@ -403,11 +459,20 @@ impl Engine {
         id: &str,
         change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
     ) -> Result<Project, ProjectError> {
+        let file = self.update_file(id, |file| change(&mut file.project))?;
+        Ok(file.project)
+    }
+
+    fn update_file(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut ProjectFile) -> Result<(), ProjectError>,
+    ) -> Result<ProjectFile, ProjectError> {
         let _changing = self.project_changes.lock().unwrap();
-        let mut project = self.load_project(id)?;
-        change(&mut project)?;
-        project.save(&self.data_dir).map_err(not_saved)?;
-        Ok(project)
+        let mut file = self.load_file(id)?;
+        change(&mut file)?;
+        file.save(&self.data_dir).map_err(not_saved)?;
+        Ok(file)
     }
 
     fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {

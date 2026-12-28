@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use super::project::{self, Project, ProjectError};
+use super::project::{self, ProjectError, ProjectFile};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ProjectList {
@@ -48,8 +48,8 @@ pub(super) fn read(data_dir: &Path) -> Result<ProjectList, ProjectError> {
             continue;
         }
         let modified = modification_time(&path);
-        match Project::load_file(path) {
-            Ok(Some(project)) => projects.push((modified, project)),
+        match ProjectFile::load_path(path) {
+            Ok(Some(file)) => projects.push((modified, file.project)),
             // Deleted in the meantime.
             Ok(None) => {}
             Err(error) => list.unreadable.push(error),

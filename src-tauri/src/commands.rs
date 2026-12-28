@@ -218,6 +218,18 @@ pub async fn generate_clips(
     engine.generate_clips(&project_id, &clip_ids).await
 }
 
+#[tauri::command]
+pub async fn cancel_clip(engine: State<'_, Engine>, clip_id: String) -> Result<(), ()> {
+    engine.cancel_clip(&clip_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_all_clips(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_all_clips();
+    Ok(())
+}
+
 /// The task that sends the jobs to the interface.
 #[derive(Default)]
 pub struct JobsFollower(Mutex<Option<JoinHandle<()>>>);

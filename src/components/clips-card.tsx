@@ -5,9 +5,11 @@ import {
   Clapperboard,
   Download,
   Pencil,
+  RotateCcw,
   Trash2,
   TriangleAlert,
   Upload,
+  X,
 } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
@@ -36,6 +38,7 @@ import {
   updateClip,
   type Clip,
   type ClipFieldError,
+  type Job,
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
@@ -229,6 +232,12 @@ function BatchBar({
   );
 }
 
+/** Neither a cancelled clip nor one of a previous session says anything new. */
+const needsAttention = ({ state }: Job) =>
+  state.status !== "finished" &&
+  state.status !== "cancelled" &&
+  !(state.status === "failed" && state.error.kind === "interrupted");
+
 /** The clips that were launched, then removed from the list or left in another project.
  * Their generation goes on, and its failure must not go unnoticed. */
 function RemovedClips({
@@ -241,18 +250,28 @@ function RemovedClips({
   const remaining = generation.jobs.filter(isActive).length;
   const removed = generation.jobs.filter(
     (job) =>
-      job.state.status !== "finished" &&
+      needsAttention(job) &&
       !project.clips.some((clip) => clip.id === job.clip.id),
   );
   return (
     <>
       {remaining > 0 && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {remaining === 1
-            ? "Encore 1 clip à terminer."
-            : `Encore ${remaining} clips à terminer.`}{" "}
-          Vous pouvez continuer à modifier vos clips.
-        </p>
+        <div className="flex items-center gap-3">
+          <p className="flex-1 text-sm text-muted-foreground" role="status">
+            {remaining === 1
+              ? "Encore 1 clip à terminer."
+              : `Encore ${remaining} clips à terminer.`}{" "}
+            Vous pouvez continuer à modifier vos clips.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void generation.cancelAll()}
+          >
+            <X />
+            Tout annuler
+          </Button>
+        </div>
       )}
       {removed.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg border p-3">
@@ -265,7 +284,9 @@ function RemovedClips({
                 <p className="min-w-0 flex-1 font-medium break-words">
                   {job.clip.title}
                 </p>
-                {!isActive(job) && (
+                {isActive(job) ? (
+                  <CancelButton clip={job.clip} generation={generation} />
+                ) : (
                   <Button
                     variant="outline"
                     size="sm"
@@ -282,6 +303,26 @@ function RemovedClips({
         </div>
       )}
     </>
+  );
+}
+
+function CancelButton({
+  clip,
+  generation,
+}: {
+  clip: Clip;
+  generation: Generation;
+}) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`Annuler « ${clip.title} »`}
+      onClick={() => void generation.cancel(clip.id)}
+    >
+      <X />
+      Annuler
+    </Button>
   );
 }
 
@@ -382,21 +423,25 @@ function ClipRow({
             end={clip.end}
             clipTitle={clip.title}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={
-              generation.isBusy(clip.id) ||
-              !sourceFound ||
-              errors !== undefined ||
-              project.renderSettings.destination === null
-            }
-            aria-label={`Générer « ${clip.title} »`}
-            onClick={() => void generation.generate(project.id, [clip.id])}
-          >
-            <Clapperboard />
-            Générer
-          </Button>
+          {isActive(job) ? (
+            <CancelButton clip={clip} generation={generation} />
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={
+                generation.isBusy(clip.id) ||
+                !sourceFound ||
+                errors !== undefined ||
+                project.renderSettings.destination === null
+              }
+              aria-label={`${job ? "Relancer" : "Générer"} « ${clip.title} »`}
+              onClick={() => void generation.generate(project.id, [clip.id])}
+            >
+              {job ? <RotateCcw /> : <Clapperboard />}
+              {job ? "Relancer" : "Générer"}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"

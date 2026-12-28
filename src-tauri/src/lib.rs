@@ -1,9 +1,14 @@
 mod commands;
 pub mod engine;
 
+use std::time::Duration;
+
 use tauri::Manager;
 
 use engine::{Engine, SearchPaths};
+
+/// How long the generation has to stop when the application is closed.
+const CLOSING_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -39,16 +44,25 @@ pub fn run() {
             commands::set_framing,
             commands::set_subtitles,
             commands::generate_clips,
+            commands::cancel_clip,
+            commands::cancel_all_clips,
             commands::follow_jobs,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event
-                && app.state::<Engine>().cancel_import()
-            {
-                // Leaves the import the time to stop yt-dlp and to delete its file.
-                std::thread::sleep(std::time::Duration::from_millis(300));
+            if let tauri::RunEvent::Exit = event {
+                let engine = app.state::<Engine>();
+                let importing = engine.cancel_import();
+                tauri::async_runtime::block_on(async {
+                    // The application must close even if a disk no longer answers.
+                    let _ =
+                        tokio::time::timeout(CLOSING_TIMEOUT, engine.interrupt_generation()).await;
+                });
+                if importing {
+                    // Leaves the import the time to stop yt-dlp and to delete its file.
+                    std::thread::sleep(Duration::from_millis(300));
+                }
             }
         });
 }

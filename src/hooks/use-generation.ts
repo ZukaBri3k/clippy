@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import {
+  cancelAllClips,
+  cancelClip,
   followJobs,
   generateClips,
   type Clip,
@@ -62,6 +64,14 @@ export function useGeneration() {
     }
   };
 
+  const cancel = async (request: () => Promise<void>) => {
+    try {
+      await request();
+    } catch (reason) {
+      setError({ title: "L'annulation a échoué", text: String(reason) });
+    }
+  };
+
   const select = (clipIds: string[], selected: boolean) =>
     setChoices((current) => ({
       ...current,
@@ -77,7 +87,7 @@ export function useGeneration() {
   };
 
   return {
-    /** The last job of each clip launched since the application started. */
+    /** The last job of each clip of the projects opened since the application started. */
     jobs: jobs.filter((job) => !hidden.includes(job.clip.id)),
     jobOf,
     running: jobs.some(isActive),
@@ -94,6 +104,8 @@ export function useGeneration() {
       );
       return generate(projectId, clipIds);
     },
+    cancel: (clipId: string) => cancel(() => cancelClip(clipId)),
+    cancelAll: () => cancel(cancelAllClips),
     isSelected,
     select,
     hide: (clipId: string) => setHidden((ids) => [...ids, clipId]),

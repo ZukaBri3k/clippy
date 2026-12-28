@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clippy_lib::engine::{
-    ClipDraft, Engine, Export, GenerationError, JobState, Project, SearchPaths,
+    ClipDraft, Engine, Export, GenerationError, Job, JobState, Project, SearchPaths,
 };
 use tempfile::TempDir;
 
@@ -156,4 +156,67 @@ pub fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
     let path = dir.join("modèle d'essai.bin");
     std::fs::write(&path, bytes).unwrap();
     path
+}
+
+/// A project with three clips that have the same title.
+pub async fn three_clips() -> Scene {
+    let scene = Scene::new(generate_video, 0.0, 0.5).await;
+    let id = &scene.project.id;
+    scene
+        .engine
+        .add_clip(id, draft("Le but", 0.5, 1.0))
+        .unwrap();
+    let project = scene
+        .engine
+        .add_clip(id, draft("Le but", 1.0, 1.5))
+        .unwrap();
+    Scene { project, ..scene }
+}
+
+pub fn ids(scene: &Scene) -> Vec<String> {
+    let clips = scene.project.clips.iter();
+    clips.map(|clip| clip.id.clone()).collect()
+}
+
+pub fn jobs(scene: &Scene) -> Vec<Job> {
+    scene.engine.jobs().borrow().clone()
+}
+
+pub fn export(job: &Job) -> &Export {
+    match &job.state {
+        JobState::Finished { export } => export,
+        state => panic!("{state:?}"),
+    }
+}
+
+/// Calls `act` with the jobs at each change, until none is waiting or running.
+pub async fn follow(engine: &Engine, mut act: impl FnMut(&[Job])) {
+    let mut jobs = engine.jobs();
+    loop {
+        jobs.changed().await.unwrap();
+        let current = jobs.borrow_and_update().clone();
+        act(&current);
+        let active = |job: &Job| matches!(job.state, JobState::Waiting | JobState::Running { .. });
+        if !current.iter().any(active) {
+            return;
+        }
+    }
+}
+
+/// Launches all the clips of the scene, and calls `act` at each change.
+pub async fn launch(scene: &Scene, act: impl FnMut(&[Job])) {
+    let ids = ids(scene);
+    let batch = scene.engine.generate_clips(&scene.project.id, &ids);
+    let (launched, ()) = tokio::join!(batch, follow(&scene.engine, act));
+    launched.unwrap();
+}
+
+pub fn status(job: &Job) -> &'static str {
+    match job.state {
+        JobState::Waiting => "waiting",
+        JobState::Running { .. } => "running",
+        JobState::Finished { .. } => "finished",
+        JobState::Failed { .. } => "failed",
+        JobState::Cancelled => "cancelled",
+    }
 }
