@@ -100,7 +100,7 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "interrupted":
       return {
         title: "La génération a été interrompue",
-        text: "L'application a été fermée avant la fin de ce clip. Aucun fichier n'a été créé : relancez-le.",
+        text: "L'application a été fermée avant la fin de ce clip. Relancez-le pour obtenir son fichier.",
       };
     case "invalidExport":
       return {

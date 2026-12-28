@@ -225,6 +225,7 @@ export type GenerationError =
 
 /** One generation of a clip. */
 export type Job = {
+  id: string;
   /** The clip as it was at the launch. */
   clip: Clip;
   /** The settings as they were at the launch. */

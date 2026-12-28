@@ -39,14 +39,22 @@ export function useGeneration() {
   const [launching, setLaunching] = useState<string[]>([]);
   /** What the user ticked or unticked. The other clips follow a default. */
   const [choices, setChoices] = useState<Record<string, boolean>>({});
+  /** The jobs that were waiting or running since the application started. The other ones
+   * were found again with their project. */
+  const [seen, setSeen] = useState<string[]>([]);
   /** The jobs of removed clips that the user does not want to see any more. */
   const [hidden, setHidden] = useState<string[]>([]);
 
   useEffect(() => {
     followJobs((jobs) => {
       setJobs(jobs);
-      const active = jobs.filter(isActive).map((job) => job.clip.id);
-      setLaunching((ids) => ids.filter((id) => !active.includes(id)));
+      const active = jobs.filter(isActive);
+      const clipIds = active.map((job) => job.clip.id);
+      setLaunching((ids) => ids.filter((id) => !clipIds.includes(id)));
+      setSeen((ids) => {
+        const added = active.map((job) => job.id).filter((id) => !ids.includes(id));
+        return added.length === 0 ? ids : [...ids, ...added];
+      });
     }).catch((reason) => setError(describeGenerationError(reason)));
   }, []);
 
@@ -89,6 +97,8 @@ export function useGeneration() {
   return {
     /** The last job of each clip of the projects opened since the application started. */
     jobs: jobs.filter((job) => !hidden.includes(job.clip.id)),
+    /** Whether the user launched this job since the application started. */
+    isRecent: (job: Job) => seen.includes(job.id),
     jobOf,
     running: jobs.some(isActive),
     /** Whether a clip is in the queue: it cannot be launched again yet. */

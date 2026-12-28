@@ -382,8 +382,8 @@ impl Engine {
         self.queue.cancel(|_| true, |jobs| self.record(jobs));
     }
 
-    /// To be called before the application is closed. Every generation that is not over is
-    /// stopped, and fails with [`GenerationError::Interrupted`]. Returns once the tools are
+    /// To be called before the application is closed: nothing can be generated afterwards.
+    /// Every generation that is not over is stopped, and fails with [`GenerationError::Interrupted`]. Returns once the tools are
     /// stopped and their files deleted.
     pub async fn interrupt_generation(&self) {
         self.queue.interrupt(|jobs| self.record(jobs)).await;
@@ -396,16 +396,20 @@ impl Engine {
             let jobs = by_project.entry(&job.project_id).or_default();
             jobs.push(job.clone());
         }
+        let mut result = Ok(());
         for (id, jobs) in by_project {
-            self.update_file(id, |file| {
+            let recorded = self.update_file(id, |file| {
                 file.record(&jobs);
                 Ok(())
-            })?;
+            });
+            // The other projects are saved all the same.
+            result = result.and(recorded.map(drop));
         }
-        Ok(())
+        result
     }
 
-    /// The last job of each clip, in all the projects opened since the engine was. The receiver always gives the current state and tells when it changes.
+    /// The last job of each clip, in all the projects opened since the engine was. The
+    /// receiver always gives the current state and tells when it changes.
     pub fn jobs(&self) -> watch::Receiver<Vec<Job>> {
         self.queue.jobs()
     }

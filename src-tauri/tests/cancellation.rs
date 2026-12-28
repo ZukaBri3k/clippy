@@ -211,6 +211,9 @@ async fn closing_the_application_stops_ffmpeg_and_interrupts_the_batch() {
 
     batch.unwrap();
     assert_unused(&scene.exports).await;
+    // A launch that was still being checked must not start anything either.
+    let late = scene.engine.generate_clips(&scene.project.id, &all[2..]);
+    assert_eq!(late.await, Err(GenerationError::Interrupted));
     let engine = restart(&scene);
     let jobs = engine.jobs().borrow().clone();
     assert_eq!(statuses(&jobs), ["finished", "failed", "failed"]);

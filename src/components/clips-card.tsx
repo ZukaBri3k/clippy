@@ -38,7 +38,6 @@ import {
   updateClip,
   type Clip,
   type ClipFieldError,
-  type Job,
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
@@ -136,7 +135,7 @@ export function ClipsCard({
             generation={generation}
           />
         )}
-        <RemovedClips project={project} generation={generation} />
+        <RemainingClips project={project} generation={generation} />
         {hasClips && (
           <ul className="divide-y rounded-lg border">
             {project.clips.map((clip) => (
@@ -232,15 +231,9 @@ function BatchBar({
   );
 }
 
-/** Neither a cancelled clip nor one of a previous session says anything new. */
-const needsAttention = ({ state }: Job) =>
-  state.status !== "finished" &&
-  state.status !== "cancelled" &&
-  !(state.status === "failed" && state.error.kind === "interrupted");
-
-/** The clips that were launched, then removed from the list or left in another project.
- * Their generation goes on, and its failure must not go unnoticed. */
-function RemovedClips({
+/** What is left to generate, with the clips that were launched, then removed from the list
+ * or left in another project. Their generation goes on, and its failure must not go unnoticed. */
+function RemainingClips({
   project,
   generation,
 }: {
@@ -250,7 +243,9 @@ function RemovedClips({
   const remaining = generation.jobs.filter(isActive).length;
   const removed = generation.jobs.filter(
     (job) =>
-      needsAttention(job) &&
+      generation.isRecent(job) &&
+      job.state.status !== "finished" &&
+      job.state.status !== "cancelled" &&
       !project.clips.some((clip) => clip.id === job.clip.id),
   );
   return (

@@ -1,6 +1,8 @@
 //! The clips launched together. They are generated one after the other, and the failure of
 //! one does not stop the others.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
@@ -10,7 +12,8 @@ use super::export::Export;
 use super::generation::{GenerationError, Generator, Progress};
 use super::project::{Project, ProjectError, RenderSettings};
 
-/// One generation of a clip.
+/// One generation of a clip. It is saved with its project, including its error: renaming a
+/// variant or a field makes the application forget the jobs saved before.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
     /// Two generations of the same clip are two jobs.
@@ -74,6 +77,8 @@ pub(super) struct Queue {
     jobs: watch::Sender<Vec<Job>>,
     /// Held during a whole batch: the next one waits for its turn.
     turn: Mutex<()>,
+    /// The application is being closed: nothing can be launched any more.
+    closed: AtomicBool,
 }
 
 impl Queue {
@@ -81,6 +86,7 @@ impl Queue {
         Self {
             jobs: watch::Sender::new(Vec::new()),
             turn: Mutex::new(()),
+            closed: AtomicBool::new(false),
         }
     }
 
@@ -108,7 +114,7 @@ impl Queue {
             let result = tokio::select! {
                 biased;
                 // Dropping a generation stops its tools, then deletes its files.
-                () = self.stopped(id) => continue,
+                () = self.until_over(id) => continue,
                 result = generator.run(id, project, position, on_progress) => result,
             };
             let state = match result {
@@ -128,8 +134,11 @@ impl Queue {
         self.stop(selected, |_| JobState::Cancelled, record);
     }
 
-    /// Interrupts every job, and returns once the tools are stopped and their files deleted.
+    /// Interrupts every job and refuses the next ones. Returns once the tools are stopped
+    /// and their files deleted.
     pub(super) async fn interrupt(&self, record: impl Record) {
+        // Before the jobs are stopped, so that none can be added after them.
+        self.closed.store(true, Ordering::SeqCst);
         self.stop(|_| true, JobState::interrupted, record);
         // The batches that were waiting for their turn are over at once.
         let _turn = self.turn.lock().await;
@@ -187,7 +196,7 @@ impl Queue {
     }
 
     /// Returns once this job is over, or replaced by another one.
-    async fn stopped(&self, id: Uuid) {
+    async fn until_over(&self, id: Uuid) {
         let active = |job: &Job| job.id == id && job.is_active();
         let mut jobs = self.jobs.subscribe();
         // Only fails when the queue is gone.
@@ -216,6 +225,10 @@ impl Queue {
         let ids = added.iter().map(|job| job.id).collect();
         let mut result = Ok(ids);
         self.jobs.send_if_modified(|jobs| {
+            if self.closed.load(Ordering::SeqCst) {
+                result = Err(GenerationError::Interrupted);
+                return false;
+            }
             let launched = |job: &Job| clips.clone().any(|clip| clip.id == job.clip.id);
             if jobs.iter().any(|job| job.is_active() && launched(job)) {
                 result = Err(GenerationError::AlreadyLaunched);
