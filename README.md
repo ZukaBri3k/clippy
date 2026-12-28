@@ -6,7 +6,7 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
 
 - [Rust](https://rustup.rs) et les outils en ligne de commande Xcode (`xcode-select --install`)
 - [Node.js](https://nodejs.org) et [pnpm](https://pnpm.io/installation)
-- FFmpeg 8 ou plus, avec libass et Whisper. La formule Homebrew `ffmpeg-full` contient tout :
+- FFmpeg 8 ou plus, avec libass, et whisper.cpp. La formule Homebrew `ffmpeg-full` installe les deux :
 
   ```bash
   brew install ffmpeg-full
@@ -44,7 +44,7 @@ pnpm tauri build
 
 Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-tauri/target/release/bundle/dmg/`. Ouvrez le DMG, glissez clippy dans le dossier Applications, puis lancez-la depuis le Finder.
 
-- **FFmpeg et le modèle Whisper s'installent à part** (voir [Prérequis](#prérequis)) : le DMG ne les contient pas. L'application trouve elle-même le FFmpeg installé par Homebrew. Elle utilise par défaut le modèle du dossier `models/` du projet, à l'emplacement que celui-ci avait lors de la construction ; si vous déplacez le projet, choisissez le modèle dans l'application.
+- **FFmpeg, whisper.cpp et le modèle Whisper s'installent à part** (voir [Prérequis](#prérequis)) : le DMG ne les contient pas. L'application trouve elle-même les programmes installés par Homebrew. Elle utilise par défaut le modèle du dossier `models/` du projet, à l'emplacement que celui-ci avait lors de la construction ; si vous déplacez le projet, choisissez le modèle dans l'application.
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
@@ -97,9 +97,11 @@ L'application affiche le temps de la dernière génération de chaque clip, éta
 
 Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis le texte est incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
 
+- Deux styles sont proposés. « Groupes de mots », par défaut, fait apparaître les mots ensemble. « Mot surligné » affiche les mêmes groupes et met en jaune le mot prononcé.
+- La voix est transcrite par [whisper.cpp](https://github.com/ggml-org/whisper.cpp), qui aligne chaque mot sur le son (option `--dtw`). Le surlignage demande un modèle qu'il sait aligner : `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3` ou `large-v3-turbo`, compressé ou non. Avec un autre modèle, l'application le signale et les groupes de mots restent possibles.
 - Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
 - Un clip où personne ne parle est exporté sans texte, avec un avertissement.
-- Si le filtre `ass` est indisponible, la génération est refusée tant que les sous-titres sont actifs. C'est aussi le cas si Whisper est indisponible ou si la vidéo n'a pas de son, sauf si un transcript couvre tous les clips lancés. Sans sous-titres, elle reste possible.
+- Si le filtre `ass` est indisponible, la génération est refusée tant que les sous-titres sont actifs. C'est aussi le cas si Whisper est indisponible ou si la vidéo n'a pas de son, sauf si un transcript couvre tous les clips lancés et que le style est « Groupes de mots ». Sans sous-titres, elle reste possible.
 
 ## Utiliser un transcript existant
 
@@ -114,6 +116,7 @@ Aujourd'hui, on parle des baleines
 - Les lignes non comprises sont listées avec leur position ; le reste est importé. Le transcript est enregistré avec le projet et peut être remplacé ou retiré.
 - Un **SRT** remplace la transcription dans tous les clips dont il couvre au moins une partie. Les autres clips sont transcrits par Whisper.
 - Un **texte collé** n'est précis qu'à la seconde. Il ne sert que si la transcription est indisponible, et l'application prévient alors que les sous-titres peuvent être décalés.
+- Le style « Mot surligné » n'utilise jamais le transcript, qui ne donne pas le temps de chaque mot : la voix est toujours transcrite.
 - Un SRT ne donne pas le temps de chaque mot : à l'intérieur d'un passage, les mots sont répartis selon leur longueur.
 
 ## Lancer les tests

@@ -12,12 +12,24 @@ use super::generation::{HEIGHT, WIDTH};
 use super::media_tools;
 use super::transcription::{Language, Word};
 
-/// Whether the clips have subtitles, and the language spoken in them.
+/// How the text follows the voice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubtitleStyle {
+    /// A few words appear together, when the first one is spoken.
+    #[default]
+    WordGroups,
+    /// The same groups, where the word being spoken has another colour.
+    HighlightedWord,
+}
+
+/// Whether the clips have subtitles, the language spoken in them and the style of the text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SubtitleSettings {
     pub enabled: bool,
     pub language: Language,
+    pub style: SubtitleStyle,
 }
 
 /// A group is short enough to be read at a glance.
@@ -29,18 +41,21 @@ const HOLD: f64 = 0.3;
 /// The longest a word is taken to last, in seconds. Whisper stretches some of them over the
 /// silence that follows.
 const MAX_WORD_SECONDS: f64 = 1.5;
-/// Beyond this duration, in seconds, two words in a row are not speech: over music, Whisper
-/// invents a short sentence that lasts as long as the clip.
-const INVENTED_WORD_SECONDS: f64 = 2.5;
 /// The least time a group is shown, for each of its words. Whisper sometimes gives the same
 /// time to several words in a row.
 const MIN_SECONDS_PER_WORD: f64 = 0.15;
+/// The least time a word is highlighted: three images.
+const MIN_HIGHLIGHT_SECONDS: f64 = 0.1;
 
 const FONT: &[u8] = include_bytes!("../../fonts/Montserrat-ExtraBold.ttf");
 const FONT_NAME: &str = "Montserrat ExtraBold";
 /// Size of the font, in pixels.
 const TEXT_SIZE: f64 = 84.0;
 const OUTLINE: u32 = 7;
+/// The colours are written in the order of ASS: blue, green, red.
+const COLOUR: &str = "&HFFFFFF&";
+/// Of the word being spoken: a golden yellow.
+const ACCENT_COLOUR: &str = "&H00D7FF&";
 const MARGIN_SIDE: u32 = WIDTH * 8 / 100;
 const MARGIN_BOTTOM: u32 = HEIGHT * 20 / 100;
 const MAX_LINE_WIDTH: f64 = (WIDTH - 2 * MARGIN_SIDE) as f64;
@@ -71,7 +86,7 @@ const INVENTED_CREDITS: [&str; 5] = [
 
 /// The words shown together, in seconds from the beginning of the clip.
 struct Group {
-    words: Vec<String>,
+    words: Vec<Word>,
     start: f64,
     end: f64,
 }
@@ -97,6 +112,7 @@ pub(super) fn write(
     dir: &Path,
     words: &[Word],
     duration: f64,
+    style: SubtitleStyle,
 ) -> io::Result<Option<SubtitleFiles>> {
     let font = Font::new();
     let groups = group(&attach_punctuation(&speech(words)), &font, duration);
@@ -109,16 +125,12 @@ pub(super) fn write(
     };
     fs::create_dir(&files.fonts_dir)?;
     fs::write(files.fonts_dir.join("subtitles.ttf"), FONT)?;
-    fs::write(&files.ass, document(&groups, &font))?;
+    fs::write(&files.ass, document(&groups, &font, style))?;
     Ok(Some(files))
 }
 
 /// Corrects the words that Whisper makes last too long.
 pub(super) fn without_stretching(mut words: Vec<Word>) -> Vec<Word> {
-    let invented = |word: &Word| word.end - word.start > INVENTED_WORD_SECONDS;
-    if words.len() > 1 && words.iter().all(invented) {
-        return Vec::new();
-    }
     for word in &mut words {
         word.end = word.end.min(word.start + MAX_WORD_SECONDS);
     }
@@ -234,9 +246,12 @@ fn group(words: &[Word], font: &Font, duration: f64) -> Vec<Group> {
         if let Some(group) = groups.last_mut()
             && group.words.len() < MAX_WORDS
             && word.start - group.end <= PAUSE
-            && !group.words.last().is_some_and(|word| ends_sentence(word))
+            && !group
+                .words
+                .last()
+                .is_some_and(|word| ends_sentence(&word.text))
         {
-            group.words.push(word.text.clone());
+            group.words.push(word.clone());
             if font.lines(&group.words).is_some() {
                 group.end = word.end;
                 continue;
@@ -244,7 +259,7 @@ fn group(words: &[Word], font: &Font, duration: f64) -> Vec<Group> {
             group.words.pop();
         }
         groups.push(Group {
-            words: vec![word.text.clone()],
+            words: vec![word.clone()],
             start: word.start,
             end: word.end,
         });
@@ -323,30 +338,76 @@ impl Font {
         units * TEXT_SIZE / f64::from(self.face.units_per_em()) + f64::from(2 * OUTLINE)
     }
 
-    fn fits(&self, line: &str) -> bool {
-        self.width(line) <= MAX_LINE_WIDTH
+    fn fits(&self, line: &[Word]) -> bool {
+        self.width(&join(line)) <= MAX_LINE_WIDTH
     }
 
     /// Places the words on one line, or on the two most even ones. Returns `None` when
     /// they need more room.
-    fn lines(&self, words: &[String]) -> Option<Vec<String>> {
-        let line = words.join(" ");
-        if self.fits(&line) {
-            return Some(vec![line]);
+    fn lines<'a>(&self, words: &'a [Word]) -> Option<Vec<&'a [Word]>> {
+        if self.fits(words) {
+            return Some(vec![words]);
         }
         (1..words.len())
-            .map(|split| vec![words[..split].join(" "), words[split..].join(" ")])
+            .map(|split| vec![&words[..split], &words[split..]])
             .filter(|lines| lines.iter().all(|line| self.fits(line)))
             .min_by(|a, b| self.widest(a).total_cmp(&self.widest(b)))
     }
 
-    fn widest(&self, lines: &[String]) -> f64 {
-        let widths = lines.iter().map(|line| self.width(line));
+    fn widest(&self, lines: &[&[Word]]) -> f64 {
+        let widths = lines.iter().map(|line| self.width(&join(line)));
         widths.fold(0.0, f64::max)
     }
 }
 
-fn document(groups: &[Group], font: &Font) -> String {
+fn join(words: &[Word]) -> String {
+    let texts: Vec<&str> = words.iter().map(|word| &*word.text).collect();
+    texts.join(" ")
+}
+
+/// When each word of a group is highlighted, until the next one: in milliseconds from the
+/// beginning of the group.
+fn highlights(group: &Group) -> Vec<u64> {
+    let duration = group.end - group.start;
+    let least = MIN_HIGHLIGHT_SECONDS.min(duration / group.words.len() as f64);
+    let mut starts: Vec<f64> = Vec::new();
+    for word in &group.words {
+        // The text can appear a little before or after the first word.
+        let start = starts.last().map_or(0.0, |previous| {
+            (word.start - group.start).max(previous + least)
+        });
+        starts.push(start);
+    }
+    let mut limit = duration;
+    for start in starts.iter_mut().rev() {
+        *start = start.min(limit - least).max(0.0);
+        limit = *start;
+    }
+    let milliseconds = |seconds: &f64| (seconds * 1000.0).round() as u64;
+    starts.iter().map(milliseconds).collect()
+}
+
+/// The words of a group, each with the changes of its colour. The text itself is the same
+/// all along, so nothing moves.
+fn highlighted(group: &Group) -> Vec<String> {
+    let starts = highlights(group);
+    let word = |(index, word): (usize, &Word)| {
+        let mut commands = match index {
+            0 => format!("\\1c{ACCENT_COLOUR}"),
+            _ => {
+                let start = starts[index];
+                format!("\\1c{COLOUR}\\t({start},{start},\\1c{ACCENT_COLOUR})")
+            }
+        };
+        if let Some(end) = starts.get(index + 1) {
+            commands += &format!("\\t({end},{end},\\1c{COLOUR})");
+        }
+        format!("{{{commands}}}{}", escape(&word.text))
+    };
+    group.words.iter().enumerate().map(word).collect()
+}
+
+fn document(groups: &[Group], font: &Font, style: SubtitleStyle) -> String {
     let size = font.ass_size();
     let mut document = format!(
         "[Script Info]\n\
@@ -370,12 +431,27 @@ fn document(groups: &[Group], font: &Font) -> String {
             Some(lines) => (lines, String::new()),
             // Only a word wider than the image: it is written smaller.
             None => {
-                let line = group.words.join(" ");
-                let size = size * MAX_LINE_WIDTH / font.width(&line);
-                (vec![line], format!("\\fs{size:.1}"))
+                let size = size * MAX_LINE_WIDTH / font.width(&join(&group.words));
+                (vec![&*group.words], format!("\\fs{size:.1}"))
             }
         };
-        let lines: Vec<String> = lines.iter().map(|line| escape(line)).collect();
+        let words = match style {
+            SubtitleStyle::WordGroups => {
+                group.words.iter().map(|word| escape(&word.text)).collect()
+            }
+            SubtitleStyle::HighlightedWord => highlighted(group),
+        };
+        let mut words = words.into_iter();
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                words
+                    .by_ref()
+                    .take(line.len())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
         // The group grows to its size in 0.15 s.
         document += &format!(
             "Dialogue: {},{},Default,{{{reduced}\\fscx70\\fscy70\\t(0,150,\\fscx100\\fscy100)}}{}\n",

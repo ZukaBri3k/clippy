@@ -18,16 +18,7 @@ const TOTAL: &str = "clippy-total ";
 const PROGRESS: &str = "clippy-progress ";
 
 pub(super) async fn find_yt_dlp(search: &SearchPaths) -> Option<Tool> {
-    for path in search.candidates("yt-dlp") {
-        if let Some(output) = media_tools::query(&path, &["--version"]).await {
-            return Some(Tool {
-                path,
-                version: output.trim().to_owned(),
-                supported: true,
-            });
-        }
-    }
-    None
+    media_tools::find_program("yt-dlp", search).await
 }
 
 pub(super) fn is_youtube(url: &Url) -> bool {

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use clippy_lib::engine::{
     ClipDraft, Dependency, Engine, Export, GenerationError, JobState, Language, Problem, Progress,
-    Project, SearchPaths, SubtitleSettings, Transcriber, Transcription, Word,
+    Project, SearchPaths, SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
 };
 use common::{create_project, files, find_tool, generate, generate_clip, open_engine, write_model};
 use tempfile::TempDir;
@@ -27,18 +27,43 @@ async fn the_subtitles_are_off_at_first_and_the_choice_is_kept_with_the_project(
         created.render_settings.subtitles,
         SubtitleSettings {
             enabled: false,
-            language: Language::French
+            language: Language::French,
+            style: SubtitleStyle::WordGroups,
         }
     );
 
     let english = SubtitleSettings {
         enabled: true,
         language: Language::English,
+        style: SubtitleStyle::HighlightedWord,
     };
     let project = engine.set_subtitles(&id, english).unwrap();
 
     assert_eq!(project.render_settings.subtitles, english);
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
+}
+
+/// Projects created before the choice of a style have none.
+#[tokio::test]
+async fn a_project_without_a_style_shows_groups_of_words() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let engine = open_engine(&app_data);
+    let id = create_project(&engine, dir.path()).await;
+    set_enabled(&engine, &id, true);
+    let file = app_data.join("projects").join(format!("{id}.json"));
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let subtitles = &mut saved["project"]["renderSettings"]["subtitles"];
+    let style = subtitles.as_object_mut().unwrap().remove("style");
+    assert_eq!(style, Some("wordGroups".into()));
+    std::fs::write(&file, saved.to_string()).unwrap();
+
+    let project = open_engine(&app_data).last_project().unwrap().unwrap();
+
+    let subtitles = project.render_settings.subtitles;
+    assert!(subtitles.enabled);
+    assert_eq!(subtitles.style, SubtitleStyle::WordGroups);
 }
 
 /// What a transcriber was given: the sound, as 16-bit samples, and the language.
@@ -148,8 +173,19 @@ fn set_enabled(engine: &Engine, project_id: &str, enabled: bool) -> Project {
     let subtitles = SubtitleSettings {
         enabled,
         language: Language::French,
+        style: SubtitleStyle::WordGroups,
     };
     engine.set_subtitles(project_id, subtitles).unwrap()
+}
+
+fn set_style(scene: &Scene, style: SubtitleStyle) {
+    let subtitles = SubtitleSettings {
+        enabled: true,
+        language: Language::French,
+        style,
+    };
+    let id = &scene.project.id;
+    scene.engine.set_subtitles(id, subtitles).unwrap();
 }
 
 /// The text of one image: its limits in pixels of the export, last ones excluded.
@@ -207,6 +243,31 @@ fn find_text(image: &[u8]) -> Option<Text> {
     })
 }
 
+/// Where the golden yellow of the highlighted word begins and ends in each image, in pixels
+/// from the left.
+fn accents(export: &Path) -> Vec<Option<(usize, usize)>> {
+    let output = Command::new(find_tool("ffmpeg"))
+        .args(["-v", "error", "-i"])
+        .arg(export)
+        // The bottom of the image is enough, and holds in memory.
+        .args("-map 0:v -vf crop=1080:400:0:1200,format=rgb24 -f rawvideo -".split(' '))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let is_accent = |pixel: &[u8]| pixel[0] > 180 && pixel[1] > 140 && pixel[2] < 90;
+    let find = |image: &[u8]| {
+        let columns = image.chunks(3).enumerate();
+        let columns = columns.filter(|(_, pixel)| is_accent(pixel));
+        columns
+            .map(|(index, _)| index % 1080)
+            .fold(None, |limits, x| {
+                let (left, right) = limits.unwrap_or((x, x));
+                Some((left.min(x), right.max(x)))
+            })
+    };
+    output.stdout.chunks(1080 * 400 * 3).map(find).collect()
+}
+
 /// The first image of each appearance, and the first one without text after it.
 fn appearances(export: &Path) -> Vec<(usize, usize)> {
     let texts = texts(export);
@@ -249,12 +310,108 @@ async fn the_words_are_shown_when_they_are_spoken() {
     assert!(!export.without_speech);
 }
 
+/// Without a silence between them, the groups replace each other: they are told apart by
+/// their width.
+#[tokio::test]
+async fn the_image_changes_when_the_first_word_of_the_next_group_is_spoken() {
+    let words = vec![
+        word("Il", 0.5, 0.7),
+        word("a", 0.7, 0.9),
+        word("dit", 0.9, 1.1),
+        word("oui", 1.1, 1.5),
+        word("immédiatement", 1.5, 2.1),
+        word("hier", 2.1, 2.5),
+    ];
+    let scene = Scene::new(generate_black, (0.0, 3.0), Ok(words)).await;
+
+    let export = scene.generate().await.unwrap().path;
+
+    let texts = texts(&export);
+    let width = |image: usize| texts[image].map(|text| text.right - text.left);
+    assert_eq!(width(14), None);
+    // Once the animation is over, the group stays the same until the image 45, at 1.5 s.
+    let first = texts[20].unwrap();
+    assert_eq!(first.lines, 1);
+    assert!((20..45).all(|image| texts[image] == Some(first)));
+    assert_ne!(width(45), width(44));
+    // The word spoken at 2.1 s is already there, on the second line of its group.
+    let second = texts[50].unwrap();
+    assert_eq!(second.lines, 2);
+    assert!((50..75).all(|image| texts[image] == Some(second)));
+}
+
+#[tokio::test]
+async fn the_word_being_spoken_is_highlighted_without_moving_the_text() {
+    let words = vec![
+        word("On", 0.5, 0.9),
+        word("y", 0.9, 1.3),
+        word("va", 1.3, 1.6),
+    ];
+    let scene = Scene::new(generate_black, (0.0, 2.0), Ok(words)).await;
+    let groups = scene.generate().await.unwrap().path;
+    set_style(&scene, SubtitleStyle::HighlightedWord);
+
+    let export = scene.generate().await.unwrap().path;
+
+    let accents = accents(&export);
+    // The words are spoken at 0.5, 0.9 and 1.3 s, and read from left to right.
+    let shown = |image: usize| accents[image].unwrap();
+    assert_eq!(accents[14], None);
+    assert!(accents[15].is_some());
+    for (last, next) in [(26, 27), (38, 39)] {
+        assert!(shown(next).0 > shown(last).1, "{last} : {accents:?}");
+    }
+    let close =
+        |a: (usize, usize), b: (usize, usize)| a.0.abs_diff(b.0) <= 2 && a.1.abs_diff(b.1) <= 2;
+    assert!((20..27).all(|image| close(shown(image), shown(20))));
+    assert!((27..39).all(|image| close(shown(image), shown(27))));
+    assert!((39..46).all(|image| close(shown(image), shown(39))));
+
+    // Once it has appeared, the text keeps the place it has without highlighting.
+    let place = texts(&groups)[25].unwrap();
+    for (image, text) in texts(&export).iter().enumerate().take(46).skip(20) {
+        let text = text.unwrap();
+        assert_eq!(text.lines, 1);
+        for (a, b) in [
+            (text.left, place.left),
+            (text.right, place.right),
+            (text.top, place.top),
+            (text.bottom, place.bottom),
+        ] {
+            assert!(a.abs_diff(b) <= 2, "{image} : {text:?} {place:?}");
+        }
+    }
+    // By default, no word stands out.
+    assert!(self::accents(&groups).iter().all(Option::is_none));
+}
+
+/// Whisper sometimes gives the same time to several words in a row.
+#[tokio::test]
+async fn every_word_is_highlighted_even_without_duration() {
+    let words = ["Un", "deux", "trois", "six"];
+    let words = words.map(|text| word(text, 0.5, 0.5)).to_vec();
+    let scene = Scene::new(generate_black, (0.0, 2.0), Ok(words)).await;
+    set_style(&scene, SubtitleStyle::HighlightedWord);
+
+    let export = scene.generate().await.unwrap().path;
+
+    // The words are told apart by their left limit, once the text no longer grows.
+    let accents = accents(&export);
+    let steps = accents.iter().flatten().map(|(left, _)| *left);
+    let steps: Vec<usize> = steps.collect();
+    let changes = steps
+        .windows(2)
+        .filter(|pair| pair[0].abs_diff(pair[1]) > 40);
+    assert_eq!(changes.count(), 3, "{accents:?}");
+}
+
 #[tokio::test]
 async fn only_the_sound_of_the_clip_is_transcribed_in_the_chosen_language() {
     let scene = Scene::new(generate_black, (0.5, 1.75), Ok(vec![])).await;
     let english = SubtitleSettings {
         enabled: true,
         language: Language::English,
+        style: SubtitleStyle::WordGroups,
     };
     scene
         .engine
@@ -419,7 +576,6 @@ async fn a_clip_without_speech_is_exported_with_a_warning() {
             word("et", 0.5, 0.5),
             word("bruits)", 0.5, 1.0),
         ],
-        vec![word("Thank", 0.0, 6.8), word("you.", 6.8, 15.0)],
         vec![
             word("Sous-titrage", 0.0, 0.3),
             word("Société", 0.3, 0.6),
@@ -534,56 +690,145 @@ async fn every_group_of_a_very_dense_clip_is_shown() {
     assert_eq!(starts, 5, "{widths:?}");
 }
 
-/// An engine whose FFmpeg is the reference one, but whose `whisper` filter only writes this.
-fn engine_with_whisper_output(dir: &Path, output: &str) -> Engine {
-    std::fs::write(dir.join("output"), output).unwrap();
+/// An engine whose whisper.cpp only writes these tokens, as it would do: the text, its rough
+/// start and end in milliseconds, then its aligned end in hundredths of a second.
+fn engine_with_whisper_output(dir: &Path, tokens: &[(&[u8], u32, u32, i32)]) -> Engine {
+    let mut report = br#"{"transcription": [{"text": "", "tokens": ["#.to_vec();
+    report.extend(br#"{"text": "[_BEG_]", "offsets": {"from": 0, "to": 0}, "t_dtw": -1}"#);
+    for (text, start, end, aligned) in tokens {
+        report.extend(b",\n{\"text\": \"");
+        report.extend(*text);
+        let times = format!(
+            r#"", "offsets": {{"from": {start}, "to": {end}}}, "id": 1, "t_dtw": {aligned}}}"#
+        );
+        report.extend(times.as_bytes());
+    }
+    report.extend(b"]}]}");
+    std::fs::write(dir.join("report"), report).unwrap();
+    // The model of the tests has the parameters of `tiny`.
+    let alignment = match tokens.iter().any(|token| token.3 >= 0) {
+        true => "--no-flash-attn --dtw tiny ",
+        false => "",
+    };
     let script = format!(
         r#"#!/bin/sh
 case "$*" in
-  *whisper=model=*)
-    for argument in "$@"; do
-      case "$argument" in *.wav) cp '{}' "${{argument%.wav}}.json" ;; esac
-    done ;;
-  *) exec '{}' "$@" ;;
+  --version | *"--language fr "*" {alignment}--file "*) ;;
+  *) echo "unexpected arguments: $*" >&2; exit ;;
 esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) echo "whisper.cpp version: 1.9.6" ;;
+    --output-file) cp '{}' "$2.json" ;;
+  esac
+  shift
+done
 "#,
-        dir.join("output").display(),
-        find_tool("ffmpeg").display()
+        dir.join("report").display()
     );
-    let search = SearchPaths {
-        known_dirs: vec![dir.to_owned()],
-        default_whisper_model: Some(write_model(dir, 51866)),
-        ..SearchPaths::default()
-    };
-    install(dir, &script);
+    install(dir, "whisper-cli", &script);
+    let mut search = SearchPaths::system();
+    search.known_dirs.insert(0, dir.to_owned());
+    search.default_whisper_model = Some(write_model(dir, 51866));
     Engine::open(dir.join("data"), search)
 }
 
-/// Installs this script as FFmpeg, next to the reference FFprobe.
-fn install(dir: &Path, script: &str) {
-    let path = dir.join("ffmpeg");
+fn install(dir: &Path, name: &str, script: &str) {
+    let path = dir.join(name);
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::os::unix::fs::symlink(find_tool("ffprobe"), dir.join("ffprobe")).unwrap();
 }
 
-/// FFmpeg does not escape the text it writes in its JSON.
+/// The sound is heard between 1 and 2 s, and the alignment only gives the end of the words.
 #[tokio::test]
-async fn quotes_and_backslashes_do_not_prevent_the_transcription() {
+async fn a_word_starts_after_the_previous_one_or_after_the_silence() {
     let dir = TempDir::new().unwrap();
-    let output = r#"{"start":500,"end":700,"text":""That","language":"fr"}
-{"start":700,"end":900,"text":"is\fine."","language":"fr"}
-{"start":2000,"end":2400,"text":"Oui"}
-"#;
-    let engine = engine_with_whisper_output(dir.path(), output);
+    let tokens: [(&[u8], u32, u32, i32); 5] = [
+        // The rough times are wrong: this sentence is not spoken during the silence.
+        (b" Bonjour", 0, 0, 140),
+        (b" to", 0, 0, 155),
+        (b"us", 0, 200, 170),
+        ("…".as_bytes(), 200, 900, 250),
+        // Nothing tells when the voice resumes: only the length of the word does.
+        (b" Oui", 900, 900, 350),
+    ];
+    let engine = engine_with_whisper_output(dir.path(), &tokens);
     let scene =
-        Scene::with_engine(engine, dir, generate_black, (0.0, 3.0), Received::default()).await;
+        Scene::with_engine(engine, dir, generate_black, (0.0, 4.0), Received::default()).await;
+    set_style(&scene, SubtitleStyle::HighlightedWord);
 
-    let export = scene.generate().await.unwrap();
+    let export = scene.generate().await.unwrap().path;
 
-    let appearances = appearances(&export.path);
-    assert_eq!(appearances.len(), 2, "{appearances:?}");
-    assert_eq!((appearances[0].0, appearances[1].0), (15, 60));
+    let appearances = appearances(&export);
+    let [(first, _), (second, _)] = appearances[..] else {
+        panic!("{appearances:?}")
+    };
+    assert!(first.abs_diff(30) <= 1, "{first}");
+    assert!((85..=100).contains(&second), "{second}");
+    // The second word is highlighted when the first one is over, at 1.4 s.
+    let accents = accents(&export);
+    let left = |image: usize| accents[image].unwrap().0;
+    assert_eq!(left(37), left(41));
+    assert!(left(42) > left(41) + 100, "{} {}", left(41), left(42));
+}
+
+/// Everything is quieter in some videos.
+#[tokio::test]
+async fn a_quiet_voice_is_told_from_the_silence() {
+    let quiet = |output| {
+        generate(
+            "-f lavfi -i color=black:s=270x480:r=30:d=2 -f lavfi -i sine=d=2 \
+             -af volume=0.14,volume=0:enable='lt(t,1)' \
+             -c:v libx264 -pix_fmt yuv420p -c:a aac",
+            output,
+        )
+    };
+    let dir = TempDir::new().unwrap();
+    let engine = engine_with_whisper_output(dir.path(), &[(b" Bonjour", 0, 0, 130)]);
+    let scene = Scene::with_engine(engine, dir, quiet, (0.0, 2.0), Received::default()).await;
+
+    let export = scene.generate().await.unwrap().path;
+
+    let first = appearances(&export)[0].0;
+    assert!(first.abs_diff(30) <= 1, "{first}");
+}
+
+/// A token can hold a part of a character only.
+#[tokio::test]
+async fn a_character_cut_in_two_by_whisper_is_shown_whole() {
+    let dir = TempDir::new().unwrap();
+    let e_acute = "é".as_bytes();
+    let tokens: [(&[u8], u32, u32, i32); 4] = [
+        (b" \\\"", 0, 0, 105),
+        (&e_acute[..1], 0, 0, 110),
+        (&e_acute[1..], 0, 0, 120),
+        (b"t\\\\N", 0, 0, 150),
+    ];
+    let engine = engine_with_whisper_output(dir.path(), &tokens);
+    let scene =
+        Scene::with_engine(engine, dir, generate_black, (0.0, 2.0), Received::default()).await;
+    let export = scene.generate().await.unwrap().path;
+
+    let shown = texts(&export)[44];
+
+    assert!(shown.is_some());
+    assert_eq!(shown, show(&["\"ét\\N"]).await);
+}
+
+/// Over music, Whisper invents a short sentence that lasts as long as the clip.
+#[tokio::test]
+async fn a_sentence_invented_over_music_is_not_shown() {
+    let dir = TempDir::new().unwrap();
+    let tokens: [(&[u8], u32, u32, i32); 3] = [
+        (b" Thank", 0, 2600, 120),
+        (b" you", 2600, 5200, 150),
+        (b".", 5200, 5300, 160),
+    ];
+    let engine = engine_with_whisper_output(dir.path(), &tokens);
+    let scene =
+        Scene::with_engine(engine, dir, generate_black, (0.0, 4.0), Received::default()).await;
+
+    assert!(scene.generate().await.unwrap().without_speech);
 }
 
 /// Whisper invents a sentence over a silence. The title of the source must not be taken
@@ -598,8 +843,7 @@ async fn a_silent_clip_is_not_transcribed() {
         )
     };
     let dir = TempDir::new().unwrap();
-    let output = r#"{"start":0,"end":900,"text":"Merci.","language":"fr"}"#;
-    let engine = engine_with_whisper_output(dir.path(), output);
+    let engine = engine_with_whisper_output(dir.path(), &[(b" Merci.", 0, 900, 80)]);
     let scene = Scene::with_engine(engine, dir, silent, (0.0, 1.0), Received::default()).await;
 
     let export = scene.generate().await.unwrap();
@@ -653,6 +897,44 @@ async fn an_srt_that_covers_a_part_of_the_clip_replaces_the_transcription() {
     let export = scene.generate().await.unwrap();
     assert_eq!(appearances(&export.path)[0].0, 60);
     assert_eq!(transcriptions(&scene), 1);
+}
+
+/// A transcript does not tell when each word is spoken.
+#[tokio::test]
+async fn a_highlighted_word_always_comes_from_the_transcription() {
+    let srt = "1\n00:00:01,500 --> 00:00:03,500\nBonjour\n";
+    let words = vec![word("Transcription", 2.0, 2.5)];
+    let scene = Scene::new(generate_black, (1.0, 4.0), Ok(words)).await;
+    let id = &scene.project.id;
+    scene.engine.import_transcript(id, srt).unwrap();
+    set_style(&scene, SubtitleStyle::HighlightedWord);
+
+    let export = scene.generate().await.unwrap();
+
+    assert_eq!(appearances(&export.path)[0].0, 60);
+    assert_eq!(transcriptions(&scene), 1);
+
+    // Without transcription, the transcript is only used for the groups of words.
+    let search = SearchPaths {
+        default_whisper_model: None,
+        ..SearchPaths::system()
+    };
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("data"), search);
+    let received = Received::default();
+    let scene = Scene::with_engine(engine, dir, generate_black, (1.0, 4.0), received).await;
+    let id = &scene.project.id;
+    scene.engine.import_transcript(id, srt).unwrap();
+    set_style(&scene, SubtitleStyle::HighlightedWord);
+    assert_eq!(
+        scene.generate().await,
+        Err(GenerationError::SubtitlesUnavailable {
+            dependency: Dependency::WhisperModel,
+            problem: Problem::NotChosen,
+        })
+    );
+    set_style(&scene, SubtitleStyle::WordGroups);
+    scene.generate().await.unwrap();
 }
 
 #[tokio::test]
@@ -813,10 +1095,11 @@ async fn subtitles_that_cannot_be_made_are_refused_but_the_clip_can_go_without()
     let without_ass = |dir: &Path| {
         // The reference FFmpeg, which hides this filter.
         let script = format!(
-            "#!/bin/sh\ncase \"$*\" in *-filters*) echo ' .. whisper A->A' ;; *) exec '{}' \"$@\" ;; esac\n",
+            "#!/bin/sh\ncase \"$*\" in *-filters*) echo ' .. scale V->V' ;; *) exec '{}' \"$@\" ;; esac\n",
             find_tool("ffmpeg").display()
         );
-        install(dir, &script);
+        install(dir, "ffmpeg", &script);
+        std::os::unix::fs::symlink(find_tool("ffprobe"), dir.join("ffprobe")).unwrap();
         SearchPaths {
             known_dirs: vec![dir.to_owned()],
             ..without_model.clone()
@@ -824,6 +1107,19 @@ async fn subtitles_that_cannot_be_made_are_refused_but_the_clip_can_go_without()
     };
     let dir = TempDir::new().unwrap();
     let search = without_ass(dir.path());
+    let only_ffmpeg = dir.path().join("only ffmpeg");
+    std::fs::create_dir(&only_ffmpeg).unwrap();
+    for name in ["ffmpeg", "ffprobe"] {
+        std::os::unix::fs::symlink(find_tool(name), only_ffmpeg.join(name)).unwrap();
+    }
+    // An old whisper.cpp says that it does not know the arguments, but reports no failure.
+    let old = "#!/bin/sh\necho 'error: unknown argument' >&2\n";
+    install(&only_ffmpeg, "whisper-cli", old);
+    let without_whisper = SearchPaths {
+        known_dirs: vec![only_ffmpeg],
+        path_dirs: vec![],
+        default_whisper_model: Some(write_model(dir.path(), 51866)),
+    };
     for (search, dependency, problem) in [
         (
             without_model.clone(),
@@ -831,6 +1127,11 @@ async fn subtitles_that_cannot_be_made_are_refused_but_the_clip_can_go_without()
             Problem::NotChosen,
         ),
         (search, Dependency::AssFilter, Problem::NotIncluded),
+        (
+            without_whisper,
+            Dependency::WhisperCli,
+            Problem::WhisperCliNotFound,
+        ),
     ] {
         let dir = TempDir::new().unwrap();
         let engine = Engine::open(dir.path().join("data"), search);
@@ -842,6 +1143,35 @@ async fn subtitles_that_cannot_be_made_are_refused_but_the_clip_can_go_without()
         };
         assert_refused(&scene, expected).await;
     }
+}
+
+/// whisper.cpp cannot align the words of every model, for instance of the distilled ones.
+#[tokio::test]
+async fn a_model_that_does_not_time_the_words_only_allows_groups_of_words() {
+    let dir = TempDir::new().unwrap();
+    let engine = engine_with_whisper_output(dir.path(), &[(b" Bonjour", 1000, 1500, -1)]);
+    let model = write_model(dir.path(), 51866);
+    let mut bytes = std::fs::read(&model).unwrap();
+    // The number of text layers, the ninth parameter after the first four bytes.
+    bytes[36..40].copy_from_slice(&2_i32.to_le_bytes());
+    std::fs::write(&model, bytes).unwrap();
+    let scene =
+        Scene::with_engine(engine, dir, generate_black, (0.0, 3.0), Received::default()).await;
+    let capabilities = scene.engine.diagnose().await.capabilities;
+    assert!(capabilities.transcription && !capabilities.highlighting);
+
+    set_style(&scene, SubtitleStyle::HighlightedWord);
+    assert_eq!(
+        scene.generate().await,
+        Err(GenerationError::SubtitlesUnavailable {
+            dependency: Dependency::WhisperModel,
+            problem: Problem::NoWordTimes,
+        })
+    );
+
+    set_style(&scene, SubtitleStyle::WordGroups);
+    let export = scene.generate().await.unwrap().path;
+    assert_eq!(appearances(&export)[0].0, 30);
 }
 
 /// `pnpm test --test subtitles -- --ignored`: needs the model of the `models/` folder, and
@@ -876,12 +1206,14 @@ async fn the_real_model_transcribes_french_and_shows_nothing_over_a_silence() {
     let engine = Engine::open(dir.path().join("data"), search);
     let received = Received::default();
     let scene = Scene::with_engine(engine, dir, spoken, (1.0, 7.0), received).await;
+    set_style(&scene, SubtitleStyle::HighlightedWord);
 
     let export = scene.generate().await.unwrap();
 
     assert!(!export.without_speech);
     let appearances = appearances(&export.path);
     let first = appearances.first().expect("aucun texte").0;
+    assert!(accents(&export.path)[first + 5].is_some());
     // The voice starts one second after the clip.
     assert!((15..=45).contains(&first), "{appearances:?}");
 
@@ -895,6 +1227,7 @@ async fn the_real_model_transcribes_french_and_shows_nothing_over_a_silence() {
         let subtitles = SubtitleSettings {
             enabled: true,
             language,
+            style: SubtitleStyle::WordGroups,
         };
         scene.engine.set_subtitles(&project.id, subtitles).unwrap();
         let export = generate_clip(&scene.engine, &project, 1).await.unwrap();

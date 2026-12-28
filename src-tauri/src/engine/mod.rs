@@ -48,9 +48,9 @@ use project::{LastProject, ProjectFile};
 pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
-pub use subtitles::SubtitleSettings;
+pub use subtitles::{SubtitleSettings, SubtitleStyle};
 pub use transcript::{IgnoredLine, Transcript, TranscriptEntry, TranscriptFormat};
-use transcription::WhisperFilter;
+use transcription::WhisperCli;
 pub use transcription::{Language, Transcriber, Transcription, Word};
 
 pub struct Engine {
@@ -62,7 +62,7 @@ pub struct Engine {
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
     queue: Queue,
-    /// Used instead of the `whisper` filter of FFmpeg.
+    /// Used instead of whisper.cpp.
     transcriber: Option<Arc<dyn Transcriber>>,
 }
 
@@ -82,7 +82,7 @@ impl Engine {
         }
     }
 
-    /// Replaces the `whisper` filter of FFmpeg, which is used by default.
+    /// Replaces whisper.cpp, which is used by default.
     pub fn with_transcriber(mut self, transcriber: impl Transcriber + 'static) -> Self {
         self.transcriber = Some(Arc::new(transcriber));
         self
@@ -333,7 +333,8 @@ impl Engine {
         })
     }
 
-    /// Chooses whether the clips have subtitles, and the language spoken in them.
+    /// Chooses whether the clips have subtitles, the language spoken in them and the
+    /// style of the text.
     pub fn set_subtitles(
         &self,
         project_id: &str,
@@ -474,13 +475,13 @@ impl Engine {
         project: &Project,
         positions: &[usize],
     ) -> Result<Option<Arc<dyn Transcriber>>, GenerationError> {
-        diagnostic::require_filters(ffmpeg, &[(Dependency::AssFilter, "ass")])
+        diagnostic::require_ass_filter(ffmpeg)
             .await
-            .map_err(subtitles_unavailable)?;
+            .map_err(|problem| subtitles_unavailable(Dependency::AssFilter, problem))?;
         let covered = |&position: &usize| {
             generation::given_words(project, &project.clips[position]).is_some()
         };
-        match self.find_transcriber(ffmpeg, project).await {
+        match self.find_transcriber(project).await {
             Ok(transcriber) => Ok(Some(transcriber)),
             Err(_) if positions.iter().all(covered) => Ok(None),
             Err(error) => Err(error),
@@ -489,7 +490,6 @@ impl Engine {
 
     async fn find_transcriber(
         &self,
-        ffmpeg: &Path,
         project: &Project,
     ) -> Result<Arc<dyn Transcriber>, GenerationError> {
         if !project.source.has_audio {
@@ -498,16 +498,23 @@ impl Engine {
         if let Some(transcriber) = &self.transcriber {
             return Ok(transcriber.clone());
         }
-        diagnostic::require_filters(ffmpeg, &[(Dependency::WhisperFilter, "whisper")])
-            .await
-            .map_err(subtitles_unavailable)?;
         let settings = self.settings.lock().unwrap().clone();
         let model = diagnostic::chosen_model(&self.search, &settings)
-            .map_err(|problem| subtitles_unavailable((Dependency::WhisperModel, problem)))?;
-        Ok(Arc::new(WhisperFilter {
-            ffmpeg: ffmpeg.to_owned(),
-            model,
-        }))
+            .map_err(|problem| subtitles_unavailable(Dependency::WhisperModel, problem))?;
+        let style = project.render_settings.subtitles.style;
+        if style == SubtitleStyle::HighlightedWord && !model.times_words() {
+            return Err(subtitles_unavailable(
+                Dependency::WhisperModel,
+                Problem::NoWordTimes,
+            ));
+        }
+        let program = diagnostic::find_whisper_cli(&self.search)
+            .await
+            .ok_or_else(|| {
+                subtitles_unavailable(Dependency::WhisperCli, Problem::WhisperCliNotFound)
+            })?
+            .path;
+        Ok(Arc::new(WhisperCli { program, model }))
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
@@ -555,7 +562,7 @@ fn not_saved(error: io::Error) -> ProjectError {
     }
 }
 
-fn subtitles_unavailable((dependency, problem): (Dependency, Problem)) -> GenerationError {
+fn subtitles_unavailable(dependency: Dependency, problem: Problem) -> GenerationError {
     GenerationError::SubtitlesUnavailable {
         dependency,
         problem,

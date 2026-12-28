@@ -8,7 +8,7 @@ export type Dependency =
   | "libx264"
   | "aac"
   | "assFilter"
-  | "whisperFilter"
+  | "whisperCli"
   | "whisperModel"
   | "ytDlp";
 
@@ -21,6 +21,7 @@ export type Impact =
 export type Problem =
   | { kind: "notFound" }
   | { kind: "ytDlpNotFound" }
+  | { kind: "whisperCliNotFound" }
   | { kind: "ffmpegNotFound" }
   | { kind: "notIncluded" }
   | { kind: "queryFailed" }
@@ -30,7 +31,8 @@ export type Problem =
   | { kind: "fileUnreadable" }
   | { kind: "notAWhisperModel" }
   | { kind: "incompleteModel" }
-  | { kind: "englishOnlyModel" };
+  | { kind: "englishOnlyModel" }
+  | { kind: "noWordTimes" };
 
 export type Status =
   | { state: "available"; path: string | null; version: string | null }
@@ -42,6 +44,8 @@ export type Capabilities = {
   generation: boolean;
   subtitles: boolean;
   transcription: boolean;
+  /** Highlighting the word being spoken. */
+  highlighting: boolean;
 };
 
 export type Diagnostic = {
@@ -111,7 +115,14 @@ export type ImportError = {
 /** The language spoken in the source. */
 export type Language = "fr" | "en";
 
-export type SubtitleSettings = { enabled: boolean; language: Language };
+/** How the text follows the voice. */
+export type SubtitleStyle = "wordGroups" | "highlightedWord";
+
+export type SubtitleSettings = {
+  enabled: boolean;
+  language: Language;
+  style: SubtitleStyle;
+};
 
 /** The timed text of the source, given by the user. */
 export type Transcript = {

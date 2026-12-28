@@ -16,7 +16,7 @@ use super::export::{self, Export};
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
-use super::subtitles::{self, SubtitleFiles};
+use super::subtitles::{self, SubtitleFiles, SubtitleStyle};
 use super::transcription::{self, Transcriber, Word};
 
 /// Format of every export.
@@ -191,7 +191,8 @@ impl Generator {
                 // Refused at the launch.
                 (None, None) => Vec::new(),
             };
-            subtitles = subtitles::write(temporary_dir.path(), &words, duration)
+            let style = project.render_settings.subtitles.style;
+            subtitles = subtitles::write(temporary_dir.path(), &words, duration, style)
                 .map_err(|error| not_writable(destination, &error))?;
         }
 
@@ -288,8 +289,12 @@ pub(super) struct GivenWords {
     approximate: bool,
 }
 
-/// Returns `None` when the project has no transcript, or when it does not cover the clip.
+/// Returns `None` when the project has no transcript, or when it does not cover the clip. The
+/// same goes for a highlighted word: a transcript does not tell when each one is spoken.
 pub(super) fn given_words(project: &Project, clip: &Clip) -> Option<GivenWords> {
+    if project.render_settings.subtitles.style == SubtitleStyle::HighlightedWord {
+        return None;
+    }
     let transcript = project.transcript.as_ref()?;
     let words = transcript.words(clip.start, clip.end - clip.start);
     (!words.is_empty()).then_some(GivenWords {

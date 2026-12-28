@@ -46,7 +46,7 @@ fn ffmpeg_path(diagnostic: &Diagnostic) -> &Path {
 }
 
 /// Installs programs that answer like FFmpeg and FFprobe of the given version, with
-/// `libx264` and AAC but neither the `ass` nor the `whisper` filter. They stand for
+/// `libx264` and AAC but without the `ass` filter. They stand for
 /// installations that cannot be expected on the machine running the tests.
 fn install_basic_ffmpeg(dir: &Path, version: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
@@ -56,7 +56,7 @@ fn install_basic_ffmpeg(dir: &Path, version: &str) -> PathBuf {
 case "$*" in
   *-version*) echo "{name} version {version} Copyright (c) the FFmpeg developers" ;;
   *-encoders*) echo " V....D libx264 H.264"; echo " A....D aac AAC" ;;
-  *-filters*) echo " .. scale V->V Resize, unlike ass or whisper." ;;
+  *-filters*) echo " .. scale V->V Resize, unlike ass." ;;
 esac
 "#
         );
@@ -136,7 +136,8 @@ async fn a_complete_ffmpeg_and_a_model_make_everything_available() {
         Capabilities {
             generation: true,
             subtitles: true,
-            transcription: true
+            transcription: true,
+            highlighting: true,
         }
     );
 }
@@ -162,7 +163,8 @@ async fn without_ffmpeg_generation_is_blocked() {
         Capabilities {
             generation: false,
             subtitles: false,
-            transcription: false
+            transcription: false,
+            highlighting: false,
         }
     );
 }
@@ -193,7 +195,8 @@ async fn without_a_model_subtitles_need_a_transcript() {
             Capabilities {
                 generation: true,
                 subtitles: true,
-                transcription: false
+                transcription: false,
+                highlighting: false,
             }
         );
     }
@@ -233,24 +236,25 @@ async fn an_ffmpeg_without_the_filters_still_exports_without_subtitles() {
 
     let diagnostic = Engine::open(data.path(), search).diagnose().await;
 
-    for (dependency, impact) in [
-        (Dependency::AssFilter, Impact::SubtitlesUnavailable),
-        // A transcript is useless as long as subtitles cannot be drawn.
-        (Dependency::WhisperFilter, Impact::SubtitlesUnavailable),
+    for (dependency, expected) in [
+        (Dependency::AssFilter, Problem::NotIncluded),
+        (Dependency::WhisperCli, Problem::WhisperCliNotFound),
     ] {
-        assert_eq!(problem(&diagnostic, dependency), &Problem::NotIncluded);
+        assert_eq!(problem(&diagnostic, dependency), &expected);
         let check = diagnostic
             .checks
             .iter()
             .find(|check| check.dependency == dependency);
-        assert_eq!(check.unwrap().impact, impact);
+        // A transcript is useless as long as subtitles cannot be drawn.
+        assert_eq!(check.unwrap().impact, Impact::SubtitlesUnavailable);
     }
     assert_eq!(
         diagnostic.capabilities,
         Capabilities {
             generation: true,
             subtitles: false,
-            transcription: false
+            transcription: false,
+            highlighting: false,
         }
     );
 }

@@ -101,14 +101,20 @@ export function describeGenerationError(reason: unknown): ErrorText {
         text: `Choisissez un autre dossier, ou vérifiez les droits de celui-ci : ${error.path}. Détail : ${error.reason}`,
       };
     case "subtitlesUnavailable":
+      if (error.problem.kind === "noWordTimes") {
+        return {
+          title: "Le mot prononcé ne peut pas être surligné",
+          text: "Le modèle Whisper choisi ne situe pas chaque mot dans le temps. Choisissez le style par groupes de mots, ou un autre modèle dans l'onglet « Dépendances ».",
+        };
+      }
       return {
         title: "Les sous-titres sont indisponibles",
-        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi importer un transcript qui couvre tous ces clips, ou désactiver les sous-titres pour les générer sans texte.`,
+        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi importer un transcript qui couvre tous ces clips et choisir le style par groupes de mots, ou désactiver les sous-titres pour les générer sans texte.`,
       };
     case "sourceWithoutSound":
       return {
         title: "Cette vidéo n'a pas de son",
-        text: "Il n'y a rien à transcrire. Importez un transcript qui couvre tous ces clips, ou désactivez les sous-titres.",
+        text: "Il n'y a rien à transcrire. Importez un transcript qui couvre tous ces clips et choisissez le style par groupes de mots, ou désactivez les sous-titres.",
       };
     case "transcriptionFailed":
       return {
