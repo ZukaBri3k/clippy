@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CircleAlert, LoaderCircle, TriangleAlert } from "lucide-react";
 
@@ -14,9 +13,10 @@ import {
 } from "@/components/ui/card";
 import type { useProject } from "@/hooks/use-project";
 import { chooseVideo } from "@/lib/dialogs";
-import { replaceSource, type Project } from "@/lib/engine";
+import type { Project } from "@/lib/engine";
 import {
   describeProjectError,
+  fileName,
   formatDuration,
   formatFrameRate,
 } from "@/lib/project-texts";
@@ -24,27 +24,27 @@ import {
 export function SourceCard({
   project,
   found,
-  change,
+  activity,
+  replace,
   setError,
 }: {
   project: Project;
   found: boolean;
-} & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
+} & Pick<
+  ReturnType<typeof useProject>,
+  "activity" | "replace" | "setError"
+>) {
   const { source, reference } = project;
-  const [replacing, setReplacing] = useState(false);
+  const replacing = activity === "replacing";
 
-  async function replace() {
+  async function choose() {
     try {
       const path = await chooseVideo(
         found ? "Remplacer la vidéo" : "Retrouver la vidéo",
       );
-      if (!path) return;
-      setReplacing(true);
-      await change(() => replaceSource(project.id, path));
+      if (path) await replace(project.id, path);
     } catch (reason) {
       setError(describeProjectError(reason));
-    } finally {
-      setReplacing(false);
     }
   }
 
@@ -59,7 +59,7 @@ export function SourceCard({
     <Card>
       <CardHeader>
         <CardTitle className="break-all">
-          {source.path.split("/").pop()}
+          {fileName(source.path)}
         </CardTitle>
         <CardDescription className="font-mono text-xs break-all">
           {source.path}
@@ -80,8 +80,8 @@ export function SourceCard({
           <Button
             variant={found ? "outline" : "default"}
             size="sm"
-            disabled={replacing}
-            onClick={() => void replace()}
+            disabled={activity !== null}
+            onClick={() => void choose()}
           >
             {replacing && <LoaderCircle className="animate-spin" />}
             {replacing

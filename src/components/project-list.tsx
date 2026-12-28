@@ -13,6 +13,7 @@ import type { useProject } from "@/hooks/use-project";
 import { listProjects, type ProjectList as List } from "@/lib/engine";
 import {
   describeProjectError,
+  fileName,
   formatDate,
   type ErrorText,
 } from "@/lib/project-texts";
@@ -42,6 +43,12 @@ export function ProjectList({
     <>
       {error && <ErrorAlert error={error} />}
       {listError && <ErrorAlert error={listError} />}
+      {(activity === "creating" || activity === "replacing") && (
+        <p className="text-sm text-muted-foreground" role="status">
+          Une vidéo est en cours d'import ou d'analyse. Attendez la fin pour
+          ouvrir un autre projet.
+        </p>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Mes projets</CardTitle>
@@ -55,7 +62,7 @@ export function ProjectList({
           <CardContent>
             <ul className="divide-y rounded-lg border">
               {list.projects.map(({ id, source, clipCount, modified }) => {
-                const name = source.split("/").pop();
+                const name = fileName(source);
                 const isOpen = id === project?.id;
                 return (
                   <li key={id} className="flex items-center gap-3 px-3 py-2">

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
@@ -24,13 +25,16 @@ export function ProjectView({
   createFromUrl,
   cancel,
   change,
+  replace,
   setError,
   generation,
-  check,
+  projectCheck,
+  recheck,
   dragging,
 }: ReturnType<typeof useProject> & {
   generation: ReturnType<typeof useGeneration>;
-  check: ProjectCheck | null;
+  projectCheck: ProjectCheck;
+  recheck: () => void;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
@@ -48,19 +52,19 @@ export function ProjectView({
   }
 
   const creating = activity === "creating";
-  const sourceFound = check?.sourceFound ?? true;
   return (
     <>
       {error && <ErrorAlert error={error} />}
 
       {project && (
         <Workspace
-          // The player starts again when its file changes or comes back.
-          key={JSON.stringify([project.id, project.source, sourceFound])}
+          key={project.id}
           project={project}
-          sourceFound={sourceFound}
-          invalidClips={check?.invalidClips ?? []}
+          activity={activity}
           change={change}
+          replace={replace}
+          projectCheck={projectCheck}
+          recheck={recheck}
           setError={setError}
           generation={generation}
         />
@@ -106,12 +110,12 @@ export function ProjectView({
         <div className={progress ? "hidden" : "contents"}>
           <Button
             variant={project ? "outline" : "default"}
-            disabled={creating}
+            disabled={activity !== null}
             onClick={() => void choose()}
           >
             Choisir une vidéo…
           </Button>
-          <UrlImport disabled={creating} submit={createFromUrl} />
+          <UrlImport disabled={activity !== null} submit={createFromUrl} />
         </div>
       </div>
     </>
@@ -120,24 +124,38 @@ export function ProjectView({
 
 function Workspace({
   project,
-  sourceFound,
-  invalidClips,
+  activity,
   change,
+  replace,
   setError,
+  projectCheck,
+  recheck,
   generation,
 }: {
   project: Project;
-  sourceFound: boolean;
-  invalidClips: ProjectCheck["invalidClips"];
+  projectCheck: ProjectCheck;
+  recheck: () => void;
   generation: ReturnType<typeof useGeneration>;
-} & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
-  const player = usePlayer(project.source);
+} & Pick<
+  ReturnType<typeof useProject>,
+  "activity" | "change" | "replace" | "setError"
+>) {
+  const { sourceFound } = projectCheck;
+  const player = usePlayer(project.source, sourceFound);
+
+  // The file may be the reason, for instance when its disk was disconnected.
+  const unplayable = player.status === "unplayable";
+  useEffect(() => {
+    if (unplayable) recheck();
+  }, [unplayable, recheck]);
+
   return (
     <>
       <SourceCard
         project={project}
         found={sourceFound}
-        change={change}
+        activity={activity}
+        replace={replace}
         setError={setError}
       />
       <DestinationCard project={project} change={change} setError={setError} />
@@ -153,8 +171,7 @@ function Workspace({
         <div className="min-w-0">
           <ClipsCard
             project={project}
-            sourceFound={sourceFound}
-            invalidClips={invalidClips}
+            projectCheck={projectCheck}
             change={change}
             setError={setError}
             player={player}

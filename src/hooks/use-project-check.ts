@@ -1,39 +1,39 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { checkProject, type Project, type ProjectCheck } from "@/lib/engine";
 
+/** Until the first answer. The engine checks again before each generation anyway. */
+const nothingWrong: ProjectCheck = { sourceFound: true, invalidClips: [] };
+
 /** What prevents the clips of the open project from being generated. It is checked again
  * after each change, when a generation ends, and when the user comes back to the window: the
- * file may have been moved in the Finder. `null` until the first answer. */
-export function useProjectCheck(
-  project: Project | null,
-  generating: boolean,
-): ProjectCheck | null {
+ * file may have been moved in the Finder. */
+export function useProjectCheck(project: Project | null, generating: boolean) {
   const [checked, setChecked] = useState<{
     projectId: string;
     check: ProjectCheck;
   } | null>(null);
+  const lastRequest = useRef(0);
+  const projectId = project?.id;
+
+  const refresh = useCallback(() => {
+    const request = ++lastRequest.current;
+    if (projectId === undefined) return;
+    checkProject(projectId).then(
+      (check) => {
+        if (request === lastRequest.current) setChecked({ projectId, check });
+      },
+      () => {},
+    );
+  }, [projectId]);
+
+  useEffect(refresh, [refresh, project, generating]);
 
   useEffect(() => {
-    if (!project) return;
-    let last = 0;
-    const refresh = () => {
-      const request = ++last;
-      checkProject(project.id).then(
-        (check) => {
-          if (request === last) setChecked({ projectId: project.id, check });
-        },
-        // The engine checks again before each generation, and then explains the problem.
-        () => {},
-      );
-    };
-    refresh();
     window.addEventListener("focus", refresh);
-    return () => {
-      last = -1;
-      window.removeEventListener("focus", refresh);
-    };
-  }, [project, generating]);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refresh]);
 
-  return checked && checked.projectId === project?.id ? checked.check : null;
+  const check = checked?.projectId === projectId ? checked?.check : undefined;
+  return { check: check ?? nothingWrong, refresh };
 }

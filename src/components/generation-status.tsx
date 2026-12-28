@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { GenerationState } from "@/hooks/use-generation";
 import type { Export } from "@/lib/engine";
 import { describeProgress } from "@/lib/generation-texts";
+import { fileName } from "@/lib/project-texts";
 
 /** What happened to the last generation of a clip. */
 export function GenerationStatus({ state }: { state: GenerationState }) {
@@ -42,7 +43,7 @@ export function GenerationStatus({ state }: { state: GenerationState }) {
 
 function FinishedExport({ result }: { result: Export }) {
   const [failed, setFailed] = useState(false);
-  const name = result.path.split("/").pop();
+  const name = fileName(result.path);
 
   async function run(action: (path: string) => Promise<void>) {
     try {

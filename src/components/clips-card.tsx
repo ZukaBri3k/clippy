@@ -41,6 +41,7 @@ import {
 import {
   describeClipFieldError,
   describeProjectError,
+  fileName,
   formatSeconds,
 } from "@/lib/project-texts";
 
@@ -50,16 +51,14 @@ type Generation = ReturnType<typeof useGeneration>;
 
 export function ClipsCard({
   project,
-  sourceFound,
-  invalidClips,
+  projectCheck,
   change,
   setError,
   player,
   generation,
 }: {
   project: Project;
-  sourceFound: boolean;
-  invalidClips: ProjectCheck["invalidClips"];
+  projectCheck: ProjectCheck;
   change: Change;
   setError: SetError;
   player: Player;
@@ -73,7 +72,7 @@ export function ClipsCard({
     setExporting(true);
     setError(null);
     try {
-      const video = project.source.path.split("/").pop() ?? "";
+      const video = fileName(project.source.path);
       const path = await save({
         title: "Exporter les clips",
         defaultPath: `${video.replace(/\.[^.]+$/, "")} - clips.json`,
@@ -134,10 +133,12 @@ export function ClipsCard({
                 key={clip.id}
                 clip={clip}
                 errors={
-                  invalidClips.find(({ clipId }) => clipId === clip.id)?.errors
+                  projectCheck.invalidClips.find(
+                    ({ clipId }) => clipId === clip.id,
+                  )?.errors
                 }
                 project={project}
-                sourceFound={sourceFound}
+                sourceFound={projectCheck.sourceFound}
                 change={change}
                 player={player}
                 generation={generation}
@@ -177,6 +178,9 @@ function ClipRow({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const state = generation.states[clip.id];
+  // The problem was solved since: the clip can be generated again.
+  const solved =
+    state?.status === "failed" && state.sourceMissing && sourceFound;
 
   if (editing) {
     return (
@@ -282,7 +286,7 @@ function ClipRow({
           </AlertDescription>
         </Alert>
       )}
-      {state && <GenerationStatus state={state} />}
+      {state && !solved && <GenerationStatus state={state} />}
     </li>
   );
 }

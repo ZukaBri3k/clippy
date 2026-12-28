@@ -6,6 +6,7 @@ import {
   createProjectFromUrl,
   lastProject,
   openProject,
+  replaceSource,
   type ImportProgress,
   type Project,
   type ProjectError,
@@ -27,6 +28,24 @@ const refusalKinds = [
 const isRefusal = (error: ProjectError): error is Refusal =>
   refusalKinds.some((kind) => kind === error?.kind);
 
+type Activity = "creating" | "opening" | "replacing";
+
+/** Why nothing else can be opened, for example when a video is dropped meanwhile. */
+const busyTexts: Record<Activity, ErrorText> = {
+  creating: {
+    title: "Une vidéo est déjà en cours d'import",
+    text: "Attendez la fin de cet import avant d'en choisir une autre.",
+  },
+  opening: {
+    title: "Un projet est en cours d'ouverture",
+    text: "Attendez qu'il soit ouvert, puis réessayez.",
+  },
+  replacing: {
+    title: "La vidéo du projet est en cours d'analyse",
+    text: "Attendez la fin de cette analyse, puis réessayez.",
+  },
+};
+
 /** `refusal` is `null` when the change failed for another reason, shown above. */
 export type ChangeResult =
   { saved: true } | { saved: false; refusal: Refusal | null };
@@ -35,12 +54,12 @@ export type ChangeResult =
 export function useProject() {
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<ErrorText | null>(null);
-  const [activity, setActivity] = useState<"restoring" | "creating" | "opening" | null>(
+  const [activity, setActivity] = useState<"restoring" | Activity | null>(
     "restoring",
   );
   /** Progress of the import from an address, `null` when there is none. */
   const [progress, setProgress] = useState<ImportProgress | null>(null);
-  const busy = useRef(false);
+  const running = useRef<Activity | null>(null);
   /** Settles when the last requested change is over. */
   const lastChange = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -50,15 +69,20 @@ export function useProject() {
       .finally(() => setActivity(null));
   }, []);
 
+  /** Runs an operation on the open project once the previous ones are over. */
+  const enqueue = useCallback((operation: () => Promise<Project>) => {
+    const response = lastChange.current.then(operation);
+    lastChange.current = response.catch(() => {});
+    return response;
+  }, []);
+
   /** Applies a change that returns the updated project. Changes run one after the other,
    * so that the last response received is always the most recent project. */
   const change = useCallback(
     async (operation: () => Promise<Project>): Promise<ChangeResult> => {
       setError(null);
       try {
-        const response = lastChange.current.then(operation);
-        lastChange.current = response.catch(() => {});
-        const updated = await response;
+        const updated = await enqueue(operation);
         // Another project may have been created in the meantime.
         setProject((current) =>
           current?.id === updated.id ? updated : current,
@@ -71,25 +95,22 @@ export function useProject() {
         return { saved: false, refusal: null };
       }
     },
-    [],
+    [enqueue],
   );
 
   /** Opens the project that `operation` returns. Returns whether it was opened. */
   const open = useCallback(
     async (
       operation: () => Promise<Project>,
-      activity: "creating" | "opening" = "creating",
+      kind: Activity = "creating",
     ): Promise<boolean> => {
       // A video can be dropped while another one is being read.
-      if (busy.current) {
-        setError({
-          title: "Une vidéo est déjà en cours d'import",
-          text: "Attendez la fin de cet import avant d'en choisir une autre.",
-        });
+      if (running.current) {
+        setError(busyTexts[running.current]);
         return false;
       }
-      busy.current = true;
-      setActivity(activity);
+      running.current = kind;
+      setActivity(kind);
       setError(null);
       let opened: Project | null = null;
       try {
@@ -102,7 +123,7 @@ export function useProject() {
           setError(describeProjectError(reason));
         }
       } finally {
-        busy.current = false;
+        running.current = null;
         setActivity(null);
       }
       return opened !== null;
@@ -115,10 +136,14 @@ export function useProject() {
     [open],
   );
 
+  /** Gives another file to the open project, which keeps its clips. */
+  const replace = (projectId: string, path: string) =>
+    open(() => enqueue(() => replaceSource(projectId, path)), "replacing");
+
   /** Opens a project of the list. Returns whether it was opened. */
   const openExisting = (id: string) =>
     // The changes requested on the current project come first.
-    open(() => lastChange.current.then(() => openProject(id)), "opening");
+    open(() => enqueue(() => openProject(id)), "opening");
 
   /** Creates a project from the address of a video. Returns whether it was created. */
   const createFromUrl = (address: string) =>
@@ -149,6 +174,7 @@ export function useProject() {
     create,
     createFromUrl,
     openExisting,
+    replace,
     cancel,
     change,
     setError,

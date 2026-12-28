@@ -278,6 +278,8 @@ export function formatSize(bytes: number): string {
   return `${size}\u00a0${unit}`;
 }
 
+export const fileName = (path: string) => path.split("/").pop() ?? path;
+
 /** Writes a date as `28/12/2026 à 19:48`. */
 export const formatDate = (milliseconds: number) => {
   const date = new Date(milliseconds);

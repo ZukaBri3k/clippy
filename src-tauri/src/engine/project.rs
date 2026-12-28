@@ -224,12 +224,11 @@ impl Project {
 
     /// Returns `None` when the project file does not exist any more.
     pub(super) fn load(data_dir: &Path, id: &str) -> Result<Option<Self>, ProjectError> {
-        Self::read(&file_path(data_dir, id))
+        Self::load_file(file_path(data_dir, id))
     }
 
     /// Same as [`Project::load`], from the path of the project file.
-    pub(super) fn read(path: &Path) -> Result<Option<Self>, ProjectError> {
-        let path = path.to_owned();
+    pub(super) fn load_file(path: PathBuf) -> Result<Option<Self>, ProjectError> {
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

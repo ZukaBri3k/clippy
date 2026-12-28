@@ -1,13 +1,18 @@
 import { useCallback, useRef, useState } from "react";
 
-import { generateClip, type Export, type Progress } from "@/lib/engine";
+import {
+  generateClip,
+  type Export,
+  type GenerationError,
+  type Progress,
+} from "@/lib/engine";
 import { describeGenerationError } from "@/lib/generation-texts";
 import type { ErrorText } from "@/lib/project-texts";
 
 export type GenerationState =
   | { status: "running"; progress: Progress }
   | { status: "done"; export: Export }
-  | { status: "failed"; error: ErrorText };
+  | { status: "failed"; error: ErrorText; sourceMissing: boolean };
 
 /** The last generation of each clip since the application started. It belongs to the
  * whole application, so that changing view does not lose it. */
@@ -33,7 +38,11 @@ export function useGeneration() {
       set({ status: "done", export: result });
     } catch (reason) {
       busy.current = false;
-      set({ status: "failed", error: describeGenerationError(reason) });
+      set({
+        status: "failed",
+        error: describeGenerationError(reason),
+        sourceMissing: (reason as GenerationError)?.kind === "sourceNotFound",
+      });
     } finally {
       setRunning(false);
     }

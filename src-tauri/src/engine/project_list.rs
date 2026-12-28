@@ -47,8 +47,9 @@ pub(super) fn read(data_dir: &Path) -> Result<ProjectList, ProjectError> {
         if path.extension().is_none_or(|extension| extension != "json") {
             continue;
         }
-        match Project::read(&path) {
-            Ok(Some(project)) => projects.push((modification_time(&path), project)),
+        let modified = modification_time(&path);
+        match Project::load_file(path) {
+            Ok(Some(project)) => projects.push((modified, project)),
             // Deleted in the meantime.
             Ok(None) => {}
             Err(error) => list.unreadable.push(error),

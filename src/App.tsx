@@ -30,7 +30,10 @@ function App() {
   const dependencies = useDiagnostic();
   const project = useProject();
   const generation = useGeneration();
-  const check = useProjectCheck(project.project, generation.running);
+  const { check, refresh } = useProjectCheck(
+    project.project,
+    generation.running,
+  );
 
   const { create, setError } = project;
   const dragging = useVideoDrop(
@@ -103,7 +106,8 @@ function App() {
           {view === "project" && (
             <ProjectView
               {...project}
-              check={check}
+              projectCheck={check}
+              recheck={refresh}
               generation={generation}
               dragging={dragging}
             />

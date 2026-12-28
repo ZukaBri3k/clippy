@@ -39,14 +39,15 @@ export function PlayerCard({
             <TriangleAlert />
             <AlertTitle>Cette vidéo ne peut pas être lue ici</AlertTitle>
             <AlertDescription>
-              Le lecteur de macOS ne sait pas décoder son format. Vous pouvez toujours saisir le début et la fin des
-              clips à la main.
+              Le lecteur de macOS ne sait pas décoder son format. Vous pouvez
+              toujours saisir le début et la fin des clips à la main.
             </AlertDescription>
           </Alert>
         ) : (
           <>
             <video
-              ref={player.video}
+              key={player.key}
+              ref={player.ref}
               src={convertFileSrc(source.path)}
               preload="auto"
               playsInline
