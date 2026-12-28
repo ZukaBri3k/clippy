@@ -190,8 +190,18 @@ export type Export = {
   renamedFrom: string | null;
 };
 
+export type RefusedClip = {
+  /** In the list, from 1. */
+  position: number;
+  title: string;
+  errors: ClipFieldError[];
+};
+
 export type GenerationError =
   | { kind: "project"; error: ProjectError }
+  | { kind: "nothingToGenerate" }
+  | { kind: "alreadyLaunched" }
+  | { kind: "invalidClips"; clips: RefusedClip[] }
   | { kind: "ffmpegUnavailable" }
   | { kind: "sourceNotFound"; path: string }
   | { kind: "destinationNotChosen" }
@@ -199,6 +209,20 @@ export type GenerationError =
   | { kind: "destinationNotWritable"; path: string; reason: string }
   | { kind: "renderFailed"; log: string }
   | { kind: "invalidExport"; log: string };
+
+/** One generation of a clip. */
+export type Job = {
+  /** The clip as it was at the launch. */
+  clip: Clip;
+  /** The settings as they were at the launch. */
+  settings: Project["renderSettings"];
+  state:
+    | { status: "waiting" }
+    | { status: "running"; progress: Progress }
+    | { status: "finished"; export: Export }
+    /** `log` holds the technical details. */
+    | { status: "failed"; error: GenerationError; log: string };
+};
 
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
@@ -285,14 +309,12 @@ export const setDestination = (projectId: string, path: string) =>
 export const setFraming = (projectId: string, framing: number) =>
   invoke<Project>("set_framing", { projectId, framing });
 
-/** Rejects with a `GenerationError`. */
-export const generateClip = (
-  projectId: string,
-  clipId: string,
-  onProgress: (progress: Progress) => void,
-) =>
-  invoke<Export>("generate_clip", {
-    projectId,
-    clipId,
-    onProgress: new Channel<Progress>(onProgress),
-  });
+/** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
+ * `GenerationError` when the batch is refused: no clip was launched. */
+export const generateClips = (projectId: string, clipIds: string[]) =>
+  invoke<void>("generate_clips", { projectId, clipIds });
+
+/** Calls `onChange` with the last job of each clip, now and then at each change. Only the
+ * last caller is told. */
+export const followJobs = (onChange: (jobs: Job[]) => void) =>
+  invoke<void>("follow_jobs", { onChange: new Channel<Job[]>(onChange) });

@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use clippy_lib::engine::{
     ClipDraft, ClipField, ClipFieldError, ClipRule, GenerationError, InvalidClip, Project,
-    ProjectCheck, ProjectError,
+    ProjectCheck, ProjectError, RefusedClip,
 };
-use common::{create_project, generate, generate_video, open_engine};
+use common::{create_project, generate, generate_clip, generate_video, open_engine};
 use tempfile::TempDir;
 
 fn draft(title: &str, start: f64, end: f64) -> ClipDraft {
@@ -115,9 +115,7 @@ async fn a_moved_source_is_reported_and_can_be_designated_again() {
     );
     assert_eq!(engine.check_project(&id), check(false));
     assert_eq!(
-        engine
-            .generate_clip(&id, &project.clips[0].id, |_| {})
-            .await,
+        generate_clip(&engine, &project, 0).await,
         Err(GenerationError::SourceNotFound {
             path: project.source.path.clone()
         })
@@ -130,9 +128,7 @@ async fn a_moved_source_is_reported_and_can_be_designated_again() {
     assert_eq!(repaired, expected);
     assert_eq!(engine.check_project(&id), check(true));
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(repaired)));
-    let export = engine
-        .generate_clip(&id, &project.clips[0].id, |_| {})
-        .await;
+    let export = generate_clip(&engine, &project, 0).await;
     assert!(export.is_ok(), "{export:?}");
 }
 
@@ -190,7 +186,7 @@ async fn the_clips_that_exceed_a_shorter_source_are_reported_and_never_deleted()
             rule: ClipRule::WithinSource { duration: 1.0 },
         }]
     };
-    let [suitable, second, third] = &replaced.clips[..] else {
+    let [_, second, third] = &replaced.clips[..] else {
         panic!("{:?}", replaced.clips)
     };
     let invalid = |clip_id: &str, end| InvalidClip {
@@ -207,14 +203,16 @@ async fn the_clips_that_exceed_a_shorter_source_are_reported_and_never_deleted()
 
     // The same rule applies before a generation: only the suitable clip can be generated.
     assert_eq!(
-        engine.generate_clip(&id, &second.id, |_| {}).await,
-        Err(GenerationError::Project {
-            error: ProjectError::InvalidClip {
+        generate_clip(&engine, &replaced, 1).await,
+        Err(GenerationError::InvalidClips {
+            clips: vec![RefusedClip {
+                position: 2,
+                title: "Le but".to_owned(),
                 errors: too_long(1.5)
-            }
+            }]
         })
     );
-    let export = engine.generate_clip(&id, &suitable.id, |_| {}).await;
+    let export = generate_clip(&engine, &replaced, 0).await;
     assert!(export.is_ok(), "{export:?}");
 
     // Once shortened, the clip is no longer reported.

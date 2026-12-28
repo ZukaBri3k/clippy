@@ -1,13 +1,15 @@
 //! Thin layer between the interface and the engine. It contains no business rule.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
+use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, Export, GenerationError, ImportMode, ImportProgress, Progress,
-    Project, ProjectCheck, ProjectError, ProjectList,
+    ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Project,
+    ProjectCheck, ProjectError, ProjectList,
 };
 
 #[tauri::command]
@@ -197,19 +199,41 @@ pub async fn set_framing(
     engine.set_framing(&project_id, framing)
 }
 
+/// Answers when all the clips are over. The batch goes on if the interface is reloaded.
 #[tauri::command]
-pub async fn generate_clip(
+pub async fn generate_clips(
     engine: State<'_, Engine>,
     project_id: String,
-    clip_id: String,
-    on_progress: Channel<Progress>,
-) -> Result<Export, GenerationError> {
-    engine
-        .generate_clip(&project_id, &clip_id, |progress| {
-            // The interface may have been reloaded: the generation goes on without it.
-            let _ = on_progress.send(progress);
-        })
-        .await
+    clip_ids: Vec<String>,
+) -> Result<(), GenerationError> {
+    engine.generate_clips(&project_id, &clip_ids).await
+}
+
+/// The task that sends the jobs to the interface.
+#[derive(Default)]
+pub struct JobsFollower(Mutex<Option<JoinHandle<()>>>);
+
+/// Sends all the jobs now, then at each change. The interface calls it again when it is
+/// reloaded, which replaces the previous channel.
+#[tauri::command]
+pub async fn follow_jobs(
+    engine: State<'_, Engine>,
+    follower: State<'_, JobsFollower>,
+    on_change: Channel<Vec<Job>>,
+) -> Result<(), ()> {
+    let mut jobs = engine.jobs();
+    jobs.mark_changed();
+    let task = tauri::async_runtime::spawn(async move {
+        while jobs.changed().await.is_ok() {
+            let current = jobs.borrow_and_update().clone();
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_change.send(current);
+        }
+    });
+    if let Some(previous) = follower.0.lock().unwrap().replace(task) {
+        previous.abort();
+    }
+    Ok(())
 }
 
 /// Lets the web view read the video of this project until the application is closed. Only

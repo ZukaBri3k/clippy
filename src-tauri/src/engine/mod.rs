@@ -1,6 +1,7 @@
 //! The engine holds every rule of the application and knows nothing about Tauri.
 //! The Tauri commands and the automated tests both go through [`Engine`].
 
+mod batch;
 mod clip;
 mod diagnostic;
 mod download;
@@ -21,8 +22,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
+use batch::Queue;
+pub use batch::{Job, JobState};
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 pub use download::ImportProgress;
@@ -30,7 +33,8 @@ use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
-pub use generation::{GenerationError, Progress};
+use generation::Generator;
+pub use generation::{GenerationError, Progress, RefusedClip};
 pub use media_tools::SearchPaths;
 use media_tools::Tools;
 use project::LastProject;
@@ -47,8 +51,7 @@ pub struct Engine {
     project_changes: Mutex<()>,
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
-    /// Held while a clip is generated: the next one waits for its turn.
-    generation: tokio::sync::Mutex<()>,
+    queue: Queue,
 }
 
 impl Engine {
@@ -62,7 +65,7 @@ impl Engine {
             search,
             project_changes: Mutex::new(()),
             current_import: Mutex::new(None),
-            generation: tokio::sync::Mutex::new(()),
+            queue: Queue::new(),
         }
     }
 
@@ -297,28 +300,35 @@ impl Engine {
         })
     }
 
-    /// Generates the vertical video of a clip in the destination of the project, and calls
-    /// `on_progress` as it goes.
-    pub async fn generate_clip(
+    /// Generates the vertical videos of these clips in the destination of the project, one
+    /// after the other in the order of the list, and returns when all of them are over.
+    /// What becomes of each clip is told by [`Engine::jobs`].
+    ///
+    /// Everything is checked first: an error means that no clip was launched.
+    pub async fn generate_clips(
         &self,
         project_id: &str,
-        clip_id: &str,
-        on_progress: impl Fn(Progress),
-    ) -> Result<Export, GenerationError> {
-        on_progress(Progress::Preparation);
-        let _generating = self.generation.lock().await;
+        clip_ids: &[String],
+    ) -> Result<(), GenerationError> {
         let project = self.load_project(project_id)?;
-        let Tools {
-            ffmpeg: Some(ffmpeg),
-            ffprobe: Some(ffprobe),
-        } = self.find_tools().await
-        else {
-            return Err(GenerationError::FfmpegUnavailable);
-        };
-        if !ffmpeg.supported || !ffprobe.supported {
-            return Err(GenerationError::FfmpegUnavailable);
+        let mut positions = clip_ids
+            .iter()
+            .map(|id| project.clip_index(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        positions.sort_unstable();
+        positions.dedup();
+        if positions.is_empty() {
+            return Err(GenerationError::NothingToGenerate);
         }
-        generation::run(&ffmpeg.path, &ffprobe.path, &project, clip_id, on_progress).await
+        generation::check(&project, &positions)?;
+        let generator = Generator::new(self.find_tools().await).await?;
+        self.queue.run(&generator, &project, &positions).await
+    }
+
+    /// The last job of each clip launched since the engine was opened, whatever its
+    /// project. The receiver always gives the current state and tells when it changes.
+    pub fn jobs(&self) -> watch::Receiver<Vec<Job>> {
+        self.queue.jobs()
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {

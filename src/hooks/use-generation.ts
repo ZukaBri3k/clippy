@@ -1,52 +1,97 @@
-import { useCallback, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-  generateClip,
-  type Export,
-  type GenerationError,
-  type Progress,
+  followJobs,
+  generateClips,
+  type Clip,
+  type Job,
+  type Project,
 } from "@/lib/engine";
 import { describeGenerationError } from "@/lib/generation-texts";
 import type { ErrorText } from "@/lib/project-texts";
 
-export type GenerationState =
-  | { status: "running"; progress: Progress }
-  | { status: "done"; export: Export }
-  | { status: "failed"; error: ErrorText; sourceMissing: boolean };
+export const isActive = (job: Job | undefined) =>
+  job?.state.status === "waiting" || job?.state.status === "running";
 
-/** The last generation of each clip since the application started. It belongs to the
- * whole application, so that changing view does not lose it. */
+/** Whether this clip would give the same export now. The destination does not matter. */
+export const isSameDefinition = (job: Job, clip: Clip, project: Project) =>
+  job.clip.title === clip.title &&
+  job.clip.start === clip.start &&
+  job.clip.end === clip.end &&
+  job.settings.framing === project.renderSettings.framing;
+
+/** The clips being generated and the ones to generate. It belongs to the whole
+ * application, so that changing view does not lose it. The engine keeps the jobs: they are
+ * all found again when the interface is reloaded. */
 export function useGeneration() {
-  const [states, setStates] = useState<Record<string, GenerationState>>({});
-  const [running, setRunning] = useState(false);
-  const busy = useRef(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  /** Why the last batch was refused. */
+  const [error, setError] = useState<ErrorText | null>(null);
+  /** The clips just launched, until the engine has checked them. */
+  const [launching, setLaunching] = useState<string[]>([]);
+  /** What the user ticked or unticked. The other clips follow a default. */
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  /** The jobs of removed clips that the user does not want to see any more. */
+  const [hidden, setHidden] = useState<string[]>([]);
 
-  const generate = useCallback(async (projectId: string, clipId: string) => {
-    // Only one clip is generated at a time.
-    if (busy.current) return;
-    busy.current = true;
-    setRunning(true);
-    const set = (state: GenerationState) =>
-      setStates((states) => ({ ...states, [clipId]: state }));
-    set({ status: "running", progress: { step: "preparation" } });
-    try {
-      const result = await generateClip(projectId, clipId, (progress) => {
-        // A message can arrive after the result.
-        if (busy.current) set({ status: "running", progress });
-      });
-      busy.current = false;
-      set({ status: "done", export: result });
-    } catch (reason) {
-      busy.current = false;
-      set({
-        status: "failed",
-        error: describeGenerationError(reason),
-        sourceMissing: (reason as GenerationError)?.kind === "sourceNotFound",
-      });
-    } finally {
-      setRunning(false);
-    }
+  useEffect(() => {
+    followJobs((jobs) => {
+      setJobs(jobs);
+      const active = jobs.filter(isActive).map((job) => job.clip.id);
+      setLaunching((ids) => ids.filter((id) => !active.includes(id)));
+    }).catch((reason) => setError(describeGenerationError(reason)));
   }, []);
 
-  return { states, running, generate };
+  const jobOf = (clipId: string) => jobs.find((job) => job.clip.id === clipId);
+
+  const generate = async (projectId: string, clipIds: string[]) => {
+    setError(null);
+    setLaunching((ids) => [...ids, ...clipIds]);
+    try {
+      await generateClips(projectId, clipIds);
+    } catch (reason) {
+      setError(describeGenerationError(reason));
+    } finally {
+      setLaunching((ids) => ids.filter((id) => !clipIds.includes(id)));
+    }
+  };
+
+  const select = (clipIds: string[], selected: boolean) =>
+    setChoices((current) => ({
+      ...current,
+      ...Object.fromEntries(clipIds.map((id) => [id, selected])),
+    }));
+
+  /** By default, everything is selected except the clips whose export is up to date. */
+  const isSelected = (project: Project, clip: Clip) => {
+    const job = jobOf(clip.id);
+    const upToDate =
+      job?.state.status === "finished" && isSameDefinition(job, clip, project);
+    return choices[clip.id] ?? !upToDate;
+  };
+
+  return {
+    /** The last job of each clip launched since the application started. */
+    jobs: jobs.filter((job) => !hidden.includes(job.clip.id)),
+    jobOf,
+    running: jobs.some(isActive),
+    /** Whether a clip is in the queue: it cannot be launched again yet. */
+    isBusy: (clipId: string) =>
+      launching.includes(clipId) || isActive(jobOf(clipId)),
+    error,
+    /** Launches these clips, which then go back to the default selection. */
+    generate: (projectId: string, clipIds: string[]) => {
+      setChoices((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([id]) => !clipIds.includes(id)),
+        ),
+      );
+      return generate(projectId, clipIds);
+    },
+    isSelected,
+    select,
+    hide: (clipId: string) => setHidden((ids) => [...ids, clipId]),
+  };
 }
+
+export type Generation = ReturnType<typeof useGeneration>;

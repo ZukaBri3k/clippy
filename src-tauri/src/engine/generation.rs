@@ -1,13 +1,14 @@
-//! Turns one clip of a project into a vertical video.
+//! Turns the clips of a project into vertical videos.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use tempfile::TempDir;
 
-use super::clip::Clip;
+use super::clip::{Clip, ClipFieldError};
 use super::export::{self, Export};
-use super::media_tools;
+use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
 
@@ -16,6 +17,9 @@ pub(super) const WIDTH: u32 = 1080;
 pub(super) const HEIGHT: u32 = 1920;
 pub(super) const FRAME_RATE: u32 = 30;
 pub(super) const SAMPLE_RATE: u32 = 48_000;
+
+pub(super) const VIDEO_ENCODER: &str = "libx264";
+pub(super) const AUDIO_ENCODER: &str = "aac";
 
 /// Hidden, and in the destination so that it is on the same volume as the export.
 const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
@@ -32,7 +36,8 @@ pub enum Progress {
     Verification,
 }
 
-/// Why a clip could not be generated. No file is left in the destination.
+/// Why a batch was refused, or why one of its clips could not be generated. No incomplete
+/// file is left in the destination.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GenerationError {
@@ -40,7 +45,17 @@ pub enum GenerationError {
     Project {
         error: ProjectError,
     },
-    /// FFmpeg or FFprobe is missing, or its version is not supported.
+    /// No clip was selected.
+    NothingToGenerate,
+    /// One of the clips is already waiting or being generated.
+    AlreadyLaunched,
+    /// At least one definition breaks a rule, for instance because the source is shorter
+    /// than before.
+    InvalidClips {
+        clips: Vec<RefusedClip>,
+    },
+    /// FFmpeg or FFprobe is missing, its version is not supported, or FFmpeg does not
+    /// include the encoders of the exports.
     FfmpegUnavailable,
     /// The source was moved or deleted.
     SourceNotFound {
@@ -65,31 +80,141 @@ pub enum GenerationError {
     },
 }
 
+/// A clip that cannot be launched, with everything to correct.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RefusedClip {
+    /// In the list, from 1: several clips can have the same title.
+    pub position: usize,
+    pub title: String,
+    pub errors: Vec<ClipFieldError>,
+}
+
 impl From<ProjectError> for GenerationError {
     fn from(error: ProjectError) -> Self {
         Self::Project { error }
     }
 }
 
-/// `project` is a copy: changing the clip or the settings meanwhile has no effect here.
-pub(super) async fn run(
-    ffmpeg: &Path,
-    ffprobe: &Path,
-    project: &Project,
-    clip_id: &str,
-    on_progress: impl Fn(Progress),
-) -> Result<Export, GenerationError> {
-    let index = project.clip_index(clip_id)?;
-    let clip = &project.clips[index];
-    let source = &project.source;
-    let source_not_found = || GenerationError::SourceNotFound {
-        path: source.path.clone(),
-    };
-    if !source.is_found() {
-        return Err(source_not_found());
+/// The tools that generate the clips, whose capabilities were checked.
+pub(super) struct Generator {
+    ffmpeg: Tool,
+    ffprobe: Tool,
+}
+
+impl Generator {
+    /// Fails when something that no clip can do without is missing.
+    pub(super) async fn new(tools: Tools) -> Result<Self, GenerationError> {
+        let Tools {
+            ffmpeg: Some(ffmpeg),
+            ffprobe: Some(ffprobe),
+        } = tools
+        else {
+            return Err(GenerationError::FfmpegUnavailable);
+        };
+        let encoders = media_tools::list_names(&ffmpeg.path, "-encoders").await;
+        let encodes = |name| encoders.iter().flatten().any(|encoder| encoder == name);
+        if !ffmpeg.supported
+            || !ffprobe.supported
+            || !encodes(VIDEO_ENCODER)
+            || !encodes(AUDIO_ENCODER)
+        {
+            return Err(GenerationError::FfmpegUnavailable);
+        }
+        Ok(Self { ffmpeg, ffprobe })
     }
-    clip.check(source.duration)
-        .map_err(|errors| ProjectError::InvalidClip { errors })?;
+
+    /// Generates the clip at this position of the list, from 0.
+    pub(super) async fn run(
+        &self,
+        project: &Project,
+        position: usize,
+        on_progress: impl Fn(Progress),
+    ) -> Result<Export, GenerationError> {
+        on_progress(Progress::Preparation);
+        let clip = &project.clips[position];
+        let source = &project.source;
+        // Deleted with its content when this function ends, whatever the result.
+        let (destination, temporary_dir) = prepare(project)?;
+        let rendered = temporary_dir.path().join("export.mp4");
+
+        let frames = frame_count(clip);
+        let duration = f64::from(frames) / f64::from(FRAME_RATE);
+        on_progress(Progress::Rendering { ratio: 0.0 });
+        let framing = project.render_settings.framing;
+        let arguments = render_arguments(source, framing, clip.start, frames, duration);
+        media_tools::render(&self.ffmpeg.path, &arguments, &rendered, |seconds| {
+            let ratio = (seconds / duration).clamp(0.0, 1.0);
+            on_progress(Progress::Rendering { ratio });
+        })
+        .await
+        .map_err(|log| GenerationError::RenderFailed { log })?;
+        // FFmpeg completes the clip with a still image when the disk of the source is removed.
+        check_source(source)?;
+
+        on_progress(Progress::Verification);
+        export::verify(&self.ffprobe.path, &rendered, duration)
+            .await
+            .map_err(|log| GenerationError::InvalidExport { log })?;
+        export::place(&rendered, destination, position + 1, &clip.title)
+            .map_err(|error| not_writable(destination, &error))
+    }
+
+    /// Writes the technical log of a failure.
+    pub(super) fn describe(
+        &self,
+        project: &Project,
+        position: usize,
+        error: &GenerationError,
+    ) -> String {
+        let clip = &project.clips[position];
+        let tool = |tool: &Tool| format!("{} ({})", tool.path.display(), tool.version);
+        let destination = project.render_settings.destination.as_deref();
+        let (step, detail) = match error {
+            GenerationError::RenderFailed { log } => ("rendu", log.clone()),
+            GenerationError::InvalidExport { log } => ("vérification", log.clone()),
+            GenerationError::DestinationNotWritable { reason, .. } => {
+                ("écriture dans la destination", reason.clone())
+            }
+            other => ("contrôle des fichiers", format!("{other:?}")),
+        };
+        format!(
+            "Clip {} : {}\nDe {} s à {} s\nSource : {}\nDestination : {}\nFFmpeg : {}\n\
+             FFprobe : {}\nÉtape : {step}\n\n{detail}",
+            position + 1,
+            clip.title,
+            clip.start,
+            clip.end,
+            project.source.path.display(),
+            destination.unwrap_or(Path::new("aucune")).display(),
+            tool(&self.ffmpeg),
+            tool(&self.ffprobe),
+        )
+    }
+}
+
+/// Checks everything a launch can check in advance about these clips and their files.
+pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
+    let clips: Vec<RefusedClip> = positions
+        .iter()
+        .filter_map(|&position| {
+            let clip = &project.clips[position];
+            let errors = clip.check(project.source.duration).err()?;
+            Some(RefusedClip {
+                position: position + 1,
+                title: clip.title.clone(),
+                errors,
+            })
+        })
+        .collect();
+    if !clips.is_empty() {
+        return Err(GenerationError::InvalidClips { clips });
+    }
+    prepare(project).map(drop)
+}
+
+/// Returns the destination, and a new folder in it that is deleted when it is dropped.
+fn prepare(project: &Project) -> Result<(&Path, TempDir), GenerationError> {
+    check_source(&project.source)?;
     let destination = project
         .render_settings
         .destination
@@ -100,39 +225,27 @@ pub(super) async fn run(
             path: destination.to_owned(),
         });
     }
-    let not_writable = |error: io::Error| GenerationError::DestinationNotWritable {
-        path: destination.to_owned(),
-        reason: error.to_string(),
-    };
-
-    // Deleted with its content when this function ends, whatever the result.
     let temporary_dir = tempfile::Builder::new()
         .prefix(TEMPORARY_DIR_PREFIX)
         .tempdir_in(destination)
-        .map_err(not_writable)?;
-    let rendered = temporary_dir.path().join("export.mp4");
+        .map_err(|error| not_writable(destination, &error))?;
+    Ok((destination, temporary_dir))
+}
 
-    let frames = frame_count(clip);
-    let duration = f64::from(frames) / f64::from(FRAME_RATE);
-    on_progress(Progress::Rendering { ratio: 0.0 });
-    let framing = project.render_settings.framing;
-    let arguments = render_arguments(source, framing, clip.start, frames, duration);
-    media_tools::render(ffmpeg, &arguments, &rendered, |seconds| {
-        let ratio = (seconds / duration).clamp(0.0, 1.0);
-        on_progress(Progress::Rendering { ratio });
-    })
-    .await
-    .map_err(|log| GenerationError::RenderFailed { log })?;
-    // FFmpeg completes the clip with a still image when the disk of the source is removed.
-    if !source.is_found() {
-        return Err(source_not_found());
+fn check_source(source: &Source) -> Result<(), GenerationError> {
+    if source.is_found() {
+        return Ok(());
     }
+    Err(GenerationError::SourceNotFound {
+        path: source.path.clone(),
+    })
+}
 
-    on_progress(Progress::Verification);
-    export::verify(ffprobe, &rendered, duration)
-        .await
-        .map_err(|log| GenerationError::InvalidExport { log })?;
-    export::place(&rendered, destination, index + 1, &clip.title).map_err(not_writable)
+fn not_writable(destination: &Path, error: &io::Error) -> GenerationError {
+    GenerationError::DestinationNotWritable {
+        path: destination.to_owned(),
+        reason: error.to_string(),
+    }
 }
 
 /// The number of images closest to the requested duration.
@@ -199,11 +312,11 @@ fn render_arguments(
             "-af",
             &audio_filter,
             "-c:v",
-            "libx264",
+            VIDEO_ENCODER,
             "-crf",
             "20",
             "-c:a",
-            "aac",
+            AUDIO_ENCODER,
             "-b:a",
             "192k",
             "-ar",

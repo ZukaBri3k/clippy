@@ -8,10 +8,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use clippy_lib::engine::{
-    ClipDraft, Engine, Export, GenerationError, Progress, Project, ProjectError, SearchPaths,
+use clippy_lib::engine::{Engine, GenerationError, ProjectError, SearchPaths};
+use common::{
+    Scene, create_project, draft, files, find_tool, generate, generate_clip, generate_video,
+    open_engine,
 };
-use common::{create_project, find_tool, generate, generate_video, open_engine};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -83,61 +84,6 @@ fn durations(export: &Path) -> Vec<f64> {
         .iter()
         .map(|line| line.strip_prefix("duration=").unwrap().parse().unwrap())
         .collect()
-}
-
-fn files(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    names
-}
-
-/// A project whose exports go to a new folder, with one clip.
-struct Scene {
-    engine: Engine,
-    project: Project,
-    exports: PathBuf,
-    _dir: TempDir,
-}
-
-impl Scene {
-    /// `video` generates the source at the given path.
-    async fn new(video: impl FnOnce(PathBuf) -> PathBuf, start: f64, end: f64) -> Self {
-        let dir = TempDir::new().unwrap();
-        let engine = open_engine(&dir.path().join("data"));
-        let video = video(dir.path().join("video.mp4"));
-        let exports = dir.path().join("exports");
-        std::fs::create_dir(&exports).unwrap();
-        let project = engine.create_project(&video).await.unwrap();
-        engine.set_destination(&project.id, &exports).unwrap();
-        let project = engine
-            .add_clip(&project.id, draft("Le but", start, end))
-            .unwrap();
-        Self {
-            engine,
-            project,
-            exports,
-            _dir: dir,
-        }
-    }
-
-    /// Generates the clip at this position of the list.
-    async fn generate(&self, index: usize) -> Result<Export, GenerationError> {
-        let clip = &self.project.clips[index].id;
-        self.engine
-            .generate_clip(&self.project.id, clip, |_| {})
-            .await
-    }
-}
-
-fn draft(title: &str, start: f64, end: f64) -> ClipDraft {
-    ClipDraft {
-        title: title.to_owned(),
-        start,
-        end,
-    }
 }
 
 #[tokio::test]
@@ -520,10 +466,7 @@ async fn special_characters_in_the_paths_change_nothing() {
     engine.set_destination(&id, &exports).unwrap();
     let project = engine.add_clip(&id, draft("L'été", 0.0, 0.2)).unwrap();
 
-    let export = engine
-        .generate_clip(&id, &project.clips[0].id, |_| {})
-        .await
-        .unwrap();
+    let export = generate_clip(&engine, &project, 0).await.unwrap();
 
     assert_eq!(export.path, exports.join("001_l-ete.mp4"));
     assert_eq!(files(&exports), ["001_l-ete.mp4"]);
@@ -559,56 +502,13 @@ async fn the_source_is_not_modified_and_its_metadata_are_not_published() {
 }
 
 #[tokio::test]
-async fn the_progress_goes_through_each_step_to_the_end() {
-    let scene = Scene::new(
-        |output| {
-            generate(
-                "-f lavfi -i testsrc2=s=640x360:r=25:d=20 -c:v libx264 -pix_fmt yuv420p",
-                output,
-            )
-        },
-        0.0,
-        20.0,
-    )
-    .await;
-    let received = std::sync::Mutex::new(Vec::new());
-
-    scene
-        .engine
-        .generate_clip(&scene.project.id, &scene.project.clips[0].id, |progress| {
-            // The final name only appears once the file is verified.
-            assert!(!files(&scene.exports).contains(&"001_le-but.mp4".to_owned()));
-            received.lock().unwrap().push(progress);
-        })
-        .await
-        .unwrap();
-
-    let received = received.into_inner().unwrap();
-    assert_eq!(received.first(), Some(&Progress::Preparation));
-    assert_eq!(received.last(), Some(&Progress::Verification));
-    let ratios: Vec<f64> = received[1..received.len() - 1]
-        .iter()
-        .map(|progress| match progress {
-            Progress::Rendering { ratio } => *ratio,
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert!(ratios.is_sorted(), "{ratios:?}");
-    assert!(
-        ratios.iter().any(|ratio| *ratio > 0.0 && *ratio < 1.0),
-        "{ratios:?}"
-    );
-    assert_eq!(ratios.last(), Some(&1.0));
-}
-
-#[tokio::test]
 async fn a_generation_that_cannot_start_explains_why() {
     let scene = Scene::new(generate_video, 0.0, 0.2).await;
     let (engine, id) = (&scene.engine, &scene.project.id);
     let exports = scene.exports.clone();
 
     assert_eq!(
-        engine.generate_clip(id, "unknown", |_| {}).await,
+        engine.generate_clips(id, &["unknown".to_owned()]).await,
         Err(GenerationError::Project {
             error: ProjectError::ClipNotFound
         })
@@ -643,17 +543,19 @@ async fn a_destination_and_ffmpeg_are_required() {
     let engine = open_engine(&app_data);
     let id = create_project(&engine, dir.path()).await;
     let project = engine.add_clip(&id, draft("Le but", 0.0, 0.2)).unwrap();
-    let clip = &project.clips[0].id;
 
     assert_eq!(
-        engine.generate_clip(&id, clip, |_| {}).await,
+        generate_clip(&engine, &project, 0).await,
         Err(GenerationError::DestinationNotChosen)
     );
     engine.set_destination(&id, dir.path()).unwrap();
     assert_eq!(
-        Engine::open(&app_data, SearchPaths::default())
-            .generate_clip(&id, clip, |_| {})
-            .await,
+        generate_clip(
+            &Engine::open(&app_data, SearchPaths::default()),
+            &project,
+            0
+        )
+        .await,
         Err(GenerationError::FfmpegUnavailable)
     );
 }
@@ -715,26 +617,4 @@ async fn a_full_range_source_gives_a_standard_export() {
     let export = scene.generate(0).await.unwrap().path;
 
     assert_eq!(probe(&export, format), ["pix_fmt=yuv420p"]);
-}
-
-#[tokio::test]
-async fn only_one_clip_is_rendered_at_a_time() {
-    let scene = Scene::new(generate_video, 0.0, 1.0).await;
-    let (project, clip) = (&scene.project.id, &scene.project.clips[0].id);
-    let received = std::sync::Mutex::new(Vec::new());
-    let generate = |name: &'static str| {
-        let received = &received;
-        scene.engine.generate_clip(project, clip, move |progress| {
-            if progress != Progress::Preparation {
-                received.lock().unwrap().push(name);
-            }
-        })
-    };
-
-    let (first, second) = tokio::join!(generate("first"), generate("second"));
-
-    assert_ne!(first.unwrap().path, second.unwrap().path);
-    let mut order = received.into_inner().unwrap();
-    order.dedup();
-    assert_eq!(order.len(), 2, "{order:?}");
 }

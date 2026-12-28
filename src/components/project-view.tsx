@@ -9,7 +9,7 @@ import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { Button } from "@/components/ui/button";
 import { useFraming } from "@/hooks/use-framing";
-import type { useGeneration } from "@/hooks/use-generation";
+import type { Generation } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
 import { chooseVideo } from "@/lib/dialogs";
@@ -33,7 +33,7 @@ export function ProjectView({
   recheck,
   dragging,
 }: ReturnType<typeof useProject> & {
-  generation: ReturnType<typeof useGeneration>;
+  generation: Generation;
   projectCheck: ProjectCheck;
   recheck: () => void;
   /** A file is held over the window. */
@@ -136,7 +136,7 @@ function Workspace({
   project: Project;
   projectCheck: ProjectCheck;
   recheck: () => void;
-  generation: ReturnType<typeof useGeneration>;
+  generation: Generation;
 } & Pick<
   ReturnType<typeof useProject>,
   "activity" | "change" | "replace" | "setError"
