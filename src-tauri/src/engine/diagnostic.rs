@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::generation;
 use super::media_tools::{self, SearchPaths, Tool, Tools};
@@ -8,7 +8,7 @@ use super::settings::Settings;
 use super::whisper_model;
 use super::youtube;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Dependency {
     Ffmpeg,
@@ -46,7 +46,7 @@ impl Dependency {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Problem {
     /// No working executable was found.

@@ -12,7 +12,8 @@ use super::generation::Progress;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Measures {
-    /// The last generation of each clip, whether it succeeded or not.
+    /// The last generation of each clip, whether it succeeded or not. A generation that was
+    /// stopped is not measured.
     pub clips: Vec<ClipMeasure>,
     /// The last time several clips were launched together. Launching a single clip again does
     /// not replace it.
@@ -48,8 +49,8 @@ pub enum Step {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BatchMeasure {
     pub launched: usize,
-    /// The clips that are over, including the failed ones. Fewer than `launched` when the
-    /// batch is in progress or was interrupted.
+    /// The clips that are over, including the failed ones but not the cancelled ones. Fewer
+    /// than `launched` when the batch is in progress, or was cancelled or interrupted.
     pub over: usize,
     pub failed: usize,
     /// From the beginning of the first clip to the end of the last one that is over.
