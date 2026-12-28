@@ -138,36 +138,39 @@ async fn the_time_spent_in_the_queue_is_not_counted() {
     let measures = scene.measures();
     let sum: f64 = measures.clips.iter().map(|clip| clip.seconds).sum();
     let batch = measures.last_batch.unwrap();
-    assert_eq!(batch.clip_count, 2);
+    assert_eq!((batch.launched, batch.over, batch.failed), (2, 2, 0));
     assert!(sum <= batch.seconds, "{sum} {batch:?}");
     assert!(batch.seconds <= elapsed, "{batch:?} {elapsed}");
 
     // Nor is the time a whole batch waits for the previous one.
+    let third = draft("Trois", 1.0, 1.5);
+    let project = scene.engine.add_clip(&scene.project.id, third).unwrap();
+    let others = [ids[1].clone(), project.clips[2].id.clone()];
     let start = Instant::now();
-    tokio::join!(scene.generate(&ids[..1]), scene.generate(&ids[1..]));
+    tokio::join!(scene.generate(&ids[..1]), scene.generate(&others));
     let elapsed = start.elapsed().as_secs_f64();
 
     let measures = scene.measures();
-    let last = measures.clips.last().unwrap();
     let batch = measures.last_batch.unwrap();
-    assert_eq!(batch.clip_count, 1);
-    assert!(last.seconds <= batch.seconds);
-    assert!(measures.clips[0].seconds + batch.seconds <= elapsed);
+    assert_eq!(batch.over, 2);
+    let alone = measures.clips.iter().find(|clip| clip.clip_id == ids[0]);
+    assert!(alone.unwrap().seconds + batch.seconds <= elapsed);
 }
 
 #[tokio::test]
 async fn a_failed_generation_is_measured_until_the_step_that_failed() {
     let scene = Scene::new(true).await;
 
-    scene.generate(&scene.ids()[..1]).await;
+    scene.generate(&scene.ids()).await;
 
     let measures = scene.measures();
-    let [clip] = &measures.clips[..] else {
-        panic!("{measures:?}")
-    };
-    assert_eq!(steps(clip), [Step::Preparation, Step::Transcription]);
-    assert_consistent(clip);
-    assert_eq!(measures.last_batch.unwrap().clip_count, 1);
+    assert_eq!(measures.clips.len(), 2);
+    for clip in &measures.clips {
+        assert_eq!(steps(clip), [Step::Preparation, Step::Transcription]);
+        assert_consistent(clip);
+    }
+    let batch = measures.last_batch.unwrap();
+    assert_eq!((batch.over, batch.failed), (2, 2));
 }
 
 #[tokio::test]
@@ -195,7 +198,8 @@ async fn the_measures_are_kept_with_the_project_until_the_next_generation() {
         steps(&of(&second, &ids[0])),
         [Step::Preparation, Step::Rendering, Step::Verification]
     );
-    assert_eq!(second.last_batch.unwrap().clip_count, 1);
+    // A clip launched alone does not hide the total of the batch.
+    assert_eq!(second.last_batch, first.last_batch);
 }
 
 #[tokio::test]
@@ -211,7 +215,12 @@ async fn the_measure_is_known_as_soon_as_the_clip_is_over() {
             let current = jobs.borrow_and_update().clone();
             let over = |state: &JobState| matches!(state, JobState::Finished { .. });
             let finished = current.iter().filter(|job| over(&job.state)).count();
-            assert!(scene.measures().clips.len() >= finished);
+            let measures = scene.measures();
+            assert!(measures.clips.len() >= finished);
+            // A batch interrupted now would not look complete.
+            if let Some(batch) = measures.last_batch {
+                assert_eq!((batch.launched, batch.over), (2, measures.clips.len()));
+            }
             seen = finished;
             if finished == 2 {
                 return;
@@ -239,7 +248,7 @@ async fn a_removed_clip_leaves_no_measure() {
     let measures = scene.measures();
     assert_eq!(measures.clips.len(), 1);
     assert_eq!(measures.clips[0].clip_id, ids[0]);
-    assert_eq!(measures.last_batch.unwrap().clip_count, 2);
+    assert_eq!(measures.last_batch.unwrap().over, 2);
 
     scene.engine.delete_clip(id, &ids[0]).unwrap();
     assert_eq!(scene.measures().clips, []);

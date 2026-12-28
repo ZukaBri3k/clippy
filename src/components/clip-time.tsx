@@ -4,14 +4,13 @@ import { formatElapsed } from "@/lib/project-texts";
 
 /** How long the last generation of a clip took, in total and step by step. */
 export function ClipTime({ measure }: { measure: ClipMeasure }) {
+  const steps = measure.steps.map(
+    ({ step, seconds }) => `${stepNames[step]}\u00a0: ${formatElapsed(seconds)}`,
+  );
   return (
-    <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground tabular-nums">
-      <span>Dernière génération : {formatElapsed(measure.seconds)}</span>
-      {measure.steps.map(({ step, seconds }) => (
-        <span key={step}>
-          · {stepNames[step]} {formatElapsed(seconds)}
-        </span>
-      ))}
-    </p>
+    <div className="text-sm text-muted-foreground tabular-nums">
+      <p>Dernière génération : {formatElapsed(measure.seconds)}</p>
+      <p>{steps.join(" · ")}</p>
+    </div>
   );
 }

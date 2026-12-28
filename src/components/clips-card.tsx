@@ -43,11 +43,11 @@ import {
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
+import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
   describeProjectError,
   fileName,
-  formatElapsed,
   formatSeconds,
 } from "@/lib/project-texts";
 
@@ -223,10 +223,9 @@ function BatchBar({
             : "Générer la sélection"}
         </Button>
       </div>
-      {lastBatch && !generation.running && (
+      {lastBatch && !ids.some((id) => isActive(generation.jobOf(id))) && (
         <p className="text-sm text-muted-foreground tabular-nums">
-          Dernier lot : {lastBatch.clipCount} clip
-          {lastBatch.clipCount > 1 && "s"} en {formatElapsed(lastBatch.seconds)}
+          {describeBatch(lastBatch)}
         </p>
       )}
       {!hasDestination && (

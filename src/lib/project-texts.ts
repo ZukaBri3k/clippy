@@ -238,6 +238,8 @@ export const describeNotANumber = (text: string) =>
 export const formatSeconds = (seconds: number) =>
   `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}\u00a0s`;
 
+const pad = (value: number) => String(value).padStart(2, "0");
+
 /** Writes a measured time: `4,2 s`, then `1 min 05 s` from one minute, then `1 h 02 min`. */
 export function formatElapsed(seconds: number): string {
   // Rounded first, so that 59.97 seconds are not written `60,0 s`.
@@ -245,7 +247,6 @@ export function formatElapsed(seconds: number): string {
     return `${seconds.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u00a0s`;
   }
   const whole = Math.round(seconds);
-  const pad = (value: number) => String(value).padStart(2, "0");
   const minutes = Math.floor(whole / 60);
   return minutes < 60
     ? `${minutes}\u00a0min\u00a0${pad(whole % 60)}\u00a0s`
@@ -276,7 +277,6 @@ export function formatDuration(seconds: number): string {
   const total = Math.round(seconds);
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
-  const pad = (value: number) => String(value).padStart(2, "0");
   return hours > 0
     ? `${hours}:${pad(minutes)}:${pad(total % 60)}`
     : `${minutes}:${pad(total % 60)}`;

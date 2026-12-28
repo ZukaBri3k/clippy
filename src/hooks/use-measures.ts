@@ -16,7 +16,7 @@ export function useMeasures(project: Project, jobs: Job[]) {
   const [measures, setMeasures] = useState(nothingMeasured);
   const lastRequest = useRef(0);
   // Changes when a clip starts or ends, but not at each progress.
-  const over = jobs
+  const finishedIds = jobs
     .filter((job) => !isActive(job))
     .map((job) => job.clip.id)
     .join();
@@ -30,7 +30,7 @@ export function useMeasures(project: Project, jobs: Job[]) {
       // Only information: the project itself reports its own problems.
       () => {},
     );
-  }, [project.id, over]);
+  }, [project.id, finishedIds]);
 
   return measures;
 }

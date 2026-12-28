@@ -175,8 +175,10 @@ impl Project {
         Ok(())
     }
 
-    pub(super) fn record_measure(&mut self, clip: ClipMeasure, batch: BatchMeasure) {
-        self.measures.last_batch = Some(batch);
+    pub(super) fn record_measure(&mut self, clip: ClipMeasure, batch: Option<BatchMeasure>) {
+        if batch.is_some() {
+            self.measures.last_batch = batch;
+        }
         self.measures.forget(&clip.clip_id);
         // The clip may have been removed during its generation.
         if self.clip_index(&clip.clip_id).is_ok() {

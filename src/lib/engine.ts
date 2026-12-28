@@ -126,6 +126,8 @@ export type Project = {
     framing: number;
     subtitles: SubtitleSettings;
   };
+  /** As they were when the project was read: `projectMeasures` gives the current ones. */
+  measures: Measures;
 };
 
 export type ProjectSummary = {
@@ -246,11 +248,20 @@ export type ClipMeasure = {
   steps: { step: Step; seconds: number }[];
 };
 
+export type BatchMeasure = {
+  launched: number;
+  /** The clips that are over, including the failed ones. Fewer than `launched` when the
+   * batch was interrupted. */
+  over: number;
+  failed: number;
+  seconds: number;
+};
+
 export type Measures = {
   /** The last generation of each clip, whether it succeeded or not. */
   clips: ClipMeasure[];
-  /** The clips launched together the last time. */
-  lastBatch: { clipCount: number; seconds: number } | null;
+  /** The last time several clips were launched together. */
+  lastBatch: BatchMeasure | null;
 };
 
 export const diagnose = () => invoke<Diagnostic>("diagnose");

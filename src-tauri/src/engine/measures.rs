@@ -14,6 +14,8 @@ use super::generation::Progress;
 pub struct Measures {
     /// The last generation of each clip, whether it succeeded or not.
     pub clips: Vec<ClipMeasure>,
+    /// The last time several clips were launched together. Launching a single clip again does
+    /// not replace it.
     pub last_batch: Option<BatchMeasure>,
 }
 
@@ -42,13 +44,15 @@ pub enum Step {
     Verification,
 }
 
-/// The clips launched together the last time. While they are being generated, it only tells
-/// about those that are over.
+/// Clips launched together. It is saved after each of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct BatchMeasure {
-    pub clip_count: usize,
-    /// From the beginning of the first clip to the end of the last one.
+    pub launched: usize,
+    /// The clips that are over, including the failed ones. Fewer than `launched` when the
+    /// batch is in progress or was interrupted.
+    pub over: usize,
+    pub failed: usize,
+    /// From the beginning of the first clip to the end of the last one that is over.
     pub seconds: f64,
 }
 
