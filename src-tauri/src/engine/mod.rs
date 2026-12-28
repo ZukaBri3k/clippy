@@ -82,15 +82,17 @@ impl Engine {
 
     /// Creates a project from a local video, saves it and makes it the one to restore.
     pub async fn create_project(&self, video: &Path) -> Result<Project, ProjectError> {
-        let ffprobe = self.find_ffprobe().await?;
+        let ffprobe = self.find_tools().await.ffprobe;
+        let ffprobe = ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path;
         let video = std::path::absolute(video).map_err(|_| ProjectError::FileNotFound)?;
         let project = Project::new(source::analyse(&ffprobe, &video).await?);
         self.save_new_project(&project).map_err(not_saved)?;
         Ok(project)
     }
 
-    /// Downloads the video at this address, a file or a YouTube video, into the application data, then creates a project
-    /// from it like [`Engine::create_project`] does. An import in progress is cancelled.
+    /// Downloads a video into the application data, then creates a project from it like
+    /// [`Engine::create_project`] does. The address is the one of a file or of a YouTube
+    /// video. An import in progress is cancelled.
     pub async fn create_project_from_url(
         &self,
         address: &str,
@@ -123,7 +125,8 @@ impl Engine {
         on_progress: impl Fn(ImportProgress),
     ) -> Result<(Download, Source, Option<String>), ProjectError> {
         let address = download::read_address(address)?;
-        let ffprobe = self.find_ffprobe().await?;
+        let tools = self.find_tools().await;
+        let ffprobe = tools.ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path;
         let (download, reference) = match address {
             Address::File(url) => {
                 let download = download::fetch(url, &self.data_dir, &on_progress).await?;
@@ -133,9 +136,10 @@ impl Engine {
                 let yt_dlp = youtube::find_yt_dlp(&self.search)
                     .await
                     .ok_or(ProjectError::YtDlpNotFound)?;
+                let ffmpeg = tools.ffmpeg.ok_or(ProjectError::FfmpegNotFound)?;
                 let download = youtube::fetch(
                     &yt_dlp.path,
-                    ffprobe.parent().unwrap_or(&ffprobe),
+                    &ffmpeg.path,
                     &self.search,
                     &link,
                     &self.data_dir,
@@ -151,16 +155,11 @@ impl Engine {
     }
 
     /// Stops the import in progress, if any, which then fails with
-    /// [`ProjectError::ImportCancelled`].
-    pub fn cancel_import(&self) {
-        self.current_import.lock().unwrap().take();
+    /// [`ProjectError::ImportCancelled`]. Returns whether there was one.
+    pub fn cancel_import(&self) -> bool {
+        let current = self.current_import.lock().unwrap().take();
+        current.is_some_and(|import| !import.is_closed())
     }
-
-    async fn find_ffprobe(&self) -> Result<PathBuf, ProjectError> {
-        let ffprobe = self.find_tools().await.ffprobe;
-        Ok(ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path)
-    }
-
     async fn find_tools(&self) -> Tools {
         let ffmpeg_path = self.settings.lock().unwrap().ffmpeg_path.clone();
         media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await

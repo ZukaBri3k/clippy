@@ -67,7 +67,7 @@ pub(super) fn video_link(url: &Url) -> Option<String> {
 /// Downloads the video at this link, given by [`video_link`], into the application data.
 pub(super) async fn fetch(
     yt_dlp: &Path,
-    ffmpeg_dir: &Path,
+    ffmpeg: &Path,
     search: &SearchPaths,
     link: &str,
     data_dir: &Path,
@@ -89,13 +89,10 @@ pub(super) async fn fetch(
         .args(["--format-sort", "vcodec:h264,res,acodec:aac"])
         .args(["--merge-output-format", "mp4"])
         .arg("--ffmpeg-location")
-        .arg(ffmpeg_dir)
+        .arg(ffmpeg)
         .args(["--output", "%(title).150B.%(ext)s"])
         .args(["--progress", "--newline", "--progress-template"])
-        .arg(format!(
-            "download:{PROGRESS}%(progress.downloaded_bytes)s \
-             %(progress.total_bytes,progress.total_bytes_estimate)s"
-        ))
+        .arg(format!("download:{PROGRESS}%(progress.downloaded_bytes)s"))
         .arg("--print")
         .arg(format!("before_dl:{TOTAL}%(filesize,filesize_approx)s"))
         .args(["--", link])
@@ -150,10 +147,11 @@ async fn run(mut command: Command, on_progress: &impl Fn(ImportProgress)) -> Res
         })
     );
     let status = child.wait().await.map_err(|error| error.to_string())?;
-    group.has_ended();
     if !status.success() {
+        // What yt-dlp had started may still run: `group` stops it.
         return Err(last_error.unwrap_or_else(|| status.to_string()));
     }
+    group.has_ended();
     on_progress(tally.progress());
     Ok(())
 }
@@ -191,11 +189,7 @@ impl Tally {
             self.total = bytes(total);
             return false;
         }
-        let Some(received) = line
-            .strip_prefix(PROGRESS)
-            .and_then(|values| values.split(' ').next())
-            .and_then(bytes)
-        else {
+        let Some(received) = line.strip_prefix(PROGRESS).and_then(bytes) else {
             return false;
         };
         if received < self.current {
@@ -227,8 +221,7 @@ impl ProcessGroup {
 impl Drop for ProcessGroup {
     fn drop(&mut self) {
         if let Some(id) = self.0.and_then(|id| i32::try_from(id).ok()) {
-            // SAFETY: only sends a signal. The group exists: its first process has not been
-            // waited for.
+            // SAFETY: only sends a signal, which does nothing when the group has ended.
             unsafe { libc::kill(-id, libc::SIGKILL) };
         }
     }

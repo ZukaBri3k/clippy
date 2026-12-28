@@ -14,6 +14,11 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "FFprobe est introuvable",
         text: "La vidéo ne peut pas être analysée sans FFprobe. L'onglet « Dépendances » explique comment l'installer.",
       };
+    case "ffmpegNotFound":
+      return {
+        title: "FFmpeg est introuvable",
+        text: "La vidéo YouTube ne peut pas être assemblée sans FFmpeg. L'onglet « Dépendances » explique comment l'installer.",
+      };
     case "fileNotFound":
       return {
         title: "Fichier introuvable",
@@ -37,7 +42,7 @@ export function describeProjectError(reason: unknown): ErrorText {
     case "invalidUrl":
       return {
         title: "Cette adresse n'est pas valide",
-        text: "Collez l'adresse complète du fichier vidéo. Elle doit commencer par https://.",
+        text: "Collez un lien YouTube, ou l'adresse complète d'un fichier vidéo. Elle doit commencer par https://.",
       };
     case "notAYoutubeVideo":
       return {
@@ -52,7 +57,7 @@ export function describeProjectError(reason: unknown): ErrorText {
     case "youtubeRefused":
       return {
         title: "Cette vidéo YouTube n'a pas pu être téléchargée",
-        text: `Elle est peut-être privée, supprimée ou réservée à certains spectateurs. Si d'autres vidéos échouent aussi, mettez yt-dlp à jour avec « brew upgrade yt-dlp ». Détail : ${error.reason}`,
+        text: `Aucun fichier n'a été conservé. Vérifiez votre connexion, et que la vidéo n'est ni privée ni supprimée. Si d'autres vidéos échouent aussi, mettez yt-dlp à jour avec « brew upgrade yt-dlp ». Détail : ${error.reason}`,
       };
     case "liveVideo":
       return {

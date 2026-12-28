@@ -43,6 +43,8 @@ pub struct RenderSettings {
 pub enum ProjectError {
     /// FFprobe, which reads the videos, is not installed.
     FfprobeNotFound,
+    /// FFmpeg, which assembles the YouTube videos, is not installed.
+    FfmpegNotFound,
     /// The video does not exist.
     FileNotFound,
     /// The file cannot be read, or is not a video.

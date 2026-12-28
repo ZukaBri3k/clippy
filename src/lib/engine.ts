@@ -127,6 +127,7 @@ export type ImportProgress =
 
 export type ProjectError =
   | { kind: "ffprobeNotFound" }
+  | { kind: "ffmpegNotFound" }
   | { kind: "fileNotFound" }
   | { kind: "unreadableVideo" }
   | { kind: "incompleteVideo" }

@@ -370,8 +370,8 @@ async fn a_youtube_video_is_downloaded_and_its_link_kept_as_the_reference() {
         &format!(
             "[ \"$link\" = '{YOUTUBE_LINK}' ] || exit 1\n\
              echo 'clippy-total 1000'\n\
-             echo 'clippy-progress 0 800'; echo 'clippy-progress 800 800'; sleep 0.2\n\
-             echo 'clippy-progress 100 200'; echo 'clippy-progress 200 200'\n\
+             echo 'clippy-progress 0'; echo 'clippy-progress 800'; sleep 0.2\n\
+             echo 'clippy-progress 100'; echo 'clippy-progress 200'\n\
              cp '{}' \"L'été.mp4\"",
             video.display()
         ),
@@ -481,7 +481,7 @@ async fn cancelling_a_youtube_download_stops_everything_it_has_started() {
         dir.path(),
         &format!(
             "echo part > v.mp4.part; (sleep 1; echo alive > '{}') &\n\
-             sleep 0.2; echo 'clippy-progress 10 800'; wait",
+             sleep 0.2; echo 'clippy-progress 10'; wait",
             survivor.display()
         ),
     );

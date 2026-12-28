@@ -43,8 +43,12 @@ function App() {
     ),
   );
 
+  // yt-dlp is left out: it is optional, and its absence is explained when it is needed.
   const missing = (dependencies.diagnostic?.checks ?? [])
-    .filter(({ status }) => status.state === "unavailable")
+    .filter(
+      ({ status, impact }) =>
+        status.state === "unavailable" && impact !== "youtubeUnavailable",
+    )
     .map(({ dependency }) => dependencyTexts[dependency].name);
 
   return (

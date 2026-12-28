@@ -50,7 +50,7 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 
 ## Importer une vidéo depuis une adresse
 
-Collez l'adresse directe d'un fichier vidéo, en `https://`, ou un lien YouTube. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
+Collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
 
 Un lien YouTube fonctionne aussi, si [yt-dlp](https://github.com/yt-dlp/yt-dlp) est installé (voir [Prérequis](#prérequis)). La vidéo est prise en H.264, donc en 1080p au maximum, et son lien est gardé comme référence du projet. Si les téléchargements se mettent à échouer, mettez yt-dlp à jour avec `brew upgrade yt-dlp` : il suit les changements de YouTube. N'importez que des vidéos que vous avez le droit d'utiliser.
 
