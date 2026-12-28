@@ -44,6 +44,20 @@ fn face(x: f64, height: f64) -> Face {
         top: 0.3,
         width,
         height,
+        mouth: Some(0.1),
+    }
+}
+
+/// Someone whose mouth opens and closes while `speaks`, about four times per second.
+fn speaker(x: f64, height: f64, time: f64, speaks: bool) -> Face {
+    let opening = if speaks {
+        0.1 * (time * 25.0).sin()
+    } else {
+        0.0
+    };
+    Face {
+        mouth: Some(0.1 + opening),
+        ..face(x, height)
     }
 }
 
@@ -233,6 +247,26 @@ async fn the_zone_stays_where_it_is_while_the_face_disappears() {
 }
 
 #[tokio::test]
+async fn the_zone_does_not_move_once_everybody_is_gone() {
+    // The larger person left first.
+    let faces = |image: &Image| {
+        let mut faces = vec![];
+        if image.time < 1.0 {
+            faces.push(face(0.75, 0.4));
+        }
+        if image.time < 2.0 {
+            faces.push(speaker(0.25, 0.15, image.time, true));
+        }
+        Ok(faces)
+    };
+    let (scene, _) = automatic(|output| generate_ramp(4.0, output), (0.0, 4.0), faces).await;
+
+    for centre in centres(&scene.generate(0).await.unwrap().path) {
+        assert_close(centre, 0.25);
+    }
+}
+
+#[tokio::test]
 async fn a_person_who_turns_away_for_a_moment_stays_the_main_one() {
     // Another person, smaller, is always there. The main one comes back a bit further.
     let faces = |image: &Image| {
@@ -351,11 +385,11 @@ async fn the_most_present_and_largest_face_is_followed_and_the_small_ones_are_ig
 }
 
 #[tokio::test]
-async fn another_face_is_followed_once_the_main_one_is_gone() {
+async fn another_face_is_followed_once_the_speaker_is_gone() {
     let faces = |image: &Image| {
         let mut faces = vec![face(0.7, 0.2)];
         if image.time < 1.6 {
-            faces.push(face(0.3, 0.4));
+            faces.push(speaker(0.3, 0.4, image.time, true));
         }
         Ok(faces)
     };
@@ -367,6 +401,148 @@ async fn another_face_is_followed_once_the_main_one_is_gone() {
     for (image, centre) in centres.iter().enumerate() {
         assert_close(*centre, if image < 48 { 0.3 } else { 0.7 });
     }
+}
+
+/// Checks who is shown: the position of a face, and the number of the image where the next
+/// one takes its place. `tolerance` is in images.
+#[track_caller]
+fn assert_passages(centres: &[f64], expected: &[(f64, usize)], tolerance: usize) {
+    let mut passages: Vec<(f64, usize)> = Vec::new();
+    for (image, centre) in centres.iter().enumerate() {
+        match passages.last_mut() {
+            Some((shown, end)) if (*shown - centre).abs() < 0.015 => *end = image + 1,
+            _ => passages.push((*centre, image + 1)),
+        }
+    }
+    let matches = passages.len() == expected.len()
+        && passages.iter().zip(expected).all(|(found, expected)| {
+            (found.0 - expected.0).abs() < 0.015 && found.1.abs_diff(expected.1) <= tolerance
+        });
+    assert!(matches, "{passages:?} au lieu de {expected:?}");
+}
+
+#[tokio::test]
+async fn the_zone_goes_to_the_person_who_speaks_in_a_clean_cut() {
+    // The one on the right is larger, but listens first.
+    let faces = |image: &Image| {
+        let left = !(2.0..4.0).contains(&image.time);
+        Ok(vec![
+            speaker(0.25, 0.25, image.time, left),
+            speaker(0.75, 0.3, image.time, !left),
+        ])
+    };
+    let (scene, _) = automatic(|output| generate_ramp(6.0, output), (0.0, 6.0), faces).await;
+
+    let centres = centres(&scene.generate(0).await.unwrap().path);
+
+    // No image shows a zone between the two.
+    assert_passages(&centres, &[(0.25, 60), (0.75, 120), (0.25, 180)], 8);
+}
+
+/// The sound is heard during the first half of each period of 0.8 s, unless there is none.
+fn generate_ramp_with_pulses(output: PathBuf) -> PathBuf {
+    generate(
+        &format!(
+            "-f lavfi -i color=s=640x360:r=25:d=4 \
+             -f lavfi -i aevalsrc=0.5*sin(2764*t)*lt(mod(t\\,0.8)\\,0.4):d=4 -vf {RAMP} \
+             -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac"
+        ),
+        output,
+    )
+}
+
+#[tokio::test]
+async fn the_lips_that_move_with_the_sound_are_those_of_the_speaker() {
+    // The one on the right is a bit larger, but chews during the silences.
+    let faces = |image: &Image| {
+        let heard = image.time % 0.8 < 0.4;
+        Ok(vec![
+            speaker(0.25, 0.25, image.time, heard),
+            speaker(0.75, 0.3, image.time, !heard),
+        ])
+    };
+    let (scene, _) = automatic(generate_ramp_with_pulses, (0.0, 4.0), faces).await;
+    let shown = centres(&scene.generate(0).await.unwrap().path);
+    assert_passages(&shown, &[(0.25, 120)], 0);
+
+    // Without any sound, only the faces decide.
+    let (scene, _) = automatic(|output| generate_ramp(4.0, output), (0.0, 4.0), faces).await;
+    let shown = centres(&scene.generate(0).await.unwrap().path);
+    assert_passages(&shown, &[(0.75, 120)], 0);
+}
+
+#[tokio::test]
+async fn a_face_that_is_badly_seen_does_not_pass_for_the_speaker() {
+    // Someone in profile is found in one image out of two, with lips that are never the same.
+    let faces = |image: &Image| {
+        let number = (image.time * 30.0).round() as usize;
+        let mut faces = vec![speaker(0.25, 0.3, image.time, true)];
+        if number.is_multiple_of(2) {
+            let mouth = Some(if number.is_multiple_of(4) { 0.0 } else { 0.3 });
+            faces.push(Face {
+                mouth,
+                ..face(0.75, 0.3)
+            });
+        }
+        Ok(faces)
+    };
+    let (scene, _) = automatic(|output| generate_ramp(3.0, output), (0.0, 3.0), faces).await;
+    let shown = centres(&scene.generate(0).await.unwrap().path);
+    assert_passages(&shown, &[(0.25, 90)], 0);
+}
+
+#[tokio::test]
+async fn two_people_who_fit_in_the_zone_are_shown_together() {
+    let faces = |image: &Image| {
+        let left = image.time % 3.0 < 1.5;
+        Ok(vec![
+            speaker(0.42, 0.2, image.time, left),
+            speaker(0.58, 0.2, image.time, !left),
+        ])
+    };
+    let (scene, _) = automatic(|output| generate_ramp(4.5, output), (0.0, 4.5), faces).await;
+    let shown = centres(&scene.generate(0).await.unwrap().path);
+    assert_passages(&shown, &[(0.5, 135)], 0);
+}
+
+#[tokio::test]
+async fn no_passage_is_shorter_than_a_second() {
+    // The second person is alone in the image, but for 0.7 s only.
+    let faces = |image: &Image| {
+        let x = match image.time {
+            ..2.0 => 0.2,
+            2.0..2.7 => 0.8,
+            _ => 0.5,
+        };
+        Ok(vec![speaker(x, 0.3, image.time, true)])
+    };
+    let (scene, _) = automatic(|output| generate_ramp(4.5, output), (0.0, 4.5), faces).await;
+
+    let centres = centres(&scene.generate(0).await.unwrap().path);
+
+    let passages: Vec<usize> = centres
+        .chunk_by(|a, b| (a - b).abs() < 0.1)
+        .map(<[f64]>::len)
+        .collect();
+    assert!(
+        passages.len() == 2 && passages.iter().all(|images| *images >= 30),
+        "{passages:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_short_reaction_does_not_change_the_framing() {
+    // The speaker is quiet in the meantime.
+    let faces = |image: &Image| {
+        let reaction = (2.0..2.6).contains(&image.time);
+        Ok(vec![
+            speaker(0.25, 0.3, image.time, !reaction),
+            speaker(0.75, 0.3, image.time, reaction),
+        ])
+    };
+    let (scene, _) = automatic(|output| generate_ramp(4.5, output), (0.0, 4.5), faces).await;
+    let shown = centres(&scene.generate(0).await.unwrap().path);
+    assert_passages(&shown, &[(0.25, 135)], 0);
 }
 
 fn data_dir(scene: &Scene) -> PathBuf {

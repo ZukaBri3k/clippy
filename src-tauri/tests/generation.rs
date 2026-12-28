@@ -10,8 +10,8 @@ use std::process::Command;
 
 use clippy_lib::engine::{Engine, GenerationError, ProjectError, SearchPaths};
 use common::{
-    Scene, create_project, draft, files, find_tool, generate, generate_clip, generate_video,
-    open_engine, set_position,
+    Scene, add_manual_clip, create_project, draft, files, find_tool, generate, generate_clip,
+    generate_video, open_engine, set_position,
 };
 use tempfile::TempDir;
 
@@ -157,8 +157,8 @@ fn generate_landmarks(output: PathBuf) -> PathBuf {
 async fn the_cut_falls_on_the_requested_times() {
     let scene = Scene::new(generate_landmarks, 1.0, 2.0).await;
     let id = &scene.project.id;
-    scene.engine.add_clip(id, draft("", 0.5, 1.5)).unwrap();
-    let project = scene.engine.add_clip(id, draft("", 1.5, 2.5)).unwrap();
+    add_manual_clip(&scene.engine, id, draft("", 0.5, 1.5));
+    let project = add_manual_clip(&scene.engine, id, draft("", 1.5, 2.5));
     let scene = Scene { project, ..scene };
 
     // Exactly the grey part: neither the image before nor the one after.
@@ -308,10 +308,7 @@ async fn the_export_shows_the_zone_chosen_by_the_framing() {
 #[tokio::test]
 async fn each_export_shows_the_zone_chosen_for_its_clip() {
     let scene = Scene::new(|output| generate_bars(640, "1", output), 0.0, 0.4).await;
-    let project = scene
-        .engine
-        .add_clip(&scene.project.id, draft("La fin", 0.0, 0.4))
-        .unwrap();
+    let project = add_manual_clip(&scene.engine, &scene.project.id, draft("La fin", 0.0, 0.4));
     let scene = Scene { project, ..scene };
     set_position(&scene, 0, 0.0);
     set_position(&scene, 1, 1.0);
@@ -395,7 +392,7 @@ async fn an_export_is_named_after_the_position_and_the_title() {
     let long = "très ".repeat(40);
     let mut project = scene.project.clone();
     for title in ["  L'ÉTÉ à Nîmes : 100 % cœur ! ", "../../etc", "🎉", &long] {
-        project = scene.engine.add_clip(id, draft(title, 0.0, 0.2)).unwrap();
+        project = add_manual_clip(&scene.engine, id, draft(title, 0.0, 0.2));
     }
     let scene = Scene { project, ..scene };
 
@@ -462,7 +459,7 @@ async fn special_characters_in_the_paths_change_nothing() {
     let video = generate_video(folder.join("-i l'accroche.mp4"));
     let id = engine.create_project(&video).await.unwrap().id;
     engine.set_destination(&id, &exports).unwrap();
-    let project = engine.add_clip(&id, draft("L'été", 0.0, 0.2)).unwrap();
+    let project = add_manual_clip(&engine, &id, draft("L'été", 0.0, 0.2));
 
     let export = generate_clip(&engine, &project, 0).await.unwrap();
 
@@ -540,7 +537,7 @@ async fn a_destination_and_ffmpeg_are_required() {
     let app_data = dir.path().join("data");
     let engine = open_engine(&app_data);
     let id = create_project(&engine, dir.path()).await;
-    let project = engine.add_clip(&id, draft("Le but", 0.0, 0.2)).unwrap();
+    let project = add_manual_clip(&engine, &id, draft("Le but", 0.0, 0.2));
 
     assert_eq!(
         generate_clip(&engine, &project, 0).await,

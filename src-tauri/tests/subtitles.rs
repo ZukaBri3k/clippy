@@ -13,7 +13,10 @@ use clippy_lib::engine::{
     ClipDraft, Dependency, Engine, Export, GenerationError, JobState, Language, Problem, Progress,
     Project, SearchPaths, SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
 };
-use common::{create_project, files, find_tool, generate, generate_clip, open_engine, write_model};
+use common::{
+    add_manual_clip, create_project, files, find_tool, generate, generate_clip, open_engine,
+    write_model,
+};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -153,7 +156,7 @@ impl Scene {
             start,
             end,
         };
-        engine.add_clip(&id, draft).unwrap();
+        add_manual_clip(&engine, &id, draft);
         let project = set_enabled(&engine, &id, true);
         Self {
             engine,
@@ -983,7 +986,7 @@ async fn the_text_is_chosen_for_each_clip_of_a_batch() {
         start: 1.0,
         end: 2.0,
     };
-    let project = scene.engine.add_clip(id, draft).unwrap();
+    let project = add_manual_clip(&scene.engine, id, draft);
     let clips: Vec<String> = project.clips.iter().map(|clip| clip.id.clone()).collect();
 
     scene.engine.generate_clips(id, &clips).await.unwrap();
@@ -1037,7 +1040,7 @@ async fn without_transcription_the_transcript_is_used_where_it_covers_the_clip()
         start: 0.0,
         end: 1.0,
     };
-    let project = scene.engine.add_clip(id, draft).unwrap();
+    let project = add_manual_clip(&scene.engine, id, draft);
     let clips: Vec<String> = project.clips.iter().map(|clip| clip.id.clone()).collect();
     let before = files(&scene.exports);
     assert_eq!(
@@ -1223,7 +1226,7 @@ async fn the_real_model_transcribes_french_and_shows_nothing_over_a_silence() {
         start: 0.0,
         end: 1.5,
     };
-    let project = scene.engine.add_clip(&scene.project.id, silence).unwrap();
+    let project = add_manual_clip(&scene.engine, &scene.project.id, silence);
     for language in [Language::French, Language::English] {
         let subtitles = SubtitleSettings {
             enabled: true,

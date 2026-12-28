@@ -75,8 +75,8 @@ export type Clip = {
   framing: ClipFraming;
 };
 
-/** How the zone of a clip is placed: it stays at the chosen position, or it follows the main
- * face. */
+/** How the zone of a clip is placed: it stays at the chosen position, or it shows the
+ * person who speaks. */
 export type FramingMode = "manual" | "automatic";
 
 /** Which part of the image the export keeps. */

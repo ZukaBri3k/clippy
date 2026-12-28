@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::source::Source;
+
 const CENTRED: f64 = 0.5;
 
 /// Width of the zone that is kept, compared with its height.
@@ -22,21 +24,25 @@ pub struct Framing {
 pub enum FramingMode {
     /// The zone stays at the position chosen by the user.
     Manual,
-    /// The zone follows the main face. It stays at the position chosen by the user in the
+    /// The zone shows the person who speaks. It stays at the position chosen by the user in the
     /// shots without any face.
     Automatic,
 }
 
-impl Default for Framing {
-    fn default() -> Self {
+impl Framing {
+    /// The one of a new clip: automatic, unless the zone cannot move in the source.
+    pub(super) fn new(source: &Source) -> Self {
+        let mode = if source.is_wider_than_zone() {
+            FramingMode::Automatic
+        } else {
+            FramingMode::Manual
+        };
         Self {
-            mode: FramingMode::Manual,
+            mode,
             position: CENTRED,
         }
     }
-}
 
-impl Framing {
     /// Beyond its limits, the zone stops at the edge of the image.
     pub(super) fn within_image(self) -> Self {
         Self {

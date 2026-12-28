@@ -171,8 +171,8 @@ impl Project {
         self.check(&draft)?;
         let id = uuid::Uuid::new_v4().to_string();
         let title = self.default_title(self.clips.len());
-        self.clips
-            .push(draft.into_clip(id, title, Framing::default()));
+        let framing = Framing::new(&self.source);
+        self.clips.push(draft.into_clip(id, title, framing));
         Ok(())
     }
 
@@ -238,10 +238,11 @@ impl Project {
             self.measures.clips.clear();
         }
         let first = self.clips.len();
+        let framing = Framing::new(&self.source);
         self.clips.extend(drafts.into_iter().map(|draft| {
             // Named below, once the titles of all the clips are known.
             let id = uuid::Uuid::new_v4().to_string();
-            draft.into_clip(id, String::new(), Framing::default())
+            draft.into_clip(id, String::new(), framing)
         }));
         for index in first..self.clips.len() {
             if self.clips[index].title.is_empty() {

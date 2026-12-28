@@ -10,7 +10,7 @@ use clippy_lib::engine::{
     ClipMeasure, Engine, ImportMode, JobState, Language, Measures, Project, Step, SubtitleSettings,
     SubtitleStyle, Transcriber, Transcription, Word,
 };
-use common::{draft, generate_video, open_engine};
+use common::{add_manual_clip, draft, generate_video, open_engine};
 use tempfile::TempDir;
 
 /// How long each transcription takes.
@@ -53,8 +53,8 @@ impl Scene {
         std::fs::create_dir(&exports).unwrap();
         let id = engine.create_project(&video).await.unwrap().id;
         engine.set_destination(&id, &exports).unwrap();
-        engine.add_clip(&id, draft("Un", 0.0, 0.5)).unwrap();
-        engine.add_clip(&id, draft("Deux", 0.5, 1.0)).unwrap();
+        add_manual_clip(&engine, &id, draft("Un", 0.0, 0.5));
+        add_manual_clip(&engine, &id, draft("Deux", 0.5, 1.0));
         let project = set_subtitles(&engine, &id, true);
         Self {
             engine,
@@ -145,7 +145,7 @@ async fn the_time_spent_in_the_queue_is_not_counted() {
 
     // Nor is the time a whole batch waits for the previous one.
     let third = draft("Trois", 1.0, 1.5);
-    let project = scene.engine.add_clip(&scene.project.id, third).unwrap();
+    let project = add_manual_clip(&scene.engine, &scene.project.id, third);
     let others = [ids[1].clone(), project.clips[2].id.clone()];
     let start = Instant::now();
     tokio::join!(scene.generate(&ids[..1]), scene.generate(&others));
@@ -255,7 +255,7 @@ async fn a_removed_clip_leaves_no_measure() {
     assert_eq!(scene.measures().clips, []);
 
     // The clips of a list that is replaced are removed too.
-    let project = scene.engine.add_clip(id, draft("Trois", 0.0, 0.5)).unwrap();
+    let project = add_manual_clip(&scene.engine, id, draft("Trois", 0.0, 0.5));
     scene.generate(&[project.clips[0].id.clone()]).await;
     assert_eq!(scene.measures().clips.len(), 1);
     let list = r#"{"clips": [{"start": 0, "end": 1}]}"#;
