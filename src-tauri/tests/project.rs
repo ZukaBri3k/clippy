@@ -271,6 +271,56 @@ fn project_file(app_data: &Path) -> PathBuf {
     files.into_iter().next().unwrap()
 }
 
+/// The files are copied from what version 0.1.0 wrote: they must not follow the code when
+/// the format changes, since installing a new version keeps the data of the previous one.
+#[test]
+fn a_project_created_by_version_0_1_0_is_still_restored() {
+    let app_data = TempDir::new().unwrap();
+    let id = "66257119-6786-4cfe-a73d-a018cc304221";
+    std::fs::create_dir(app_data.path().join("projects")).unwrap();
+    std::fs::write(
+        app_data.path().join("last-project.json"),
+        format!(r#"{{ "id": "{id}" }}"#),
+    )
+    .unwrap();
+    std::fs::write(
+        app_data.path().join(format!("projects/{id}.json")),
+        r#"{
+  "version": 1,
+  "project": {
+    "id": "66257119-6786-4cfe-a73d-a018cc304221",
+    "source": {
+      "path": "/Users/moi/Movies/L'été à la plage.mp4",
+      "duration": 2349.2,
+      "width": 1920,
+      "height": 1080,
+      "frameRate": 25.0,
+      "hasAudio": true,
+      "hdr": false
+    }
+  }
+}"#,
+    )
+    .unwrap();
+
+    let project = open_engine(app_data.path())
+        .last_project()
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(project.id, id);
+    let source = project.source;
+    assert_eq!(
+        source.path,
+        Path::new("/Users/moi/Movies/L'été à la plage.mp4")
+    );
+    assert_eq!(source.duration, 2349.2);
+    assert_eq!((source.width, source.height), (1920, 1080));
+    assert_eq!(source.frame_rate, 25.0);
+    assert!(source.has_audio);
+    assert!(!source.hdr);
+}
+
 #[tokio::test]
 async fn a_project_that_cannot_be_restored_is_reported_and_left_untouched() {
     let dir = TempDir::new().unwrap();
