@@ -20,16 +20,20 @@ export function FramingZone({
   framing: Framing;
   onClick: () => void;
 }) {
-  const drag = useRef<{ x: number; framing: number; moved: boolean } | null>(
+  const drag = useRef<{ x: number; position: number; moved: boolean } | null>(
     null,
   );
-  const zone = keptZone(source, framing.value);
+  const zone = keptZone(source, framing.position);
   const percent = (fraction: number) => `${fraction * 100}%`;
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, framing: framing.value, moved: false };
+    drag.current = {
+      x: event.clientX,
+      position: framing.position,
+      moved: false,
+    };
   }
 
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -40,7 +44,7 @@ export function FramingZone({
     if (!start.moved && Math.abs(distance) < DRAG_THRESHOLD) return;
     start.moved = true;
     const travel = image.clientWidth * (1 - zone.width);
-    framing.move(start.framing + distance / travel);
+    framing.move(start.position + distance / travel);
   }
 
   function onPointerUp() {
@@ -82,12 +86,14 @@ export function FramingControls({
   /** The zone is shown over the image. */
   hasPreview: boolean;
 }) {
-  const { value, adjustable, move, save } = framing;
-  const percentage = Math.round(value * 100);
+  const { clip, position, adjustable, move, save } = framing;
+  const percentage = Math.round(position * 100);
   return (
     <div className="flex flex-col gap-1 border-t pt-3">
       <div className="flex items-center gap-3">
-        <Label htmlFor="framing">Cadrage</Label>
+        <Label htmlFor="framing" className="shrink-0">
+          Cadrage du clip
+        </Label>
         <input
           id="framing"
           type="range"
@@ -97,7 +103,7 @@ export function FramingControls({
           min={0}
           max={1}
           step={0.01}
-          value={adjustable ? value : CENTRED}
+          value={adjustable ? position : CENTRED}
           disabled={!adjustable}
           onChange={(event) => move(event.target.valueAsNumber)}
           onPointerUp={() => void save()}
@@ -107,7 +113,7 @@ export function FramingControls({
         <Button
           variant="outline"
           size="sm"
-          disabled={!adjustable || value === CENTRED}
+          disabled={!adjustable || position === CENTRED}
           onClick={() => {
             move(CENTRED);
             void save();
@@ -116,12 +122,27 @@ export function FramingControls({
           Recentrer
         </Button>
       </div>
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 text-sm font-medium break-words">
+          {clip?.title}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!adjustable || framing.isCommon}
+          onClick={() => void framing.applyToAll()}
+        >
+          Appliquer à tous les clips
+        </Button>
+      </div>
       <p id="framing-help" className="text-sm text-muted-foreground">
-        {!adjustable
+        {!framing.wideEnough
           ? "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."
-          : hasPreview
-            ? "La zone claire est conservée dans tous les clips du projet. Faites-la glisser pour recentrer le sujet."
-            : "Position de la zone conservée dans tous les clips du projet, de gauche à droite."}
+          : !clip
+            ? "Ajoutez un clip pour régler son cadrage."
+            : hasPreview
+              ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
+              : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
     </div>
   );

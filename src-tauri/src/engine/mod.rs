@@ -7,6 +7,7 @@ mod diagnostic;
 mod download;
 mod exchange;
 mod export;
+mod framing;
 mod generation;
 mod measures;
 mod media_tools;
@@ -38,6 +39,7 @@ use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
+pub use framing::{Framing, FramingMode};
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
@@ -324,13 +326,16 @@ impl Engine {
         })
     }
 
-    /// Moves the zone of the image kept by every export of the project, from 0 (left) to
-    /// 1 (right). Beyond these limits, the zone stops at the edge of the image.
-    pub fn set_framing(&self, project_id: &str, framing: f64) -> Result<Project, ProjectError> {
-        self.update_project(project_id, |project| {
-            project.render_settings.framing = framing.clamp(0.0, 1.0);
-            Ok(())
-        })
+    /// Chooses which part of the image is kept by the exports of these clips. The position
+    /// goes from 0 (left) to 1 (right): beyond, the zone stops at the edge of the image.
+    /// Nothing changes when one of the clips does not exist.
+    pub fn set_framing(
+        &self,
+        project_id: &str,
+        clip_ids: &[String],
+        framing: Framing,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.set_framing(clip_ids, framing))
     }
 
     /// Chooses whether the clips have subtitles, the language spoken in them and the

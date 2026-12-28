@@ -10,6 +10,7 @@ import {
   type Project,
   type SubtitleSettings,
 } from "@/lib/engine";
+import { isSameFraming } from "@/lib/framing";
 import { describeGenerationError } from "@/lib/generation-texts";
 import type { ErrorText } from "@/lib/project-texts";
 
@@ -22,7 +23,7 @@ export const isSameDefinition = (job: Job, clip: Clip, project: Project) =>
   job.clip.title === clip.title &&
   job.clip.start === clip.start &&
   job.clip.end === clip.end &&
-  job.settings.framing === project.renderSettings.framing &&
+  isSameFraming(job.clip.framing, clip.framing) &&
   haveSameSubtitles(job.settings.subtitles, project.renderSettings.subtitles) &&
   (!job.settings.subtitles.enabled ||
     job.transcriptId === (project.transcript?.id ?? null));

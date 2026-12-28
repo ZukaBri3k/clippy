@@ -11,7 +11,7 @@ use std::process::Command;
 use clippy_lib::engine::{Engine, GenerationError, ProjectError, SearchPaths};
 use common::{
     Scene, create_project, draft, files, find_tool, generate, generate_clip, generate_video,
-    open_engine,
+    open_engine, set_position,
 };
 use tempfile::TempDir;
 
@@ -28,21 +28,6 @@ async fn the_destination_is_kept_with_the_project() {
     let project = engine.set_destination(&id, &exports).unwrap();
 
     assert_eq!(project.render_settings.destination, Some(exports));
-    assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
-}
-
-#[tokio::test]
-async fn the_framing_is_centred_at_first_and_kept_with_the_project() {
-    let dir = TempDir::new().unwrap();
-    let app_data = dir.path().join("data");
-    let engine = open_engine(&app_data);
-    let id = create_project(&engine, dir.path()).await;
-    let created = engine.last_project().unwrap().unwrap();
-    assert_eq!(created.render_settings.framing, 0.5);
-
-    let project = engine.set_framing(&id, 0.2).unwrap();
-
-    assert_eq!(project.render_settings.framing, 0.2);
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
 }
 
@@ -303,10 +288,7 @@ async fn the_export_shows_the_zone_chosen_by_the_framing() {
             (-3.0, (0, 106)),
             (7.0, (973, 1079)),
         ] {
-            scene
-                .engine
-                .set_framing(&scene.project.id, framing)
-                .unwrap();
+            set_position(&scene, 0, framing);
             let export = scene.generate(0).await.unwrap().path;
             let (first, last) = white_columns(&export);
             assert!(
@@ -324,15 +306,31 @@ async fn the_export_shows_the_zone_chosen_by_the_framing() {
 }
 
 #[tokio::test]
+async fn each_export_shows_the_zone_chosen_for_its_clip() {
+    let scene = Scene::new(|output| generate_bars(640, "1", output), 0.0, 0.4).await;
+    let project = scene
+        .engine
+        .add_clip(&scene.project.id, draft("La fin", 0.0, 0.4))
+        .unwrap();
+    let scene = Scene { project, ..scene };
+    set_position(&scene, 0, 0.0);
+    set_position(&scene, 1, 1.0);
+
+    let left = scene.generate(0).await.unwrap().path;
+    let right = scene.generate(1).await.unwrap().path;
+
+    // The bar of the left edge of the source, then the one of its right edge.
+    assert_eq!(white_columns(&left).0, 0);
+    assert_eq!(white_columns(&right).1, 1079);
+}
+
+#[tokio::test]
 async fn an_image_that_is_not_wider_than_the_zone_ignores_the_framing() {
     for width in [240, 360] {
         let video = |output| generate_square(width, 640, "1", output);
         let scene = Scene::new(video, 0.0, 0.4).await;
         for framing in [0.0, 1.0] {
-            scene
-                .engine
-                .set_framing(&scene.project.id, framing)
-                .unwrap();
+            set_position(&scene, 0, framing);
             let export = scene.generate(0).await.unwrap().path;
             let (first, last) = white_columns(&export);
             assert!(((first + last) / 2).abs_diff(540) <= 8, "{width} : {first}");

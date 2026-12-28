@@ -72,9 +72,17 @@ export type Clip = {
   /** In seconds from the beginning of the source. */
   start: number;
   end: number;
+  framing: ClipFraming;
 };
 
-export type ClipDraft = Omit<Clip, "id">;
+/** Which part of the image the export keeps. */
+export type ClipFraming = {
+  mode: "manual";
+  /** Where the 9:16 zone stands, from 0 (left) to 1 (right). */
+  position: number;
+};
+
+export type ClipDraft = Omit<Clip, "id" | "framing">;
 
 export type ClipField = "start" | "end";
 
@@ -152,8 +160,6 @@ export type Project = {
   renderSettings: {
     /** The folder that receives the exports. */
     destination: string | null;
-    /** Where the 9:16 zone that is kept stands, from 0 (left) to 1 (right). */
-    framing: number;
     subtitles: SubtitleSettings;
   };
   /** As they were when the project was read: `projectMeasures` gives the current ones. */
@@ -384,9 +390,12 @@ export const exportClips = (projectId: string, path: string) =>
 export const setDestination = (projectId: string, path: string) =>
   invoke<Project>("set_destination", { projectId, path });
 
-/** Rejects with a `ProjectError`. */
-export const setFraming = (projectId: string, framing: number) =>
-  invoke<Project>("set_framing", { projectId, framing });
+/** Changes all these clips, or none. Rejects with a `ProjectError`. */
+export const setFraming = (
+  projectId: string,
+  clipIds: string[],
+  framing: ClipFraming,
+) => invoke<Project>("set_framing", { projectId, clipIds, framing });
 
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>

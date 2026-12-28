@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::framing::Framing;
+
 /// The definition of one extract of the source.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -10,6 +12,7 @@ pub struct Clip {
     /// In seconds from the beginning of the source.
     pub start: f64,
     pub end: f64,
+    pub framing: Framing,
 }
 
 /// What the user enters to add or modify a clip.
@@ -63,7 +66,7 @@ impl ClipDraft {
     }
 
     /// `default_title` replaces an empty title.
-    pub(super) fn into_clip(self, id: String, default_title: String) -> Clip {
+    pub(super) fn into_clip(self, id: String, default_title: String, framing: Framing) -> Clip {
         let title = match self.title.trim() {
             "" => default_title,
             title => title.to_owned(),
@@ -73,6 +76,7 @@ impl ClipDraft {
             title,
             start: self.start,
             end: self.end,
+            framing,
         }
     }
 }

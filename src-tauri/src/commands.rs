@@ -8,8 +8,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Measures,
-    Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
+    ClipDraft, Diagnostic, Engine, Framing, GenerationError, ImportMode, ImportProgress, Job,
+    Measures, Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -194,9 +194,10 @@ pub async fn set_destination(
 pub async fn set_framing(
     engine: State<'_, Engine>,
     project_id: String,
-    framing: f64,
+    clip_ids: Vec<String>,
+    framing: Framing,
 ) -> Result<Project, ProjectError> {
-    engine.set_framing(&project_id, framing)
+    engine.set_framing(&project_id, &clip_ids, framing)
 }
 
 #[tauri::command]
