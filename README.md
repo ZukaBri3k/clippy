@@ -69,9 +69,13 @@ Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depui
 
 `start` et `end` sont en secondes. `version` et `title` sont facultatifs, de même que `source`, un texte purement informatif. Les autres champs sont ignorés. À la moindre erreur, rien n'est importé et toutes les erreurs sont affichées.
 
-## Générer un clip
+## Générer les clips
 
-Choisissez le dossier de destination du projet, puis « Générer » sur la ligne d'un clip. Le résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, cadré au centre et sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
+Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
+
+Les clips sont traités un par un, et vous pouvez continuer à les modifier : chacun est généré tel qu'il était au lancement. Si l'un échoue, les autres se terminent, et son journal technique est affiché sur sa ligne.
+
+Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, cadré au centre et sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination. Si l'application est fermée à ce moment-là, ce dossier reste et peut être supprimé.
 

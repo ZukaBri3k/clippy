@@ -1,5 +1,9 @@
 import type { GenerationError, Progress } from "@/lib/engine";
-import { describeProjectError, type ErrorText } from "@/lib/project-texts";
+import {
+  describeClipFieldError,
+  describeProjectError,
+  type ErrorText,
+} from "@/lib/project-texts";
 
 export function describeProgress(progress: Progress): string {
   switch (progress.step) {
@@ -21,10 +25,34 @@ export function describeGenerationError(reason: unknown): ErrorText {
   switch (error.kind) {
     case "project":
       return describeProjectError(error.error);
+    case "nothingToGenerate":
+      return {
+        title: "Aucun clip n'est sélectionné",
+        text: "Cochez au moins un clip à générer.",
+      };
+    case "alreadyLaunched":
+      return {
+        title: "Un de ces clips est déjà en cours de génération",
+        text: "Attendez qu'il soit terminé. Aucun autre clip n'a été lancé.",
+      };
+    case "invalidClips":
+      return {
+        title:
+          error.clips.length === 1
+            ? "Un clip doit être corrigé"
+            : `${error.clips.length} clips doivent être corrigés`,
+        text: [
+          "Aucun clip n'a été lancé. Corrigez les clips suivants, ou décochez-les :",
+          ...error.clips.map(
+            ({ title, errors }) =>
+              `« ${title} » : ${errors.map(describeClipFieldError).join(" ")}`,
+          ),
+        ].join("\n"),
+      };
     case "ffmpegUnavailable":
       return {
         title: "FFmpeg est indisponible",
-        text: "Le clip ne peut pas être généré sans FFmpeg et FFprobe, en version 8 ou plus. L'onglet « Dépendances » explique comment les installer.",
+        text: "Rien ne peut être généré sans FFmpeg et FFprobe, en version 8 ou plus, avec les encodeurs libx264 et AAC. L'onglet « Dépendances » explique comment les installer.",
       };
     case "sourceNotFound":
       return {
@@ -49,12 +77,12 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "renderFailed":
       return {
         title: "FFmpeg n'a pas pu produire le clip",
-        text: `Aucun fichier n'a été créé. Vérifiez l'espace disponible sur votre disque, puis réessayez. Détail : ${error.log}`,
+        text: "Aucun fichier n'a été créé. Vérifiez l'espace disponible sur votre disque, puis réessayez.",
       };
     case "invalidExport":
       return {
         title: "Le clip produit n'est pas conforme",
-        text: `Il a été supprimé. Réessayez. Détail : ${error.log}`,
+        text: "Il a été supprimé. Réessayez.",
       };
   }
 }

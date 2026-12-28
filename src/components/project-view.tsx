@@ -8,7 +8,7 @@ import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { useGeneration } from "@/hooks/use-generation";
+import type { Generation } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
 import type { Project } from "@/lib/engine";
@@ -28,7 +28,7 @@ export function ProjectView({
   generation,
   dragging,
 }: ReturnType<typeof useProject> & {
-  generation: ReturnType<typeof useGeneration>;
+  generation: Generation;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
@@ -134,7 +134,7 @@ function Workspace({
   generation,
 }: {
   project: Project;
-  generation: ReturnType<typeof useGeneration>;
+  generation: Generation;
 } & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
   const player = usePlayer(project.source);
   return (

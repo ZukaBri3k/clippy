@@ -1,43 +1,58 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { generateClip, type Export, type Progress } from "@/lib/engine";
+import { followJobs, generateClips, type Job } from "@/lib/engine";
 import { describeGenerationError } from "@/lib/generation-texts";
 import type { ErrorText } from "@/lib/project-texts";
 
-export type GenerationState =
-  | { status: "running"; progress: Progress }
-  | { status: "done"; export: Export }
-  | { status: "failed"; error: ErrorText };
+export const isActive = (job: Job | undefined) =>
+  job?.state.status === "waiting" || job?.state.status === "running";
 
-/** The last generation of each clip since the application started. It belongs to the
- * whole application, so that changing view does not lose it. */
+/** The clips being generated and the ones to generate. It belongs to the whole
+ * application, so that changing view does not lose it. The engine keeps the jobs: they are
+ * all found again when the interface is reloaded. */
 export function useGeneration() {
-  const [states, setStates] = useState<Record<string, GenerationState>>({});
-  const [running, setRunning] = useState(false);
-  const busy = useRef(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  /** Why the last batch was refused. */
+  const [error, setError] = useState<ErrorText | null>(null);
+  /** Every clip is selected until the user leaves it out, new ones included. */
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
 
-  const generate = useCallback(async (projectId: string, clipId: string) => {
-    // Only one clip is generated at a time.
-    if (busy.current) return;
-    busy.current = true;
-    setRunning(true);
-    const set = (state: GenerationState) =>
-      setStates((states) => ({ ...states, [clipId]: state }));
-    set({ status: "running", progress: { step: "preparation" } });
+  useEffect(() => {
+    followJobs(setJobs).catch((reason) =>
+      setError(describeGenerationError(reason)),
+    );
+  }, []);
+
+  const generate = useCallback(async (projectId: string, clipIds: string[]) => {
+    setError(null);
     try {
-      const result = await generateClip(projectId, clipId, (progress) => {
-        // A message can arrive after the result.
-        if (busy.current) set({ status: "running", progress });
-      });
-      busy.current = false;
-      set({ status: "done", export: result });
+      await generateClips(projectId, clipIds);
     } catch (reason) {
-      busy.current = false;
-      set({ status: "failed", error: describeGenerationError(reason) });
-    } finally {
-      setRunning(false);
+      setError(describeGenerationError(reason));
     }
   }, []);
 
-  return { states, running, generate };
+  const select = useCallback((clipIds: string[], selected: boolean) => {
+    setLeftOut((current) => {
+      const next = new Set(current);
+      for (const id of clipIds) {
+        if (selected) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }, []);
+
+  return {
+    /** The last job of a clip, if it was launched since the application started. */
+    jobOf: (clipId: string) => jobs.find((job) => job.clip.id === clipId),
+    /** How many clips are not over, whatever their project. */
+    remaining: jobs.filter(isActive).length,
+    error,
+    generate,
+    isSelected: (clipId: string) => !leftOut.has(clipId),
+    select,
+  };
 }
+
+export type Generation = ReturnType<typeof useGeneration>;

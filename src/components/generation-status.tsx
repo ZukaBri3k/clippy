@@ -1,16 +1,46 @@
 import { useState } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, Clock, TriangleAlert } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { GenerationState } from "@/hooks/use-generation";
-import type { Export } from "@/lib/engine";
-import { describeProgress } from "@/lib/generation-texts";
+import type { Clip, Export, Job } from "@/lib/engine";
+import {
+  describeGenerationError,
+  describeProgress,
+} from "@/lib/generation-texts";
 
-/** What happened to the last generation of a clip. */
-export function GenerationStatus({ state }: { state: GenerationState }) {
+/** What happened to the last generation of a clip. `clip` is its current definition. */
+export function GenerationStatus({ job, clip }: { job: Job; clip: Clip }) {
+  const { state } = job;
+  const changed =
+    job.clip.title !== clip.title ||
+    job.clip.start !== clip.start ||
+    job.clip.end !== clip.end;
+  return (
+    <div className="flex flex-col gap-1">
+      <State state={state} />
+      {changed && state.status !== "failed" && (
+        <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-500">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          {state.status === "finished"
+            ? "Le clip a été modifié depuis : cet export ne correspond plus à sa définition actuelle."
+            : "Le clip a été modifié depuis le lancement : l'export suivra l'ancienne définition."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function State({ state }: { state: Job["state"] }) {
   switch (state.status) {
+    case "waiting":
+      return (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Clock className="size-4 shrink-0" />
+          En attente
+        </p>
+      );
     case "running": {
       const { progress } = state;
       return (
@@ -25,17 +55,25 @@ export function GenerationStatus({ state }: { state: GenerationState }) {
         </div>
       );
     }
-    case "failed":
+    case "failed": {
+      const error = describeGenerationError(state.error);
       return (
         <Alert variant="destructive">
           <CircleAlert />
-          <AlertTitle>{state.error.title}</AlertTitle>
-          <AlertDescription className="break-words whitespace-pre-line">
-            {state.error.text}
+          <AlertTitle>{error.title}</AlertTitle>
+          <AlertDescription className="min-w-0 break-words">
+            {error.text}
+            <details className="mt-1 w-full">
+              <summary className="cursor-pointer">Journal technique</summary>
+              <pre className="mt-1 max-h-60 overflow-auto rounded-md border p-2 font-mono text-xs break-words whitespace-pre-wrap select-text">
+                {state.log}
+              </pre>
+            </details>
           </AlertDescription>
         </Alert>
       );
-    case "done":
+    }
+    case "finished":
       return <FinishedExport result={state.export} />;
   }
 }

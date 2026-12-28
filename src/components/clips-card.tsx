@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Clapperboard, Download, Pencil, Trash2, Upload } from "lucide-react";
+import { CircleAlert, Clapperboard, Download, Pencil, Trash2, Upload } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
 import { ClipsImport } from "@/components/clips-import";
 import { ExtractButton } from "@/components/extract-button";
 import { GenerationStatus } from "@/components/generation-status";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,7 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { Player } from "@/hooks/use-player";
-import type { useGeneration } from "@/hooks/use-generation";
+import { isActive, type Generation } from "@/hooks/use-generation";
 import type { useProject } from "@/hooks/use-project";
 import {
   addClip,
@@ -32,7 +33,6 @@ import { describeProjectError, formatSeconds } from "@/lib/project-texts";
 
 type Change = ReturnType<typeof useProject>["change"];
 type SetError = ReturnType<typeof useProject>["setError"];
-type Generation = ReturnType<typeof useGeneration>;
 
 export function ClipsCard({
   project,
@@ -109,6 +109,7 @@ export function ClipsCard({
             onClose={() => setImporting(false)}
           />
         )}
+        {hasClips && <BatchBar project={project} generation={generation} />}
         {hasClips && (
           <ul className="divide-y rounded-lg border">
             {project.clips.map((clip) => (
@@ -134,6 +135,74 @@ export function ClipsCard({
   );
 }
 
+/** Selects the clips and launches them together. */
+function BatchBar({
+  project,
+  generation,
+}: {
+  project: Project;
+  generation: Generation;
+}) {
+  const { error, remaining } = generation;
+  const ids = project.clips.map((clip) => clip.id);
+  const selected = ids.filter(generation.isSelected);
+  // The clips already in the queue keep their selection, but are not launched twice.
+  const ready = selected.filter((id) => !isActive(generation.jobOf(id)));
+  const hasDestination = project.renderSettings.destination !== null;
+  const all = selected.length === ids.length;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex flex-1 items-center gap-2 text-sm whitespace-nowrap">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={all}
+            ref={(box) => {
+              if (box) box.indeterminate = !all && selected.length > 0;
+            }}
+            onChange={() => generation.select(ids, !all)}
+          />
+          {selected.length} sur {ids.length} sélectionné
+          {selected.length > 1 && "s"}
+        </label>
+        <Button
+          disabled={ready.length === 0 || !hasDestination}
+          onClick={() => void generation.generate(project.id, ready)}
+        >
+          <Clapperboard />
+          {ready.length > 1
+            ? `Générer ${ready.length} clips`
+            : "Générer la sélection"}
+        </Button>
+      </div>
+      {!hasDestination && (
+        <p className="text-sm text-muted-foreground">
+          Choisissez d'abord un dossier de destination.
+        </p>
+      )}
+      {remaining > 0 && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {remaining === 1
+            ? "Encore 1 clip à terminer."
+            : `Encore ${remaining} clips à terminer.`}{" "}
+          Vous pouvez continuer à modifier vos clips.
+        </p>
+      )}
+      {error && (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>{error.title}</AlertTitle>
+          <AlertDescription className="break-words whitespace-pre-line">
+            {error.text}
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
 function ClipRow({
   clip,
   project,
@@ -149,7 +218,7 @@ function ClipRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const state = generation.states[clip.id];
+  const job = generation.jobOf(clip.id);
 
   if (editing) {
     return (
@@ -171,6 +240,15 @@ function ClipRow({
   return (
     <li className="flex flex-col gap-2 px-3 py-2">
       <div className="flex items-center gap-3">
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 accent-primary"
+          aria-label={`Sélectionner « ${clip.title} »`}
+          checked={generation.isSelected(clip.id)}
+          onChange={(event) =>
+            generation.select([clip.id], event.target.checked)
+          }
+        />
         <div className="min-w-0 flex-1">
           <p className="font-medium break-words">{clip.title}</p>
           <div className="flex flex-wrap items-center gap-x-1 text-muted-foreground tabular-nums">
@@ -211,10 +289,10 @@ function ClipRow({
             variant="outline"
             size="sm"
             disabled={
-              generation.running || project.renderSettings.destination === null
+              isActive(job) || project.renderSettings.destination === null
             }
             aria-label={`Générer « ${clip.title} »`}
-            onClick={() => void generation.generate(project.id, clip.id)}
+            onClick={() => void generation.generate(project.id, [clip.id])}
           >
             <Clapperboard />
             Générer
@@ -242,7 +320,7 @@ function ClipRow({
           </Button>
         </div>
       </div>
-      {state && <GenerationStatus state={state} />}
+      {job && <GenerationStatus job={job} clip={clip} />}
     </li>
   );
 }

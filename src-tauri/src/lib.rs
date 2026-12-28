@@ -13,6 +13,7 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(Engine::open(data_dir, SearchPaths::system()));
+            app.manage(commands::JobsFollower::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -31,7 +32,8 @@ pub fn run() {
             commands::import_clips,
             commands::export_clips,
             commands::set_destination,
-            commands::generate_clip,
+            commands::generate_clips,
+            commands::follow_jobs,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
