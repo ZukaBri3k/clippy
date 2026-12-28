@@ -50,6 +50,18 @@ pub enum ClipRule {
     WithinSource { duration: f64 },
 }
 
+impl Clip {
+    /// Checks the rules again: the source may have changed since the clip was saved.
+    pub(super) fn check(&self, source_duration: f64) -> Result<(), Vec<ClipFieldError>> {
+        let draft = ClipDraft {
+            title: self.title.clone(),
+            start: self.start,
+            end: self.end,
+        };
+        draft.check(source_duration)
+    }
+}
+
 impl ClipDraft {
     /// Checks every rule, so that all the errors are known at once.
     pub(super) fn check(&self, source_duration: f64) -> Result<(), Vec<ClipFieldError>> {

@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, Clock, TriangleAlert } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { isSameDefinition } from "@/hooks/use-generation";
 import type { Clip, Export, Job } from "@/lib/engine";
 import {
   describeGenerationError,
@@ -13,13 +14,10 @@ import {
 /** What happened to the last generation of a clip. `clip` is its current definition. */
 export function GenerationStatus({ job, clip }: { job: Job; clip: Clip }) {
   const { state } = job;
-  const changed =
-    job.clip.title !== clip.title ||
-    job.clip.start !== clip.start ||
-    job.clip.end !== clip.end;
+  const changed = !isSameDefinition(job.clip, clip);
   return (
     <div className="flex flex-col gap-1">
-      <State state={state} />
+      <JobStatus state={state} />
       {changed && state.status !== "failed" && (
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-500">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
@@ -32,7 +30,7 @@ export function GenerationStatus({ job, clip }: { job: Job; clip: Clip }) {
   );
 }
 
-function State({ state }: { state: Job["state"] }) {
+function JobStatus({ state }: { state: Job["state"] }) {
   switch (state.status) {
     case "waiting":
       return (

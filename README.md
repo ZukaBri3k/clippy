@@ -71,7 +71,7 @@ Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depui
 
 ## Générer les clips
 
-Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
+Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Par défaut, tous les clips sont cochés, sauf ceux dont l'export est à jour. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
 
 Les clips sont traités un par un, et vous pouvez continuer à les modifier : chacun est généré tel qu'il était au lancement. Si l'un échoue, les autres se terminent, et son journal technique est affiché sur sa ligne.
 

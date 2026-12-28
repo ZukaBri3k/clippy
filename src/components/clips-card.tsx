@@ -110,6 +110,7 @@ export function ClipsCard({
           />
         )}
         {hasClips && <BatchBar project={project} generation={generation} />}
+        <RemovedClips project={project} generation={generation} />
         {hasClips && (
           <ul className="divide-y rounded-lg border">
             {project.clips.map((clip) => (
@@ -143,11 +144,13 @@ function BatchBar({
   project: Project;
   generation: Generation;
 }) {
-  const { error, remaining } = generation;
+  const { error } = generation;
   const ids = project.clips.map((clip) => clip.id);
-  const selected = ids.filter(generation.isSelected);
+  const selected = project.clips
+    .filter(generation.isSelected)
+    .map((clip) => clip.id);
   // The clips already in the queue keep their selection, but are not launched twice.
-  const ready = selected.filter((id) => !isActive(generation.jobOf(id)));
+  const ready = selected.filter((id) => !generation.isBusy(id));
   const hasDestination = project.renderSettings.destination !== null;
   const all = selected.length === ids.length;
 
@@ -182,14 +185,6 @@ function BatchBar({
           Choisissez d'abord un dossier de destination.
         </p>
       )}
-      {remaining > 0 && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {remaining === 1
-            ? "Encore 1 clip à terminer."
-            : `Encore ${remaining} clips à terminer.`}{" "}
-          Vous pouvez continuer à modifier vos clips.
-        </p>
-      )}
       {error && (
         <Alert variant="destructive">
           <CircleAlert />
@@ -200,6 +195,62 @@ function BatchBar({
         </Alert>
       )}
     </div>
+  );
+}
+
+/** The clips that were launched, then removed from the list or left in another project.
+ * Their generation goes on, and its failure must not go unnoticed. */
+function RemovedClips({
+  project,
+  generation,
+}: {
+  project: Project;
+  generation: Generation;
+}) {
+  const remaining = generation.jobs.filter(isActive).length;
+  const removed = generation.jobs.filter(
+    (job) =>
+      job.state.status !== "finished" &&
+      !project.clips.some((clip) => clip.id === job.clip.id),
+  );
+  return (
+    <>
+      {remaining > 0 && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {remaining === 1
+            ? "Encore 1 clip à terminer."
+            : `Encore ${remaining} clips à terminer.`}{" "}
+          Vous pouvez continuer à modifier vos clips.
+        </p>
+      )}
+      {removed.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border p-3">
+          <p className="text-sm text-muted-foreground">
+            Clips lancés qui ne sont plus dans cette liste
+          </p>
+          {removed.map((job) => (
+            <div key={job.clip.id} className="flex flex-col gap-2">
+              <div className="flex items-center gap-3">
+                <p className="min-w-0 flex-1 font-medium break-words">
+                  {job.clip.title}
+                </p>
+                {!isActive(job) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Masquer « ${job.clip.title} »`}
+                    onClick={() => generation.hide(job.clip.id)}
+                  >
+                    Masquer
+                  </Button>
+                )}
+              </div>
+              <GenerationStatus job={job} clip={job.clip} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -232,6 +283,11 @@ function ClipRow({
           onSaved={() => setEditing(false)}
           onCancel={() => setEditing(false)}
         />
+        {job && (
+          <div className="mt-3">
+            <GenerationStatus job={job} clip={clip} />
+          </div>
+        )}
       </li>
     );
   }
@@ -244,7 +300,7 @@ function ClipRow({
           type="checkbox"
           className="size-4 shrink-0 accent-primary"
           aria-label={`Sélectionner « ${clip.title} »`}
-          checked={generation.isSelected(clip.id)}
+          checked={generation.isSelected(clip)}
           onChange={(event) =>
             generation.select([clip.id], event.target.checked)
           }
@@ -289,7 +345,7 @@ function ClipRow({
             variant="outline"
             size="sm"
             disabled={
-              isActive(job) || project.renderSettings.destination === null
+              generation.isBusy(clip.id) || project.renderSettings.destination === null
             }
             aria-label={`Générer « ${clip.title} »`}
             onClick={() => void generation.generate(project.id, [clip.id])}

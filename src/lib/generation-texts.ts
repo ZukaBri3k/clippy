@@ -44,8 +44,8 @@ export function describeGenerationError(reason: unknown): ErrorText {
         text: [
           "Aucun clip n'a été lancé. Corrigez les clips suivants, ou décochez-les :",
           ...error.clips.map(
-            ({ title, errors }) =>
-              `« ${title} » : ${errors.map(describeClipFieldError).join(" ")}`,
+            ({ position, title, errors }) =>
+              `${position}. « ${title} » : ${errors.map(describeClipFieldError).join(" ")}`,
           ),
         ].join("\n"),
       };

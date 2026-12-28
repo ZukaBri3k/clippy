@@ -252,7 +252,8 @@ async fn an_invalid_definition_prevents_the_whole_batch() {
     content["project"]["source"]["duration"] = 0.75.into();
     std::fs::write(&project, content.to_string()).unwrap();
 
-    let too_long = |end| InvalidClip {
+    let too_long = |position, end| InvalidClip {
+        position,
         title: "Le but".to_owned(),
         errors: vec![ClipFieldError {
             field: ClipField::End,
@@ -263,7 +264,7 @@ async fn an_invalid_definition_prevents_the_whole_batch() {
     assert_eq!(
         refusal(&scene.engine, &scene).await,
         GenerationError::InvalidClips {
-            clips: vec![too_long(1.0), too_long(1.5)]
+            clips: vec![too_long(2, 1.0), too_long(3, 1.5)]
         }
     );
 

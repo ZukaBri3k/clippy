@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tempfile::TempDir;
 
-use super::clip::{Clip, ClipDraft, ClipFieldError};
+use super::clip::{Clip, ClipFieldError};
 use super::export::{self, Export};
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
@@ -18,8 +18,8 @@ pub(super) const HEIGHT: u32 = 1920;
 pub(super) const FRAME_RATE: u32 = 30;
 pub(super) const SAMPLE_RATE: u32 = 48_000;
 
-const VIDEO_ENCODER: &str = "libx264";
-const AUDIO_ENCODER: &str = "aac";
+pub(super) const VIDEO_ENCODER: &str = "libx264";
+pub(super) const AUDIO_ENCODER: &str = "aac";
 
 /// Hidden, and in the destination so that it is on the same volume as the export.
 const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
@@ -83,6 +83,8 @@ pub enum GenerationError {
 /// A clip that cannot be launched, with everything to correct.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InvalidClip {
+    /// In the list, from 1: several clips can have the same title.
+    pub position: usize,
     pub title: String,
     pub errors: Vec<ClipFieldError>,
 }
@@ -155,24 +157,52 @@ impl Generator {
         export::place(&rendered, destination, position + 1, &clip.title)
             .map_err(|error| not_writable(destination, &error))
     }
+
+    /// Writes the technical log of a failure.
+    pub(super) fn describe(
+        &self,
+        project: &Project,
+        position: usize,
+        error: &GenerationError,
+    ) -> String {
+        let clip = &project.clips[position];
+        let tool = |tool: &Tool| format!("{} ({})", tool.path.display(), tool.version);
+        let destination = project.render_settings.destination.as_deref();
+        let (step, detail) = match error {
+            GenerationError::RenderFailed { log } => ("rendu", log.clone()),
+            GenerationError::InvalidExport { log } => ("vérification", log.clone()),
+            GenerationError::DestinationNotWritable { reason, .. } => {
+                ("écriture dans la destination", reason.clone())
+            }
+            other => ("contrôle des fichiers", format!("{other:?}")),
+        };
+        format!(
+            "Clip {} : {}\nDe {} s à {} s\nSource : {}\nDestination : {}\nFFmpeg : {}\n\
+             FFprobe : {}\nÉtape : {step}\n\n{detail}",
+            position + 1,
+            clip.title,
+            clip.start,
+            clip.end,
+            project.source.path.display(),
+            destination.unwrap_or(Path::new("aucune")).display(),
+            tool(&self.ffmpeg),
+            tool(&self.ffprobe),
+        )
+    }
 }
 
 /// Checks everything a launch can check in advance about these clips and their files.
 pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
     let clips: Vec<InvalidClip> = positions
         .iter()
-        .filter_map(|position| {
-            let Clip {
-                title, start, end, ..
-            } = project.clips[*position].clone();
-            let errors = ClipDraft {
-                title: title.clone(),
-                start,
-                end,
-            }
-            .check(project.source.duration)
-            .err()?;
-            Some(InvalidClip { title, errors })
+        .filter_map(|&position| {
+            let clip = &project.clips[position];
+            let errors = clip.check(project.source.duration).err()?;
+            Some(InvalidClip {
+                position: position + 1,
+                title: clip.title.clone(),
+                errors,
+            })
         })
         .collect();
     if !clips.is_empty() {
@@ -215,38 +245,6 @@ fn not_writable(destination: &Path, error: &io::Error) -> GenerationError {
         path: destination.to_owned(),
         reason: error.to_string(),
     }
-}
-
-/// Writes the technical log of a failure.
-pub(super) fn describe(
-    generator: &Generator,
-    project: &Project,
-    position: usize,
-    error: &GenerationError,
-) -> String {
-    let clip = &project.clips[position];
-    let tool = |tool: &Tool| format!("{} ({})", tool.path.display(), tool.version);
-    let destination = project.render_settings.destination.as_deref();
-    let (step, detail) = match error {
-        GenerationError::RenderFailed { log } => ("rendu", log.clone()),
-        GenerationError::InvalidExport { log } => ("vérification", log.clone()),
-        GenerationError::DestinationNotWritable { reason, .. } => {
-            ("écriture dans la destination", reason.clone())
-        }
-        other => ("contrôle des fichiers", format!("{other:?}")),
-    };
-    format!(
-        "Clip {} : {}\nDe {} s à {} s\nSource : {}\nDestination : {}\nFFmpeg : {}\n\
-         FFprobe : {}\nÉtape : {step}\n\n{detail}",
-        position + 1,
-        clip.title,
-        clip.start,
-        clip.end,
-        project.source.path.display(),
-        destination.unwrap_or(Path::new("aucune")).display(),
-        tool(&generator.ffmpeg),
-        tool(&generator.ffprobe),
-    )
 }
 
 /// The number of images closest to the requested duration.

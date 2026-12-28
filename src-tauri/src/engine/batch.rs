@@ -6,7 +6,7 @@ use tokio::sync::{Mutex, watch};
 
 use super::clip::Clip;
 use super::export::Export;
-use super::generation::{self, GenerationError, Generator, Progress};
+use super::generation::{GenerationError, Generator, Progress};
 use super::project::Project;
 
 /// One generation of a clip.
@@ -79,7 +79,7 @@ impl Queue {
             let state = match result {
                 Ok(export) => JobState::Finished { export },
                 Err(error) => JobState::Failed {
-                    log: generation::describe(generator, project, position, &error),
+                    log: generator.describe(project, position, &error),
                     error,
                 },
             };

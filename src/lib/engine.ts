@@ -165,7 +165,12 @@ export type Export = {
   renamedFrom: string | null;
 };
 
-export type InvalidClip = { title: string; errors: ClipFieldError[] };
+export type InvalidClip = {
+  /** In the list, from 1. */
+  position: number;
+  title: string;
+  errors: ClipFieldError[];
+};
 
 export type GenerationError =
   | { kind: "project"; error: ProjectError }

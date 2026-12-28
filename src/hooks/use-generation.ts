@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { followJobs, generateClips, type Job } from "@/lib/engine";
+import { followJobs, generateClips, type Clip, type Job } from "@/lib/engine";
 import { describeGenerationError } from "@/lib/generation-texts";
 import type { ErrorText } from "@/lib/project-texts";
 
 export const isActive = (job: Job | undefined) =>
   job?.state.status === "waiting" || job?.state.status === "running";
+
+/** Whether both would give the same export. */
+export const isSameDefinition = (a: Clip, b: Clip) =>
+  a.title === b.title && a.start === b.start && a.end === b.end;
 
 /** The clips being generated and the ones to generate. It belongs to the whole
  * application, so that changing view does not lose it. The engine keeps the jobs: they are
@@ -14,44 +18,69 @@ export function useGeneration() {
   const [jobs, setJobs] = useState<Job[]>([]);
   /** Why the last batch was refused. */
   const [error, setError] = useState<ErrorText | null>(null);
-  /** Every clip is selected until the user leaves it out, new ones included. */
-  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
+  /** The clips just launched, until the engine has checked them. */
+  const [launching, setLaunching] = useState<string[]>([]);
+  /** What the user ticked or unticked. The other clips follow a default. */
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  /** The jobs of removed clips that the user does not want to see any more. */
+  const [hidden, setHidden] = useState<string[]>([]);
 
   useEffect(() => {
-    followJobs(setJobs).catch((reason) =>
-      setError(describeGenerationError(reason)),
-    );
+    followJobs((jobs) => {
+      setJobs(jobs);
+      const active = jobs.filter(isActive).map((job) => job.clip.id);
+      setLaunching((ids) => ids.filter((id) => !active.includes(id)));
+    }).catch((reason) => setError(describeGenerationError(reason)));
   }, []);
 
-  const generate = useCallback(async (projectId: string, clipIds: string[]) => {
+  const jobOf = (clipId: string) => jobs.find((job) => job.clip.id === clipId);
+
+  const generate = async (projectId: string, clipIds: string[]) => {
     setError(null);
+    setLaunching((ids) => [...ids, ...clipIds]);
     try {
       await generateClips(projectId, clipIds);
     } catch (reason) {
       setError(describeGenerationError(reason));
+    } finally {
+      setLaunching((ids) => ids.filter((id) => !clipIds.includes(id)));
     }
-  }, []);
+  };
 
-  const select = useCallback((clipIds: string[], selected: boolean) => {
-    setLeftOut((current) => {
-      const next = new Set(current);
-      for (const id of clipIds) {
-        if (selected) next.delete(id);
-        else next.add(id);
-      }
-      return next;
-    });
-  }, []);
+  const select = (clipIds: string[], selected: boolean) =>
+    setChoices((current) => ({
+      ...current,
+      ...Object.fromEntries(clipIds.map((id) => [id, selected])),
+    }));
+
+  /** By default, everything is selected except the clips whose export is up to date. */
+  const isSelected = (clip: Clip) => {
+    const job = jobOf(clip.id);
+    const upToDate =
+      job?.state.status === "finished" && isSameDefinition(job.clip, clip);
+    return choices[clip.id] ?? !upToDate;
+  };
 
   return {
-    /** The last job of a clip, if it was launched since the application started. */
-    jobOf: (clipId: string) => jobs.find((job) => job.clip.id === clipId),
-    /** How many clips are not over, whatever their project. */
-    remaining: jobs.filter(isActive).length,
+    /** The last job of each clip launched since the application started. */
+    jobs: jobs.filter((job) => !hidden.includes(job.clip.id)),
+    jobOf,
+    /** Whether a clip is in the queue: it cannot be launched again yet. */
+    isBusy: (clipId: string) =>
+      launching.includes(clipId) || isActive(jobOf(clipId)),
     error,
-    generate,
-    isSelected: (clipId: string) => !leftOut.has(clipId),
+    /** Launches these clips, which then go back to the default selection. */
+    generate: (projectId: string, clipIds: string[]) => {
+      setChoices((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([id]) => !clipIds.includes(id)),
+        ),
+      );
+      return generate(projectId, clipIds);
+    },
+    isSelected,
     select,
+    hide: (clipId: string) => setHidden((ids) => [...ids, clipId]),
   };
 }
 

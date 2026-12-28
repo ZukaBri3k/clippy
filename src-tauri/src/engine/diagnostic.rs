@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use super::generation;
 use super::media_tools::{self, SearchPaths, Tool, Tools};
 use super::settings::Settings;
 use super::whisper_model;
@@ -150,8 +151,14 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
     let checks: Vec<Check> = [
         (Dependency::Ffmpeg, ffmpeg_status(ffmpeg)),
         (Dependency::Ffprobe, tool_status(ffprobe)),
-        (Dependency::Libx264, included(&encoders, "libx264")),
-        (Dependency::Aac, included(&encoders, "aac")),
+        (
+            Dependency::Libx264,
+            included(&encoders, generation::VIDEO_ENCODER),
+        ),
+        (
+            Dependency::Aac,
+            included(&encoders, generation::AUDIO_ENCODER),
+        ),
         (Dependency::AssFilter, ass_filter),
         (Dependency::WhisperFilter, included(&filters, "whisper")),
         (Dependency::WhisperModel, model),
