@@ -295,13 +295,14 @@ async fn the_image_changes_when_the_first_word_of_the_next_group_is_spoken() {
     let width = |image: usize| texts[image].map(|text| text.right - text.left);
     assert_eq!(width(14), None);
     // Once the animation is over, the group stays the same until the image 45, at 1.5 s.
-    let first = width(20);
-    assert!(first.is_some());
-    assert!((20..45).all(|image| width(image) == first));
-    let second = width(50);
-    assert!(width(45) != first && second > first, "{first:?} {second:?}");
-    // The word spoken at 2.1 s was already there, with its group.
-    assert!((50..75).all(|image| width(image) == second));
+    let first = texts[20].unwrap();
+    assert_eq!(first.lines, 1);
+    assert!((20..45).all(|image| texts[image] == Some(first)));
+    assert_ne!(width(45), width(44));
+    // The word spoken at 2.1 s is already there, on the second line of its group.
+    let second = texts[50].unwrap();
+    assert_eq!(second.lines, 2);
+    assert!((50..75).all(|image| texts[image] == Some(second)));
 }
 
 #[tokio::test]

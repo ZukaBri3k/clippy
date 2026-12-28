@@ -21,6 +21,7 @@ import {
 } from "@/lib/engine";
 
 const languages: Record<Language, string> = { fr: "Français", en: "Anglais" };
+const styles: Record<SubtitleStyle, string> = { wordGroups: "Groupes de mots" };
 
 export function SubtitlesCard({
   project,
@@ -82,7 +83,11 @@ export function SubtitlesCard({
                 update({ style: event.target.value as SubtitleStyle })
               }
             >
-              <option value="wordGroups">Groupes de mots</option>
+              {(Object.keys(styles) as SubtitleStyle[]).map((style) => (
+                <option key={style} value={style}>
+                  {styles[style]}
+                </option>
+              ))}
               <option disabled>Mot surligné (indisponible)</option>
             </select>
           </div>
