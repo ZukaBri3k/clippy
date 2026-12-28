@@ -16,6 +16,7 @@ mod settings;
 mod source;
 mod storage;
 mod subtitles;
+mod transcript;
 mod transcription;
 mod whisper_model;
 mod youtube;
@@ -48,6 +49,7 @@ pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
 pub use subtitles::SubtitleSettings;
+pub use transcript::{IgnoredLine, Transcript, TranscriptEntry, TranscriptFormat};
 use transcription::WhisperFilter;
 pub use transcription::{Language, Transcriber, Transcription, Word};
 
@@ -343,6 +345,30 @@ impl Engine {
         })
     }
 
+    /// Gives a transcript to the project, in place of the previous one if any: the content of
+    /// an SRT file, or a text with its times. Nothing changes when no line is understood.
+    pub fn import_transcript(&self, project_id: &str, text: &str) -> Result<Project, ProjectError> {
+        let transcript = transcript::read(text)
+            .map_err(|ignored| ProjectError::NoTranscriptEntry { ignored })?;
+        self.update_project(project_id, |project| {
+            project.transcript = Some(transcript);
+            Ok(())
+        })
+    }
+
+    pub fn remove_transcript(&self, project_id: &str) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.transcript = None;
+            Ok(())
+        })
+    }
+
+    /// Reads the text of a file, to be given to [`Engine::import_transcript`].
+    pub fn read_transcript_file(&self, path: &Path) -> Result<String, ProjectError> {
+        let bytes = fs::read(path).map_err(|_| ProjectError::UnreadableTranscriptFile)?;
+        transcript::decode(&bytes).ok_or(ProjectError::UnreadableTranscriptFile)
+    }
+
     /// Generates the vertical videos of these clips in the destination of the project, one
     /// after the other in the order of the list, and returns when all of them are over.
     /// What becomes of each clip is told by [`Engine::jobs`].
@@ -365,7 +391,11 @@ impl Engine {
         }
         generation::check(&project, &positions)?;
         let mut generator = Generator::new(self.find_tools().await).await?;
-        generator.transcriber = self.transcriber(&generator.ffmpeg.path, &project).await?;
+        if project.render_settings.subtitles.enabled {
+            generator.transcriber = self
+                .transcriber(&generator.ffmpeg.path, &project, &positions)
+                .await?;
+        }
         self.queue
             .run(
                 &generator,
@@ -436,40 +466,48 @@ impl Engine {
         self.queue.jobs()
     }
 
-    /// Returns what transcribes the clips of the project, or `None` when they have no
-    /// subtitles. Fails when subtitles are requested but cannot be made.
+    /// Returns what transcribes the voice in these clips, or `None` when it is unavailable
+    /// but the transcript covers all of them. Fails when a clip cannot have subtitles.
     async fn transcriber(
         &self,
         ffmpeg: &Path,
         project: &Project,
+        positions: &[usize],
     ) -> Result<Option<Arc<dyn Transcriber>>, GenerationError> {
-        if !project.render_settings.subtitles.enabled {
-            return Ok(None);
+        diagnostic::require_filters(ffmpeg, &[(Dependency::AssFilter, "ass")])
+            .await
+            .map_err(subtitles_unavailable)?;
+        let covered = |&position: &usize| {
+            generation::given_words(project, &project.clips[position]).is_some()
+        };
+        match self.find_transcriber(ffmpeg, project).await {
+            Ok(transcriber) => Ok(Some(transcriber)),
+            Err(_) if positions.iter().all(covered) => Ok(None),
+            Err(error) => Err(error),
         }
+    }
+
+    async fn find_transcriber(
+        &self,
+        ffmpeg: &Path,
+        project: &Project,
+    ) -> Result<Arc<dyn Transcriber>, GenerationError> {
         if !project.source.has_audio {
             return Err(GenerationError::SourceWithoutSound);
         }
-        let unavailable = |(dependency, problem)| GenerationError::SubtitlesUnavailable {
-            dependency,
-            problem,
-        };
-        let mut filters = vec![(Dependency::AssFilter, "ass")];
-        if self.transcriber.is_none() {
-            filters.push((Dependency::WhisperFilter, "whisper"));
+        if let Some(transcriber) = &self.transcriber {
+            return Ok(transcriber.clone());
         }
-        diagnostic::require_filters(ffmpeg, &filters)
+        diagnostic::require_filters(ffmpeg, &[(Dependency::WhisperFilter, "whisper")])
             .await
-            .map_err(unavailable)?;
-        if self.transcriber.is_some() {
-            return Ok(self.transcriber.clone());
-        }
+            .map_err(subtitles_unavailable)?;
         let settings = self.settings.lock().unwrap().clone();
         let model = diagnostic::chosen_model(&self.search, &settings)
-            .map_err(|problem| unavailable((Dependency::WhisperModel, problem)))?;
-        Ok(Some(Arc::new(WhisperFilter {
+            .map_err(|problem| subtitles_unavailable((Dependency::WhisperModel, problem)))?;
+        Ok(Arc::new(WhisperFilter {
             ffmpeg: ffmpeg.to_owned(),
             model,
-        })))
+        }))
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
@@ -514,5 +552,12 @@ impl Engine {
 fn not_saved(error: io::Error) -> ProjectError {
     ProjectError::NotSaved {
         reason: error.to_string(),
+    }
+}
+
+fn subtitles_unavailable((dependency, problem): (Dependency, Problem)) -> GenerationError {
+    GenerationError::SubtitlesUnavailable {
+        dependency,
+        problem,
     }
 }

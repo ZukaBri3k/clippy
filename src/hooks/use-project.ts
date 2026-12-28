@@ -23,6 +23,7 @@ const refusalKinds = [
   "invalidClip",
   "malformedImport",
   "invalidImport",
+  "noTranscriptEntry",
 ] as const;
 
 const isRefusal = (error: ProjectError): error is Refusal =>

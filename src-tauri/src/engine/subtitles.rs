@@ -113,12 +113,20 @@ pub(super) fn write(
     Ok(Some(files))
 }
 
-/// Leaves out what was not said: the descriptions of sounds and the invented credits.
-fn speech(words: &[Word]) -> Vec<Word> {
-    let stretched = |word: &Word| word.end - word.start > INVENTED_WORD_SECONDS;
-    if words.len() > 1 && words.iter().all(stretched) {
+/// Corrects the words that Whisper makes last too long.
+pub(super) fn without_stretching(mut words: Vec<Word>) -> Vec<Word> {
+    let invented = |word: &Word| word.end - word.start > INVENTED_WORD_SECONDS;
+    if words.len() > 1 && words.iter().all(invented) {
         return Vec::new();
     }
+    for word in &mut words {
+        word.end = word.end.min(word.start + MAX_WORD_SECONDS);
+    }
+    words
+}
+
+/// Leaves out what was not said: the descriptions of sounds and the invented credits.
+fn speech(words: &[Word]) -> Vec<Word> {
     // An accent is a single character with its letter, as in the font. A line break would
     // end the subtitle.
     let words: Vec<Word> = words
@@ -133,7 +141,7 @@ fn speech(words: &[Word]) -> Vec<Word> {
                 .nfc()
                 .collect(),
             start: word.start,
-            end: word.end.min(word.start + MAX_WORD_SECONDS),
+            end: word.end,
         })
         .filter(|word| !word.text.is_empty())
         .collect();

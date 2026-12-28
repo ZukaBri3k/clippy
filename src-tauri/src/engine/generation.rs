@@ -37,7 +37,7 @@ const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
 #[serde(tag = "step", rename_all = "camelCase")]
 pub enum Progress {
     Preparation,
-    /// Only with subtitles. Its progress is unknown.
+    /// Only for subtitles that do not come from a transcript. Its progress is unknown.
     Transcription,
     /// `ratio` goes from 0 to 1.
     Rendering {
@@ -80,12 +80,13 @@ pub enum GenerationError {
         path: PathBuf,
         reason: String,
     },
-    /// The subtitles need something that is missing. Without them, the clip can be generated.
+    /// The voice cannot be transcribed, and the transcript does not cover every clip. Or no
+    /// subtitles can be drawn at all. Without them, the clips can be generated.
     SubtitlesUnavailable {
         dependency: Dependency,
         problem: Problem,
     },
-    /// The source has no sound to transcribe.
+    /// The source has no sound to transcribe, and the transcript does not cover every clip.
     SourceWithoutSound,
     /// The speech could not be turned into text. `log` is what the tool reported.
     TranscriptionFailed {
@@ -122,7 +123,7 @@ impl From<ProjectError> for GenerationError {
 pub(super) struct Generator {
     pub ffmpeg: Tool,
     ffprobe: Tool,
-    /// `None` when the clips have no subtitles.
+    /// `None` when the voice cannot be transcribed, or does not have to be.
     pub transcriber: Option<Arc<dyn Transcriber>>,
 }
 
@@ -170,19 +171,26 @@ impl Generator {
 
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
+        let with_subtitles = project.render_settings.subtitles.enabled;
         let mut subtitles = None;
-        if let Some(transcriber) = &self.transcriber {
-            on_progress(Progress::Transcription);
-            let words = self
-                .transcribe(
-                    &**transcriber,
-                    project,
-                    clip,
-                    duration,
-                    temporary_dir.path(),
-                )
-                .await
-                .map_err(|log| GenerationError::TranscriptionFailed { log })?;
+        let mut approximate = false;
+        if with_subtitles {
+            let words = match (given_words(project, clip), &self.transcriber) {
+                (Some(given), None) => {
+                    approximate = given.approximate;
+                    given.words
+                }
+                (Some(given), Some(_)) if !given.approximate => given.words,
+                (_, Some(transcriber)) => {
+                    on_progress(Progress::Transcription);
+                    let dir = temporary_dir.path();
+                    self.transcribe(&**transcriber, project, clip, duration, dir)
+                        .await
+                        .map_err(|log| GenerationError::TranscriptionFailed { log })?
+                }
+                // Refused at the launch.
+                (None, None) => Vec::new(),
+            };
             subtitles = subtitles::write(temporary_dir.path(), &words, duration)
                 .map_err(|error| not_writable(destination, &error))?;
         }
@@ -216,7 +224,8 @@ impl Generator {
         Ok(Export {
             path,
             renamed_from,
-            without_speech: self.transcriber.is_some() && subtitles.is_none(),
+            without_speech: with_subtitles && subtitles.is_none(),
+            approximate_subtitles: approximate && subtitles.is_some(),
         })
     }
 
@@ -234,7 +243,8 @@ impl Generator {
         transcription::extract_audio(&self.ffmpeg.path, source, clip.start, duration, &audio)
             .await?;
         let language = project.render_settings.subtitles.language;
-        transcriber.transcribe(&audio, language).await
+        let words = transcriber.transcribe(&audio, language).await?;
+        Ok(subtitles::without_stretching(words))
     }
 
     /// Writes the technical log of a failure.
@@ -269,6 +279,23 @@ impl Generator {
             tool(&self.ffprobe),
         )
     }
+}
+
+/// What the transcript of the project says during a clip.
+pub(super) struct GivenWords {
+    words: Vec<Word>,
+    /// Its times are too rough for subtitles: the transcription is better.
+    approximate: bool,
+}
+
+/// Returns `None` when the project has no transcript, or when it does not cover the clip.
+pub(super) fn given_words(project: &Project, clip: &Clip) -> Option<GivenWords> {
+    let transcript = project.transcript.as_ref()?;
+    let words = transcript.words(clip.start, clip.end - clip.start);
+    (!words.is_empty()).then_some(GivenWords {
+        words,
+        approximate: transcript.is_approximate(),
+    })
 }
 
 /// Checks everything a launch can check in advance about these clips and their files.

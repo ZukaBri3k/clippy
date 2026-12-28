@@ -103,12 +103,12 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "subtitlesUnavailable":
       return {
         title: "Les sous-titres sont indisponibles",
-        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi désactiver les sous-titres pour générer les clips sans texte.`,
+        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi importer un transcript qui couvre tous ces clips, ou désactiver les sous-titres pour les générer sans texte.`,
       };
     case "sourceWithoutSound":
       return {
         title: "Cette vidéo n'a pas de son",
-        text: "Il n'y a rien à transcrire. Désactivez les sous-titres pour générer les clips.",
+        text: "Il n'y a rien à transcrire. Importez un transcript qui couvre tous ces clips, ou désactivez les sous-titres.",
       };
     case "transcriptionFailed":
       return {

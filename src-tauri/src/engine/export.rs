@@ -23,6 +23,9 @@ pub struct Export {
     pub renamed_from: Option<String>,
     /// Subtitles were requested, but there was no speech to show.
     pub without_speech: bool,
+    /// The subtitles come from a transcript that is only precise to the second.
+    #[serde(default)]
+    pub approximate_subtitles: bool,
 }
 
 /// Moves a finished file to the destination, under the first name that is free.

@@ -113,11 +113,30 @@ export type Language = "fr" | "en";
 
 export type SubtitleSettings = { enabled: boolean; language: Language };
 
+/** The timed text of the source, given by the user. */
+export type Transcript = {
+  /** Changes at each import. */
+  id: string;
+  /** A timed text is only precise to the second. */
+  format: "srt" | "timedText";
+  /** In the order of the source, in seconds. There is at least one. */
+  entries: { start: number; end: number | null; text: string }[];
+  ignored: IgnoredLine[];
+};
+
+/** A line of a transcript that was not understood. */
+export type IgnoredLine = {
+  /** Position in the imported text, from 1. */
+  line: number;
+  text: string;
+};
+
 export type Project = {
   id: string;
   source: Source;
   /** The YouTube link the video comes from. */
   reference: string | null;
+  transcript: Transcript | null;
   clips: Clip[];
   renderSettings: {
     /** The folder that receives the exports. */
@@ -180,6 +199,8 @@ export type ProjectError =
   | { kind: "malformedImport"; line: number; column: number }
   | { kind: "invalidImport"; errors: ImportError[] }
   | { kind: "unreadableClipsFile" }
+  | { kind: "unreadableTranscriptFile" }
+  | { kind: "noTranscriptEntry"; ignored: IgnoredLine[] }
   | { kind: "notExported"; reason: string }
   | { kind: "clipNotFound" }
   | { kind: "projectNotFound" }
@@ -199,6 +220,8 @@ export type Export = {
   renamedFrom: string | null;
   /** Subtitles were requested, but there was no speech to show. */
   withoutSpeech: boolean;
+  /** The subtitles come from a transcript that is only precise to the second. */
+  approximateSubtitles: boolean;
 };
 
 export type RefusedClip = {
@@ -232,6 +255,8 @@ export type Job = {
   clip: Clip;
   /** The settings as they were at the launch. */
   settings: Project["renderSettings"];
+  /** The transcript that the project had at the launch. */
+  transcriptId: string | null;
   state:
     | { status: "waiting" }
     | { status: "running"; progress: Progress }
@@ -355,6 +380,18 @@ export const setFraming = (projectId: string, framing: number) =>
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
   invoke<Project>("set_subtitles", { projectId, subtitles });
+
+/** Rejects with a `ProjectError`. */
+export const readTranscriptFile = (path: string) =>
+  invoke<string>("read_transcript_file", { path });
+
+/** Replaces the previous transcript. Rejects with a `ProjectError`. */
+export const importTranscript = (projectId: string, text: string) =>
+  invoke<Project>("import_transcript", { projectId, text });
+
+/** Rejects with a `ProjectError`. */
+export const removeTranscript = (projectId: string) =>
+  invoke<Project>("remove_transcript", { projectId });
 
 /** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
  * `GenerationError` when the batch is refused: no clip was launched. */
