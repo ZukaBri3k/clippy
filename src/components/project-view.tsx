@@ -7,13 +7,14 @@ import { ErrorAlert } from "@/components/error-alert";
 import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
+import { SubtitlesCard } from "@/components/subtitles-card";
 import { Button } from "@/components/ui/button";
 import { useFraming } from "@/hooks/use-framing";
 import type { Generation } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
 import { chooseVideo } from "@/lib/dialogs";
-import type { Project, ProjectCheck } from "@/lib/engine";
+import type { Capabilities, Project, ProjectCheck } from "@/lib/engine";
 import { describeProjectError } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -31,11 +32,14 @@ export function ProjectView({
   generation,
   projectCheck,
   recheck,
+  capabilities,
   dragging,
 }: ReturnType<typeof useProject> & {
   generation: Generation;
   projectCheck: ProjectCheck;
   recheck: () => void;
+  /** `null` until the dependencies are checked. */
+  capabilities: Capabilities | null;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
@@ -68,6 +72,7 @@ export function ProjectView({
           recheck={recheck}
           setError={setError}
           generation={generation}
+          capabilities={capabilities}
         />
       )}
 
@@ -132,11 +137,13 @@ function Workspace({
   projectCheck,
   recheck,
   generation,
+  capabilities,
 }: {
   project: Project;
   projectCheck: ProjectCheck;
   recheck: () => void;
   generation: Generation;
+  capabilities: Capabilities | null;
 } & Pick<
   ReturnType<typeof useProject>,
   "activity" | "change" | "replace" | "setError"
@@ -161,6 +168,11 @@ function Workspace({
         setError={setError}
       />
       <DestinationCard project={project} change={change} setError={setError} />
+      <SubtitlesCard
+        project={project}
+        change={change}
+        capabilities={capabilities}
+      />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* Stays in view while the limits of the clips are adjusted. */}
         <div className="min-w-0 lg:sticky lg:top-0">

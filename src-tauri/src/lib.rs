@@ -37,6 +37,7 @@ pub fn run() {
             commands::export_clips,
             commands::set_destination,
             commands::set_framing,
+            commands::set_subtitles,
             commands::generate_clips,
             commands::follow_jobs,
         ])

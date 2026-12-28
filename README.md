@@ -77,15 +77,23 @@ Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depui
 
 ## Générer les clips
 
-Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Par défaut, tous les clips sont cochés, sauf ceux dont l'export correspond encore au clip et au cadrage. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
+Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Par défaut, tous les clips sont cochés, sauf ceux dont l'export correspond encore au clip et aux réglages. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
 
 Les clips sont traités un par un, et vous pouvez continuer à les modifier : chacun est généré tel qu'il était au lancement. Si l'un échoue, les autres se terminent, et son journal technique est affiché sur sa ligne.
 
-Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
+Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination. Si l'application est fermée à ce moment-là, ce dossier reste et peut être supprimé.
 
 Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+
+## Sous-titrer les clips
+
+Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
+
+- Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
+- Un clip où personne ne parle est exporté sans texte, avec un avertissement.
+- Si Whisper ou le filtre `ass` est indisponible, ou si la vidéo n'a pas de son, la génération est refusée tant que les sous-titres sont actifs. Sans eux, elle reste possible.
 
 ## Lancer les tests
 
@@ -99,6 +107,12 @@ Un test du vrai yt-dlp se lance à la demande, avec un accès à Internet :
 
 ```bash
 pnpm test --test url_import -- --ignored
+```
+
+Un test du vrai modèle Whisper se lance aussi à la demande. Il utilise la voix française de macOS et le modèle du dossier `models/`, ou celui qu'indique `CLIPPY_WHISPER_MODEL` :
+
+```bash
+pnpm test --test subtitles -- --ignored
 ```
 
 Vérification des types et construction de l'interface :

@@ -1,3 +1,4 @@
+import { dependencyTexts, describeProblem } from "@/lib/diagnostic-texts";
 import type { GenerationError, Progress } from "@/lib/engine";
 import {
   describeClipFieldError,
@@ -9,6 +10,8 @@ export function describeProgress(progress: Progress): string {
   switch (progress.step) {
     case "preparation":
       return "Préparation…";
+    case "transcription":
+      return "Transcription…";
     case "rendering":
       return `Rendu : ${Math.floor(progress.ratio * 100)}\u00a0%`;
     case "verification":
@@ -73,6 +76,21 @@ export function describeGenerationError(reason: unknown): ErrorText {
       return {
         title: "Impossible d'écrire dans le dossier de destination",
         text: `Choisissez un autre dossier, ou vérifiez les droits de celui-ci : ${error.path}. Détail : ${error.reason}`,
+      };
+    case "subtitlesUnavailable":
+      return {
+        title: "Les sous-titres sont indisponibles",
+        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi désactiver les sous-titres pour générer les clips sans texte.`,
+      };
+    case "sourceWithoutSound":
+      return {
+        title: "Cette vidéo n'a pas de son",
+        text: "Il n'y a rien à transcrire. Désactivez les sous-titres pour générer les clips.",
+      };
+    case "transcriptionFailed":
+      return {
+        title: "La voix n'a pas pu être transcrite",
+        text: "Aucun fichier n'a été créé. Réessayez, ou désactivez les sous-titres.",
       };
     case "renderFailed":
       return {

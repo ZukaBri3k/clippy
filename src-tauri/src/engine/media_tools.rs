@@ -214,6 +214,23 @@ async fn run(mut command: Command, timeout: Duration) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Writes a path as the value of an option in a filter graph, which gives a meaning to some
+/// characters. The graph is read first, then the options of the filter.
+pub(super) fn filter_value(path: &Path) -> String {
+    let escape = |text: &str, special: &[char]| {
+        let mut escaped = String::new();
+        for character in text.chars() {
+            if special.contains(&character) {
+                escaped.push('\\');
+            }
+            escaped.push(character);
+        }
+        escaped
+    };
+    let option = escape(&path.to_string_lossy(), &['\\', '\'', ':']);
+    escape(&option, &['\\', '\'', '[', ']', ',', ';'])
+}
+
 /// Runs FFmpeg until the output file is complete. `on_progress` receives the duration
 /// already written, in seconds. The error is what FFmpeg reported.
 pub(super) async fn render(

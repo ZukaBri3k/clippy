@@ -8,6 +8,7 @@ use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
 use super::source::Source;
 use super::storage;
+use super::subtitles::SubtitleSettings;
 
 /// Version of the project files written by this application.
 const FORMAT_VERSION: u32 = 1;
@@ -54,6 +55,7 @@ pub struct RenderSettings {
     pub destination: Option<PathBuf>,
     /// Where the 9:16 zone that is kept stands in the image, from 0 (left) to 1 (right).
     pub framing: f64,
+    pub subtitles: SubtitleSettings,
 }
 
 impl Default for RenderSettings {
@@ -61,6 +63,7 @@ impl Default for RenderSettings {
         Self {
             destination: None,
             framing: 0.5,
+            subtitles: SubtitleSettings::default(),
         }
     }
 }

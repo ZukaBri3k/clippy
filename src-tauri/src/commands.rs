@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
     ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Project,
-    ProjectCheck, ProjectError, ProjectList,
+    ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -197,6 +197,15 @@ pub async fn set_framing(
     framing: f64,
 ) -> Result<Project, ProjectError> {
     engine.set_framing(&project_id, framing)
+}
+
+#[tauri::command]
+pub async fn set_subtitles(
+    engine: State<'_, Engine>,
+    project_id: String,
+    subtitles: SubtitleSettings,
+) -> Result<Project, ProjectError> {
+    engine.set_subtitles(&project_id, subtitles)
 }
 
 /// Answers when all the clips are over. The batch goes on if the interface is reloaded.

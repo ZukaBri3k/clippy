@@ -21,16 +21,19 @@ pub struct Export {
     pub path: PathBuf,
     /// The usual name of this export, when a file already had it.
     pub renamed_from: Option<String>,
+    /// Subtitles were requested, but there was no speech to show.
+    pub without_speech: bool,
 }
 
 /// Moves a finished file to the destination, under the first name that is free.
-/// `position` is the one of the clip in the list, from 1.
+/// `position` is the one of the clip in the list, from 1. Returns the final path, and the
+/// usual name when a file already had it.
 pub(super) fn place(
     rendered: &Path,
     destination: &Path,
     position: usize,
     title: &str,
-) -> io::Result<Export> {
+) -> io::Result<(PathBuf, Option<String>)> {
     let name = format!("{position:03}_{}", normalise(title));
     let usual_name = format!("{name}.mp4");
     let mut path = destination.join(&usual_name);
@@ -46,10 +49,7 @@ pub(super) fn place(
     fs::rename(rendered, &path).inspect_err(|_| {
         let _ = fs::remove_file(&path);
     })?;
-    Ok(Export {
-        path,
-        renamed_from: (number > 1).then_some(usual_name),
-    })
+    Ok((path, (number > 1).then_some(usual_name)))
 }
 
 /// Writes `L'été à Nîmes` as `l-ete-a-nimes`.

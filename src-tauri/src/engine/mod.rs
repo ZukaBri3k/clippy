@@ -14,13 +14,15 @@ mod project_list;
 mod settings;
 mod source;
 mod storage;
+mod subtitles;
+mod transcription;
 mod whisper_model;
 mod youtube;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tokio::sync::{oneshot, watch};
 
@@ -42,6 +44,9 @@ pub use project::{InvalidClip, Project, ProjectCheck, ProjectError, RenderSettin
 pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
+pub use subtitles::SubtitleSettings;
+use transcription::WhisperFilter;
+pub use transcription::{Language, Transcriber, Transcription, Word};
 
 pub struct Engine {
     data_dir: PathBuf,
@@ -52,6 +57,8 @@ pub struct Engine {
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
     queue: Queue,
+    /// Used instead of the `whisper` filter of FFmpeg.
+    transcriber: Option<Arc<dyn Transcriber>>,
 }
 
 impl Engine {
@@ -66,7 +73,14 @@ impl Engine {
             project_changes: Mutex::new(()),
             current_import: Mutex::new(None),
             queue: Queue::new(),
+            transcriber: None,
         }
+    }
+
+    /// Replaces the `whisper` filter of FFmpeg, which is used by default.
+    pub fn with_transcriber(mut self, transcriber: impl Transcriber + 'static) -> Self {
+        self.transcriber = Some(Arc::new(transcriber));
+        self
     }
 
     /// Checks everything the application depends on, as it is right now.
@@ -300,6 +314,18 @@ impl Engine {
         })
     }
 
+    /// Chooses whether the clips have subtitles, and the language spoken in them.
+    pub fn set_subtitles(
+        &self,
+        project_id: &str,
+        subtitles: SubtitleSettings,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.render_settings.subtitles = subtitles;
+            Ok(())
+        })
+    }
+
     /// Generates the vertical videos of these clips in the destination of the project, one
     /// after the other in the order of the list, and returns when all of them are over.
     /// What becomes of each clip is told by [`Engine::jobs`].
@@ -321,7 +347,8 @@ impl Engine {
             return Err(GenerationError::NothingToGenerate);
         }
         generation::check(&project, &positions)?;
-        let generator = Generator::new(self.find_tools().await).await?;
+        let mut generator = Generator::new(self.find_tools().await).await?;
+        generator.transcriber = self.transcriber(&generator.ffmpeg.path, &project).await?;
         self.queue.run(&generator, &project, &positions).await
     }
 
@@ -329,6 +356,42 @@ impl Engine {
     /// project. The receiver always gives the current state and tells when it changes.
     pub fn jobs(&self) -> watch::Receiver<Vec<Job>> {
         self.queue.jobs()
+    }
+
+    /// Returns what transcribes the clips of the project, or `None` when they have no
+    /// subtitles. Fails when subtitles are requested but cannot be made.
+    async fn transcriber(
+        &self,
+        ffmpeg: &Path,
+        project: &Project,
+    ) -> Result<Option<Arc<dyn Transcriber>>, GenerationError> {
+        if !project.render_settings.subtitles.enabled {
+            return Ok(None);
+        }
+        if !project.source.has_audio {
+            return Err(GenerationError::SourceWithoutSound);
+        }
+        let unavailable = |(dependency, problem)| GenerationError::SubtitlesUnavailable {
+            dependency,
+            problem,
+        };
+        let mut filters = vec![(Dependency::AssFilter, "ass")];
+        if self.transcriber.is_none() {
+            filters.push((Dependency::WhisperFilter, "whisper"));
+        }
+        diagnostic::require_filters(ffmpeg, &filters)
+            .await
+            .map_err(unavailable)?;
+        if self.transcriber.is_some() {
+            return Ok(self.transcriber.clone());
+        }
+        let settings = self.settings.lock().unwrap().clone();
+        let model = diagnostic::chosen_model(&self.search, &settings)
+            .map_err(|problem| unavailable((Dependency::WhisperModel, problem)))?;
+        Ok(Some(Arc::new(WhisperFilter {
+            ffmpeg: ffmpeg.to_owned(),
+            model,
+        })))
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
