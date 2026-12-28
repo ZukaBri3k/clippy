@@ -57,6 +57,12 @@ impl ClipDraft {
         let within_source = ClipRule::WithinSource {
             duration: source_duration,
         };
+        // A start that is refused does not prevent the end from being checked.
+        let earliest_start = if start.is_finite() {
+            start.max(0.0)
+        } else {
+            0.0
+        };
         let errors: Vec<ClipFieldError> = [
             (ClipField::Start, start, ClipRule::Number, start.is_finite()),
             (
@@ -70,7 +76,7 @@ impl ClipDraft {
                 ClipField::End,
                 end,
                 ClipRule::AfterStart,
-                !start.is_finite() || !end.is_finite() || end > start,
+                !end.is_finite() || end > earliest_start,
             ),
             (
                 ClipField::End,

@@ -3,16 +3,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createProject,
   lastProject,
-  type ClipFieldError,
   type Project,
   type ProjectError,
 } from "@/lib/engine";
 import { describeProjectError, type ErrorText } from "@/lib/project-texts";
 
-/** `fieldErrors` is empty when the change failed for another reason, shown above. */
+/** What the user entered is refused, and can be corrected where it was entered. */
+export type Refusal = Extract<
+  ProjectError,
+  { kind: "invalidClip" | "malformedImport" | "invalidImport" }
+>;
+
+/** `refusal` is `null` when the change failed for another reason, shown above. */
 export type ChangeResult =
   | { saved: true }
-  | { saved: false; fieldErrors: ClipFieldError[] };
+  | { saved: false; refusal: Refusal | null };
 
 /** The open project, restored when the application starts. */
 export function useProject() {
@@ -63,11 +68,14 @@ export function useProject() {
         return { saved: true };
       } catch (reason) {
         const error = reason as ProjectError;
-        if (error?.kind === "invalidClip") {
-          return { saved: false, fieldErrors: error.errors };
+        switch (error?.kind) {
+          case "invalidClip":
+          case "malformedImport":
+          case "invalidImport":
+            return { saved: false, refusal: error };
         }
         setError(describeProjectError(reason));
-        return { saved: false, fieldErrors: [] };
+        return { saved: false, refusal: null };
       }
     },
     [],

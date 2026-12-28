@@ -82,6 +82,29 @@ export type ClipFieldError = {
     | { kind: "withinSource"; duration: number };
 };
 
+export type ImportMode = "append" | "replace";
+
+export type ImportError = {
+  /** Position of the clip in the imported list, from 1. */
+  clip: number | null;
+  field:
+    | "document"
+    | "version"
+    | "source"
+    | "clips"
+    | "clip"
+    | "title"
+    | ClipField;
+  /** The value received, absent when the field is missing. */
+  value?: unknown;
+  rule:
+    | ClipFieldError["rule"]
+    | { kind: "knownVersion" }
+    | { kind: "text" }
+    | { kind: "list" }
+    | { kind: "object" };
+};
+
 export type Project = { id: string; source: Source; clips: Clip[] };
 
 export type ProjectError =
@@ -92,6 +115,10 @@ export type ProjectError =
   | { kind: "noVideoTrack" }
   | { kind: "notSaved"; reason: string }
   | { kind: "invalidClip"; errors: ClipFieldError[] }
+  | { kind: "malformedImport"; line: number; column: number }
+  | { kind: "invalidImport"; errors: ImportError[] }
+  | { kind: "unreadableClipsFile" }
+  | { kind: "notExported"; reason: string }
   | { kind: "clipNotFound" }
   | { kind: "projectNotFound" }
   | { kind: "unreadableProject"; path: string }
@@ -126,3 +153,18 @@ export const updateClip = (
 /** Rejects with a `ProjectError`. */
 export const deleteClip = (projectId: string, clipId: string) =>
   invoke<Project>("delete_clip", { projectId, clipId });
+
+/** Rejects with a `ProjectError`. */
+export const readClipsFile = (path: string) =>
+  invoke<string>("read_clips_file", { path });
+
+/** Rejects with a `ProjectError`. */
+export const importClips = (
+  projectId: string,
+  json: string,
+  mode: ImportMode,
+) => invoke<Project>("import_clips", { projectId, json, mode });
+
+/** Rejects with a `ProjectError`. */
+export const exportClips = (projectId: string, path: string) =>
+  invoke<void>("export_clips", { projectId, path });

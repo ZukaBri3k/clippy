@@ -1,53 +1,17 @@
 //! Tests de la création et de la restauration d'un projet, tous écrits à travers la
 //! façade du moteur, avec le vrai FFmpeg et des vidéos générées pendant les tests.
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use clippy_lib::engine::{
     Clip, ClipDraft, ClipField, ClipFieldError, ClipRule, Engine, Project, ProjectError,
     SearchPaths,
 };
+use common::{create_project, generate, generate_video, open_engine};
 use tempfile::TempDir;
-
-fn open_engine(data_dir: &Path) -> Engine {
-    Engine::open(data_dir, SearchPaths::system())
-}
-
-/// Runs the reference FFmpeg, and fails with an explicit message when it is absent.
-/// `arguments` is split on spaces; the output file is added at the end.
-fn generate(arguments: &str, output: PathBuf) -> PathBuf {
-    let search = SearchPaths::system();
-    let ffmpeg = search
-        .known_dirs
-        .iter()
-        .chain(&search.path_dirs)
-        .map(|dir| dir.join("ffmpeg"))
-        .find(|path| path.exists())
-        .expect("Ce test demande FFmpeg (brew install ffmpeg-full)");
-    let result = Command::new(ffmpeg)
-        .args(["-v", "error", "-y"])
-        .args(arguments.split_whitespace())
-        .arg(&output)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "FFmpeg n'a pas pu générer la vidéo de test : {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    output
-}
-
-/// Two seconds of 320 × 240 video at 25 frames per second, with sound.
-fn generate_video(output: PathBuf) -> PathBuf {
-    generate(
-        "-f lavfi -i testsrc2=s=320x240:r=25:d=2 -f lavfi -i sine=d=2 \
-         -c:v libx264 -pix_fmt yuv420p -c:a aac",
-        output,
-    )
-}
 
 #[tokio::test]
 async fn a_project_is_restored_when_the_application_is_reopened() {
@@ -442,14 +406,6 @@ async fn an_added_clip_is_restored_with_its_decimals() {
     assert_eq!(clip.title, "L'accroche");
     assert_eq!((clip.start, clip.end), (0.123456, 1.7));
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
-}
-
-/// A project on a video of exactly two seconds.
-async fn create_project(engine: &Engine, dir: &Path) -> String {
-    let video = generate_video(dir.join("video.mp4"));
-    let project = engine.create_project(&video).await.unwrap();
-    assert_eq!(project.source.duration, 2.0);
-    project.id
 }
 
 fn invalid(errors: &[(ClipField, f64, ClipRule)]) -> ProjectError {

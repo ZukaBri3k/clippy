@@ -24,6 +24,9 @@ pub fn run() {
             commands::add_clip,
             commands::update_clip,
             commands::delete_clip,
+            commands::read_clips_file,
+            commands::import_clips,
+            commands::export_clips,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

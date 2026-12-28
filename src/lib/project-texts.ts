@@ -1,4 +1,4 @@
-import type { ClipFieldError, ProjectError } from "@/lib/engine";
+import type { ClipFieldError, ImportError, ProjectError } from "@/lib/engine";
 
 export type ErrorText = { title: string; text: string };
 
@@ -44,6 +44,29 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Ce clip n'est pas valide",
         text: error.errors.map(describeClipFieldError).join(" "),
       };
+    case "malformedImport":
+      return {
+        title: "Ce texte n'est pas un JSON valide",
+        text: `La lecture s'arrête à la ligne ${error.line}, caractère ${error.column}. Vérifiez qu'il est complet et qu'aucun texte n'entoure le JSON. La liste n'a pas été modifiée.`,
+      };
+    case "invalidImport":
+      return {
+        title:
+          error.errors.length === 1
+            ? "1 erreur à corriger"
+            : `${error.errors.length} erreurs à corriger`,
+        text: "Aucun clip n'a été importé et la liste n'a pas été modifiée.",
+      };
+    case "unreadableClipsFile":
+      return {
+        title: "Ce fichier ne peut pas être lu",
+        text: "Il a été déplacé, est protégé en lecture ou n'est pas un texte. Choisissez un fichier JSON.",
+      };
+    case "notExported":
+      return {
+        title: "Les clips n'ont pas pu être exportés",
+        text: `Vérifiez l'espace disponible et le dossier choisi, puis réessayez. Détail : ${error.reason}`,
+      };
     case "clipNotFound":
       return {
         title: "Ce clip n'existe plus",
@@ -85,6 +108,53 @@ export function describeClipFieldError({
       return `${name} ne doit pas dépasser la durée de la vidéo, ${formatSeconds(rule.duration)}. ${received}`;
   }
 }
+
+const importFieldNames: Record<ImportError["field"], string> = {
+  document: "le texte",
+  version: "« version »",
+  source: "« source »",
+  clips: "« clips »",
+  clip: "l'élément",
+  title: "« title »",
+  start: "« start »",
+  end: "« end »",
+};
+
+/** Uses the names of the JSON fields, since that is the text to correct. */
+export function describeImportError(error: ImportError): string {
+  const place = error.clip === null ? "" : `Clip ${error.clip}, `;
+  const name = importFieldNames[error.field];
+  const received =
+    error.value === undefined
+      ? "Ce champ est absent."
+      : `Valeur reçue : ${shorten(JSON.stringify(error.value))}`;
+  const text = `${place}${name} ${describeImportRule(error.rule)}. ${received}`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function describeImportRule(rule: ImportError["rule"]): string {
+  switch (rule.kind) {
+    case "knownVersion":
+      return "doit être 1, la seule version connue";
+    case "text":
+      return "doit être un texte entre guillemets";
+    case "list":
+      return "doit être une liste entre crochets";
+    case "object":
+      return "doit être un objet entre accolades";
+    case "number":
+      return "doit être un nombre de secondes, sans guillemets";
+    case "notNegative":
+      return "doit être supérieur ou égal à 0";
+    case "afterStart":
+      return "doit être après « start »";
+    case "withinSource":
+      return `ne doit pas dépasser la durée de la vidéo, ${rule.duration} s`;
+  }
+}
+
+const shorten = (text: string) =>
+  text.length > 80 ? `${text.slice(0, 80)}…` : text;
 
 /** For a text typed in a time field that cannot be sent to the engine. */
 export const describeNotANumber = (text: string) =>
