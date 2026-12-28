@@ -99,6 +99,10 @@ pub(super) async fn find_program(name: &str, search: &SearchPaths) -> Option<Too
         if let Some(output) = query(&path, &["--version"]).await {
             // whisper.cpp writes `whisper.cpp version: 1.9.6`, yt-dlp only the number.
             let version = output.trim().rsplit(' ').next().unwrap_or_default();
+            // An old whisper.cpp does not know this argument, but reports no failure.
+            if version.is_empty() {
+                continue;
+            }
             return Some(Tool {
                 version: version.to_owned(),
                 supported: true,
@@ -230,8 +234,9 @@ async fn run(mut command: Command, timeout: Duration) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Runs a program that writes its result in a file. The error is what it reported.
-pub(super) async fn run_to_end(program: &Path, arguments: &[OsString]) -> Result<(), String> {
+/// Runs a program that writes its result in a file. Returns what it reported, which is the
+/// error when it fails.
+pub(super) async fn run_to_end(program: &Path, arguments: &[OsString]) -> Result<String, String> {
     let output = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -242,12 +247,12 @@ pub(super) async fn run_to_end(program: &Path, arguments: &[OsString]) -> Result
         .await
         .map_err(|error| error.to_string())?;
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stderr).into_owned());
     }
-    Err(failure(&output.stderr, output.status))
+    Err(describe_failure(&output.stderr, output.status))
 }
 
-fn failure(log: &[u8], status: ExitStatus) -> String {
+fn describe_failure(log: &[u8], status: ExitStatus) -> String {
     format!("{}\n{status}", String::from_utf8_lossy(log).trim())
 }
 
@@ -306,5 +311,5 @@ pub(super) async fn render(
     if status.success() && read.is_ok() {
         return Ok(());
     }
-    Err(failure(&log, status))
+    Err(describe_failure(&log, status))
 }

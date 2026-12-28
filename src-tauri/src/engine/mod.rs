@@ -403,7 +403,7 @@ impl Engine {
         let model = diagnostic::chosen_model(&self.search, &settings)
             .map_err(|problem| unavailable(Dependency::WhisperModel, problem))?;
         let style = project.render_settings.subtitles.style;
-        if style == SubtitleStyle::HighlightedWord && model.alignment.is_none() {
+        if style == SubtitleStyle::HighlightedWord && !model.times_words() {
             return Err(unavailable(Dependency::WhisperModel, Problem::NoWordTimes));
         }
         let program = diagnostic::find_whisper_cli(&self.search)

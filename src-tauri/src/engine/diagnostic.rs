@@ -137,7 +137,7 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
     };
 
     let model = chosen_model(search, &settings);
-    let words_are_timed = model.as_ref().is_ok_and(|model| model.alignment.is_some());
+    let words_are_timed = model.as_ref().is_ok_and(WhisperModel::times_words);
     let model = match model {
         Ok(model) => Status::Available {
             path: Some(model.path),

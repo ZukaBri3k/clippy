@@ -74,9 +74,9 @@ export function describeProblem(problem: Problem): {
       };
     case "whisperCliNotFound":
       return {
-        title: "Introuvable",
+        title: "Introuvable ou trop ancien",
         remedy: {
-          text: "Installez whisper.cpp avec Homebrew, puis relancez la vérification. ffmpeg-full l'installe normalement avec lui.",
+          text: "Installez whisper.cpp avec Homebrew, ou mettez-le à jour, puis relancez la vérification. ffmpeg-full l'installe normalement avec lui.",
           command: "brew install whisper.cpp",
         },
       };

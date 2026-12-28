@@ -144,7 +144,7 @@ pub fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
             .collect::<Vec<u8>>()
     };
     bytes.extend(numbers(&[
-        vocabulary, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1,
+        vocabulary, 1500, 512, 8, 6, 448, 384, 6, 4, 80, 1,
     ]));
     bytes.extend(numbers(&[1, 2, 0, 0])); // mel filters: 1 × 2 numbers
     bytes.extend(numbers(&[1, 2])); // one token of two bytes

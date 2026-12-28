@@ -17,6 +17,13 @@ pub(super) struct WhisperModel {
     pub alignment: Option<&'static str>,
 }
 
+impl WhisperModel {
+    /// Whether it tells when each word is spoken, precisely enough to highlight it.
+    pub(super) fn times_words(&self) -> bool {
+        self.alignment.is_some()
+    }
+}
+
 /// Recognises a complete multilingual model. whisper.cpp crashes on a truncated one, so the
 /// whole structure is followed, skipping the weights: this stays fast on a large file.
 pub(super) fn check(path: &Path) -> Result<WhisperModel, Problem> {

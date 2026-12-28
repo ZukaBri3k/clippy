@@ -35,7 +35,7 @@ async fn the_subtitles_are_off_at_first_and_the_choice_is_kept_with_the_project(
     let english = SubtitleSettings {
         enabled: true,
         language: Language::English,
-        style: SubtitleStyle::WordGroups,
+        style: SubtitleStyle::HighlightedWord,
     };
     let project = engine.set_subtitles(&id, english).unwrap();
 
@@ -705,8 +705,17 @@ fn engine_with_whisper_output(dir: &Path, tokens: &[(&[u8], u32, u32, i32)]) -> 
     }
     report.extend(b"]}]}");
     std::fs::write(dir.join("report"), report).unwrap();
+    // The model of the tests has the parameters of `tiny`.
+    let alignment = match tokens.iter().any(|token| token.3 >= 0) {
+        true => "--no-flash-attn --dtw tiny ",
+        false => "",
+    };
     let script = format!(
         r#"#!/bin/sh
+case "$*" in
+  --version | *"--language fr "*" {alignment}--file "*) ;;
+  *) echo "unexpected arguments: $*" >&2; exit ;;
+esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) echo "whisper.cpp version: 1.9.6" ;;
@@ -739,7 +748,7 @@ async fn a_word_starts_after_the_previous_one_or_after_the_silence() {
         (b" Bonjour", 0, 0, 140),
         (b" to", 0, 0, 155),
         (b"us", 0, 200, 170),
-        (b".", 200, 900, 250),
+        ("…".as_bytes(), 200, 900, 250),
         // Nothing tells when the voice resumes: only the length of the word does.
         (b" Oui", 900, 900, 350),
     ];
@@ -761,6 +770,27 @@ async fn a_word_starts_after_the_previous_one_or_after_the_silence() {
     let left = |image: usize| accents[image].unwrap().0;
     assert_eq!(left(37), left(41));
     assert!(left(42) > left(41) + 100, "{} {}", left(41), left(42));
+}
+
+/// Everything is quieter in some videos.
+#[tokio::test]
+async fn a_quiet_voice_is_told_from_the_silence() {
+    let quiet = |output| {
+        generate(
+            "-f lavfi -i color=black:s=270x480:r=30:d=2 -f lavfi -i sine=d=2 \
+             -af volume=0.14,volume=0:enable='lt(t,1)' \
+             -c:v libx264 -pix_fmt yuv420p -c:a aac",
+            output,
+        )
+    };
+    let dir = TempDir::new().unwrap();
+    let engine = engine_with_whisper_output(dir.path(), &[(b" Bonjour", 0, 0, 130)]);
+    let scene = Scene::with_engine(engine, dir, quiet, (0.0, 2.0), Received::default()).await;
+
+    let export = scene.generate().await.unwrap().path;
+
+    let first = appearances(&export)[0].0;
+    assert!(first.abs_diff(30) <= 1, "{first}");
 }
 
 /// A token can hold a part of a character only.
@@ -876,9 +906,16 @@ async fn subtitles_that_cannot_be_made_are_refused_but_the_clip_can_go_without()
     };
     let dir = TempDir::new().unwrap();
     let search = without_ass(dir.path());
+    let only_ffmpeg = dir.path().join("only ffmpeg");
+    std::fs::create_dir(&only_ffmpeg).unwrap();
+    for name in ["ffmpeg", "ffprobe"] {
+        std::os::unix::fs::symlink(find_tool(name), only_ffmpeg.join(name)).unwrap();
+    }
+    // An old whisper.cpp says that it does not know the arguments, but reports no failure.
+    let old = "#!/bin/sh\necho 'error: unknown argument' >&2\n";
+    install(&only_ffmpeg, "whisper-cli", old);
     let without_whisper = SearchPaths {
-        // Only what `ffmpeg-full` holds itself.
-        known_dirs: vec![find_tool("ffmpeg").parent().unwrap().to_owned()],
+        known_dirs: vec![only_ffmpeg],
         path_dirs: vec![],
         default_whisper_model: Some(write_model(dir.path(), 51866)),
     };
