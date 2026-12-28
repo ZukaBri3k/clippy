@@ -22,9 +22,10 @@ export const isSameDefinition = (job: Job, clip: Clip, project: Project) =>
   job.settings.framing === project.renderSettings.framing &&
   haveSameSubtitles(job.settings.subtitles, project.renderSettings.subtitles);
 
-/** The language only matters when there are subtitles. */
+/** The language and the style only matter when there are subtitles. */
 const haveSameSubtitles = (a: SubtitleSettings, b: SubtitleSettings) =>
-  a.enabled === b.enabled && (!a.enabled || a.language === b.language);
+  a.enabled === b.enabled &&
+  (!a.enabled || (a.language === b.language && a.style === b.style));
 
 /** The clips being generated and the ones to generate. It belongs to the whole
  * application, so that changing view does not lose it. The engine keeps the jobs: they are

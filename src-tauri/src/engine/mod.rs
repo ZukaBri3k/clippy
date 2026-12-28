@@ -44,7 +44,7 @@ pub use project::{InvalidClip, Project, ProjectCheck, ProjectError, RenderSettin
 pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
-pub use subtitles::SubtitleSettings;
+pub use subtitles::{SubtitleSettings, SubtitleStyle};
 use transcription::WhisperFilter;
 pub use transcription::{Language, Transcriber, Transcription, Word};
 
@@ -314,7 +314,8 @@ impl Engine {
         })
     }
 
-    /// Chooses whether the clips have subtitles, and the language spoken in them.
+    /// Chooses whether the clips have subtitles, the language spoken in them and the
+    /// style of the text.
     pub fn set_subtitles(
         &self,
         project_id: &str,

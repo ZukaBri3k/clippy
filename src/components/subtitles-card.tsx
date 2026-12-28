@@ -17,6 +17,7 @@ import {
   type Language,
   type Project,
   type SubtitleSettings,
+  type SubtitleStyle,
 } from "@/lib/engine";
 
 const languages: Record<Language, string> = { fr: "Français", en: "Anglais" };
@@ -34,6 +35,9 @@ export function SubtitlesCard({
   const { subtitles } = project.renderSettings;
   const problem = describeUnavailable(project, capabilities);
 
+  // No style can be used when the subtitles themselves cannot be made.
+  const explainsHighlighting = subtitles.enabled && !problem;
+
   const update = (changed: Partial<SubtitleSettings>) =>
     void change(() => setSubtitles(project.id, { ...subtitles, ...changed }));
 
@@ -43,7 +47,7 @@ export function SubtitlesCard({
         <CardTitle>Sous-titres</CardTitle>
         <CardDescription>
           La voix est transcrite sur votre Mac, puis le texte est incrusté dans
-          les clips par groupes de mots.
+          les clips.
         </CardDescription>
         <CardAction className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
           <div className="flex items-center gap-2">
@@ -65,6 +69,24 @@ export function SubtitlesCard({
             </select>
           </div>
           <div className="flex items-center gap-2">
+            <Label htmlFor={`${id}-style`}>Style</Label>
+            <select
+              id={`${id}-style`}
+              className="h-8 rounded-lg border bg-background px-2 text-sm disabled:opacity-50"
+              disabled={!subtitles.enabled}
+              value={subtitles.style}
+              aria-describedby={
+                explainsHighlighting ? `${id}-highlighting` : undefined
+              }
+              onChange={(event) =>
+                update({ style: event.target.value as SubtitleStyle })
+              }
+            >
+              <option value="wordGroups">Groupes de mots</option>
+              <option disabled>Mot surligné (indisponible)</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
             <input
               id={`${id}-enabled`}
               type="checkbox"
@@ -77,17 +99,29 @@ export function SubtitlesCard({
           </div>
         </CardAction>
       </CardHeader>
-      {problem && (
-        <CardContent>
-          <p id={`${id}-problem`} className="flex items-start gap-2 text-sm">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
-            <span>
-              {problem}{" "}
-              {subtitles.enabled
-                ? "Désactivez les sous-titres pour générer les clips sans texte."
-                : "Les clips peuvent être générés sans sous-titres."}
-            </span>
-          </p>
+      {(problem || explainsHighlighting) && (
+        <CardContent className="space-y-2">
+          {problem && (
+            <p id={`${id}-problem`} className="flex items-start gap-2 text-sm">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <span>
+                {problem}{" "}
+                {subtitles.enabled
+                  ? "Désactivez les sous-titres pour générer les clips sans texte."
+                  : "Les clips peuvent être générés sans sous-titres."}
+              </span>
+            </p>
+          )}
+          {explainsHighlighting && (
+            <p
+              id={`${id}-highlighting`}
+              className="text-sm text-muted-foreground"
+            >
+              Le surlignage du mot prononcé est indisponible : Whisper ne situe
+              pas les mots assez précisément dans le temps, surtout après un
+              silence. Le style par groupes de mots reste utilisable.
+            </p>
+          )}
         </CardContent>
       )}
     </Card>

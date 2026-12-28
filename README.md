@@ -91,6 +91,7 @@ Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou uti
 
 Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
 
+- Le style par groupes de mots est le seul disponible. Le surlignage du mot prononcé a été écarté [après un essai](https://github.com/ZukaBri3k/clippy/issues/3#issuecomment-8158738833) : les temps que donne Whisper pour chaque mot ne sont pas assez précis.
 - Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
 - Un clip où personne ne parle est exporté sans texte, avec un avertissement.
 - Si Whisper ou le filtre `ass` est indisponible, ou si la vidéo n'a pas de son, la génération est refusée tant que les sous-titres sont actifs. Sans eux, elle reste possible.

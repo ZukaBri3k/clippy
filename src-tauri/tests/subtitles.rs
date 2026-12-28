@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use clippy_lib::engine::{
     ClipDraft, Dependency, Engine, Export, GenerationError, JobState, Language, Problem, Progress,
-    Project, SearchPaths, SubtitleSettings, Transcriber, Transcription, Word,
+    Project, SearchPaths, SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
 };
 use common::{create_project, files, find_tool, generate, generate_clip, open_engine, write_model};
 use tempfile::TempDir;
@@ -27,18 +27,43 @@ async fn the_subtitles_are_off_at_first_and_the_choice_is_kept_with_the_project(
         created.render_settings.subtitles,
         SubtitleSettings {
             enabled: false,
-            language: Language::French
+            language: Language::French,
+            style: SubtitleStyle::WordGroups,
         }
     );
 
     let english = SubtitleSettings {
         enabled: true,
         language: Language::English,
+        style: SubtitleStyle::WordGroups,
     };
     let project = engine.set_subtitles(&id, english).unwrap();
 
     assert_eq!(project.render_settings.subtitles, english);
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
+}
+
+/// Projects created before the choice of a style have none.
+#[tokio::test]
+async fn a_project_without_a_style_shows_groups_of_words() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let engine = open_engine(&app_data);
+    let id = create_project(&engine, dir.path()).await;
+    set_enabled(&engine, &id, true);
+    let file = app_data.join("projects").join(format!("{id}.json"));
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let subtitles = &mut saved["project"]["renderSettings"]["subtitles"];
+    let style = subtitles.as_object_mut().unwrap().remove("style");
+    assert_eq!(style, Some("wordGroups".into()));
+    std::fs::write(&file, saved.to_string()).unwrap();
+
+    let project = open_engine(&app_data).last_project().unwrap().unwrap();
+
+    let subtitles = project.render_settings.subtitles;
+    assert!(subtitles.enabled);
+    assert_eq!(subtitles.style, SubtitleStyle::WordGroups);
 }
 
 /// What a transcriber was given: the sound, as 16-bit samples, and the language.
@@ -148,6 +173,7 @@ fn set_enabled(engine: &Engine, project_id: &str, enabled: bool) -> Project {
     let subtitles = SubtitleSettings {
         enabled,
         language: Language::French,
+        style: SubtitleStyle::WordGroups,
     };
     engine.set_subtitles(project_id, subtitles).unwrap()
 }
@@ -249,12 +275,42 @@ async fn the_words_are_shown_when_they_are_spoken() {
     assert!(!export.without_speech);
 }
 
+/// Without a silence between them, the groups replace each other: they are told apart by
+/// their width.
+#[tokio::test]
+async fn the_image_changes_when_the_first_word_of_the_next_group_is_spoken() {
+    let words = vec![
+        word("Il", 0.5, 0.7),
+        word("a", 0.7, 0.9),
+        word("dit", 0.9, 1.1),
+        word("oui", 1.1, 1.5),
+        word("immédiatement", 1.5, 2.1),
+        word("hier", 2.1, 2.5),
+    ];
+    let scene = Scene::new(generate_black, (0.0, 3.0), Ok(words)).await;
+
+    let export = scene.generate().await.unwrap().path;
+
+    let texts = texts(&export);
+    let width = |image: usize| texts[image].map(|text| text.right - text.left);
+    assert_eq!(width(14), None);
+    // Once the animation is over, the group stays the same until the image 45, at 1.5 s.
+    let first = width(20);
+    assert!(first.is_some());
+    assert!((20..45).all(|image| width(image) == first));
+    let second = width(50);
+    assert!(width(45) != first && second > first, "{first:?} {second:?}");
+    // The word spoken at 2.1 s was already there, with its group.
+    assert!((50..75).all(|image| width(image) == second));
+}
+
 #[tokio::test]
 async fn only_the_sound_of_the_clip_is_transcribed_in_the_chosen_language() {
     let scene = Scene::new(generate_black, (0.5, 1.75), Ok(vec![])).await;
     let english = SubtitleSettings {
         enabled: true,
         language: Language::English,
+        style: SubtitleStyle::WordGroups,
     };
     scene
         .engine
@@ -732,6 +788,7 @@ async fn the_real_model_transcribes_french_and_shows_nothing_over_a_silence() {
         let subtitles = SubtitleSettings {
             enabled: true,
             language,
+            style: SubtitleStyle::WordGroups,
         };
         scene.engine.set_subtitles(&project.id, subtitles).unwrap();
         let export = generate_clip(&scene.engine, &project, 1).await.unwrap();

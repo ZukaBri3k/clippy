@@ -12,12 +12,23 @@ use super::generation::{HEIGHT, WIDTH};
 use super::media_tools;
 use super::transcription::{Language, Word};
 
-/// Whether the clips have subtitles, and the language spoken in them.
+/// How the text follows the voice. Highlighting the word being spoken was tried, but Whisper
+/// does not time the words precisely enough: the interface says so.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubtitleStyle {
+    /// A few words appear together, when the first one is spoken.
+    #[default]
+    WordGroups,
+}
+
+/// Whether the clips have subtitles, the language spoken in them and the style of the text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SubtitleSettings {
     pub enabled: bool,
     pub language: Language,
+    pub style: SubtitleStyle,
 }
 
 /// A group is short enough to be read at a glance.

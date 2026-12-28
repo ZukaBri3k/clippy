@@ -111,7 +111,14 @@ export type ImportError = {
 /** The language spoken in the source. */
 export type Language = "fr" | "en";
 
-export type SubtitleSettings = { enabled: boolean; language: Language };
+/** How the text follows the voice. */
+export type SubtitleStyle = "wordGroups";
+
+export type SubtitleSettings = {
+  enabled: boolean;
+  language: Language;
+  style: SubtitleStyle;
+};
 
 export type Project = {
   id: string;
