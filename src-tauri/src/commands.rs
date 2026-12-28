@@ -6,8 +6,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, Export, GenerationError, ImportMode, Progress, Project,
-    ProjectError,
+    ClipDraft, Diagnostic, Engine, Export, GenerationError, ImportMode, ImportProgress, Progress,
+    Project, ProjectError,
 };
 
 #[tauri::command]
@@ -42,6 +42,29 @@ pub async fn create_project(
     let project = engine.create_project(&path).await?;
     allow_playback(&app, &project);
     Ok(project)
+}
+
+#[tauri::command]
+pub async fn create_project_from_url(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    address: String,
+    on_progress: Channel<ImportProgress>,
+) -> Result<Project, ProjectError> {
+    let project = engine
+        .create_project_from_url(&address, |progress| {
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_progress.send(progress);
+        })
+        .await?;
+    allow_playback(&app, &project);
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn cancel_import(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_import();
+    Ok(())
 }
 
 #[tauri::command]

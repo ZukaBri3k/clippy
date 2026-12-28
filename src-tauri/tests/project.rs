@@ -287,6 +287,7 @@ fn a_project_created_by_version_0_1_0_is_still_restored() {
     assert!(source.has_audio);
     assert!(!source.hdr);
     assert_eq!(project.clips, []);
+    assert_eq!(project.reference, None);
 }
 
 #[tokio::test]

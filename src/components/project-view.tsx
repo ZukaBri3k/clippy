@@ -5,6 +5,7 @@ import { ClipsCard } from "@/components/clips-card";
 import { DestinationCard } from "@/components/destination-card";
 import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
+import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { useGeneration } from "@/hooks/use-generation";
@@ -18,7 +19,10 @@ export function ProjectView({
   project,
   error,
   activity,
+  progress,
   create,
+  createFromUrl,
+  cancel,
   change,
   setError,
   generation,
@@ -85,23 +89,39 @@ export function ProjectView({
         )}
         <div>
           <p className="font-medium">
-            {creating
-              ? "Analyse de la vidéo…"
-              : project
-                ? "Déposez une autre vidéo pour créer un nouveau projet"
-                : "Déposez une vidéo MP4 pour créer un projet"}
+            {progress?.step === "downloading"
+              ? "Téléchargement de la vidéo…"
+              : creating
+                ? "Analyse de la vidéo…"
+                : project
+                  ? "Déposez une autre vidéo pour créer un nouveau projet"
+                  : "Déposez une vidéo MP4 pour créer un projet"}
           </p>
-          <p className="text-muted-foreground">
-            Le fichier reste à son emplacement : il n'est ni copié ni modifié.
-          </p>
+          {!progress && (
+            <p className="text-muted-foreground">
+              Le fichier reste à son emplacement : il n'est ni copié ni modifié.
+            </p>
+          )}
         </div>
-        <Button
-          variant={project ? "outline" : "default"}
-          disabled={creating}
-          onClick={() => void choose()}
-        >
-          Choisir une vidéo…
-        </Button>
+        {progress && (
+          <>
+            <DownloadProgress progress={progress} />
+            <Button variant="outline" onClick={cancel}>
+              Annuler l'import
+            </Button>
+          </>
+        )}
+        {/* Only hidden during an import: the address is still there if it fails. */}
+        <div className={progress ? "hidden" : "contents"}>
+          <Button
+            variant={project ? "outline" : "default"}
+            disabled={creating}
+            onClick={() => void choose()}
+          >
+            Choisir une vidéo…
+          </Button>
+          <UrlImport disabled={creating} submit={createFromUrl} />
+        </div>
       </div>
     </>
   );
@@ -119,12 +139,8 @@ function Workspace({
   const player = usePlayer(project.source);
   return (
     <>
-      <SourceCard source={project.source} />
-      <DestinationCard
-        project={project}
-        change={change}
-        setError={setError}
-      />
+      <SourceCard source={project.source} reference={project.reference} />
+      <DestinationCard project={project} change={change} setError={setError} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* Stays in view while the limits of the clips are adjusted. */}
         <div className="min-w-0 lg:sticky lg:top-0">

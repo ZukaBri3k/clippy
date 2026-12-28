@@ -5,6 +5,7 @@ use serde::Serialize;
 use super::media_tools::{self, SearchPaths, Tool, Tools};
 use super::settings::Settings;
 use super::whisper_model;
+use super::youtube;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +17,7 @@ pub enum Dependency {
     AssFilter,
     WhisperFilter,
     WhisperModel,
+    YtDlp,
 }
 
 /// What the user loses when a dependency is unavailable.
@@ -28,6 +30,8 @@ pub enum Impact {
     SubtitlesUnavailable,
     /// Subtitles are only possible from a transcript provided by the user.
     TranscriptRequired,
+    /// YouTube videos cannot be downloaded. Everything else works.
+    YoutubeUnavailable,
 }
 
 impl Dependency {
@@ -36,6 +40,7 @@ impl Dependency {
             Self::Ffmpeg | Self::Ffprobe | Self::Libx264 | Self::Aac => Impact::GenerationBlocked,
             Self::AssFilter => Impact::SubtitlesUnavailable,
             Self::WhisperFilter | Self::WhisperModel => Impact::TranscriptRequired,
+            Self::YtDlp => Impact::YoutubeUnavailable,
         }
     }
 }
@@ -45,6 +50,8 @@ impl Dependency {
 pub enum Problem {
     /// No working executable was found.
     NotFound,
+    /// No working yt-dlp was found.
+    YtDlpNotFound,
     /// The capability could not be checked without FFmpeg.
     FfmpegNotFound,
     /// The FFmpeg in use was built without this capability.
@@ -148,6 +155,13 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
         (Dependency::AssFilter, ass_filter),
         (Dependency::WhisperFilter, included(&filters, "whisper")),
         (Dependency::WhisperModel, model),
+        (
+            Dependency::YtDlp,
+            match youtube::find_yt_dlp(search).await {
+                None => unavailable(Problem::YtDlpNotFound),
+                tool => tool_status(tool),
+            },
+        ),
     ]
     .into_iter()
     .map(|(dependency, status)| Check {

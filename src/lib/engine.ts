@@ -9,15 +9,18 @@ export type Dependency =
   | "aac"
   | "assFilter"
   | "whisperFilter"
-  | "whisperModel";
+  | "whisperModel"
+  | "ytDlp";
 
 export type Impact =
   | "generationBlocked"
   | "subtitlesUnavailable"
-  | "transcriptRequired";
+  | "transcriptRequired"
+  | "youtubeUnavailable";
 
 export type Problem =
   | { kind: "notFound" }
+  | { kind: "ytDlpNotFound" }
   | { kind: "ffmpegNotFound" }
   | { kind: "notIncluded" }
   | { kind: "queryFailed" }
@@ -108,6 +111,8 @@ export type ImportError = {
 export type Project = {
   id: string;
   source: Source;
+  /** The YouTube link the video comes from. */
+  reference: string | null;
   clips: Clip[];
   renderSettings: {
     /** The folder that receives the exports. */
@@ -115,12 +120,28 @@ export type Project = {
   };
 };
 
+export type ImportProgress =
+  /** In bytes. Some servers do not announce the total. */
+  | { step: "downloading"; received: number; total: number | null }
+  | { step: "analysing" };
+
 export type ProjectError =
   | { kind: "ffprobeNotFound" }
+  | { kind: "ffmpegNotFound" }
   | { kind: "fileNotFound" }
   | { kind: "unreadableVideo" }
   | { kind: "incompleteVideo" }
   | { kind: "noVideoTrack" }
+  | { kind: "invalidUrl" }
+  | { kind: "notAYoutubeVideo" }
+  | { kind: "ytDlpNotFound" }
+  | { kind: "youtubeRefused"; reason: string }
+  | { kind: "liveVideo" }
+  | { kind: "notAVideoUrl" }
+  | { kind: "downloadRefused"; status: number }
+  | { kind: "unprotectedRedirect" }
+  | { kind: "importCancelled" }
+  | { kind: "downloadFailed"; reason: string }
   | { kind: "notSaved"; reason: string }
   | { kind: "invalidClip"; errors: ClipFieldError[] }
   | { kind: "malformedImport"; line: number; column: number }
@@ -165,6 +186,19 @@ export const setWhisperModelPath = (path: string | null) =>
 /** Rejects with a `ProjectError`. */
 export const createProject = (path: string) =>
   invoke<Project>("create_project", { path });
+
+/** Rejects with a `ProjectError`. */
+export const createProjectFromUrl = (
+  address: string,
+  onProgress: (progress: ImportProgress) => void,
+) =>
+  invoke<Project>("create_project_from_url", {
+    address,
+    onProgress: new Channel(onProgress),
+  });
+
+/** The import in progress then rejects with `importCancelled`. */
+export const cancelImport = () => invoke<void>("cancel_import");
 
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");

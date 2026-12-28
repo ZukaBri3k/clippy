@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  cancelImport,
   createProject,
+  createProjectFromUrl,
   lastProject,
+  type ImportProgress,
   type Project,
   type ProjectError,
 } from "@/lib/engine";
@@ -25,8 +28,7 @@ const isRefusal = (error: ProjectError): error is Refusal =>
 
 /** `refusal` is `null` when the change failed for another reason, shown above. */
 export type ChangeResult =
-  | { saved: true }
-  | { saved: false; refusal: Refusal | null };
+  { saved: true } | { saved: false; refusal: Refusal | null };
 
 /** The open project, restored when the application starts. */
 export function useProject() {
@@ -35,6 +37,8 @@ export function useProject() {
   const [activity, setActivity] = useState<"restoring" | "creating" | null>(
     "restoring",
   );
+  /** Progress of the import from an address, `null` when there is none. */
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
   const creating = useRef(false);
   /** Settles when the last requested change is over. */
   const lastChange = useRef<Promise<unknown>>(Promise.resolve());
@@ -43,22 +47,6 @@ export function useProject() {
     lastProject()
       .then(setProject, (reason) => setError(describeProjectError(reason)))
       .finally(() => setActivity(null));
-  }, []);
-
-  const create = useCallback(async (path: string) => {
-    // A video can be dropped while another one is being read.
-    if (creating.current) return;
-    creating.current = true;
-    setActivity("creating");
-    setError(null);
-    try {
-      setProject(await createProject(path));
-    } catch (reason) {
-      setError(describeProjectError(reason));
-    } finally {
-      creating.current = false;
-      setActivity(null);
-    }
   }, []);
 
   /** Applies a change that returns the updated project. Changes run one after the other,
@@ -85,5 +73,74 @@ export function useProject() {
     [],
   );
 
-  return { project, error, activity, create, change, setError };
+  /** Opens the project that `operation` creates. Returns whether a project was created. */
+  const open = useCallback(
+    async (operation: () => Promise<Project>): Promise<boolean> => {
+      // A video can be dropped while another one is being read.
+      if (creating.current) {
+        setError({
+          title: "Une vidéo est déjà en cours d'import",
+          text: "Attendez la fin de cet import avant d'en choisir une autre.",
+        });
+        return false;
+      }
+      creating.current = true;
+      setActivity("creating");
+      setError(null);
+      let created: Project | null = null;
+      try {
+        created = await operation();
+        setProject(created);
+        setError(null);
+      } catch (reason) {
+        // The user knows about it: this is what they asked for.
+        if ((reason as ProjectError)?.kind !== "importCancelled") {
+          setError(describeProjectError(reason));
+        }
+      } finally {
+        creating.current = false;
+        setActivity(null);
+      }
+      return created !== null;
+    },
+    [],
+  );
+
+  const create = useCallback(
+    (path: string) => open(() => createProject(path)),
+    [open],
+  );
+
+  /** Creates a project from the address of a video. Returns whether it was created. */
+  const createFromUrl = (address: string) =>
+    open(async () => {
+      let settled = false;
+      // Shown from the start: the server can take a while to answer.
+      setProgress({ step: "downloading", received: 0, total: null });
+      try {
+        return await createProjectFromUrl(address, (progress) => {
+          // The last messages can arrive after the response.
+          if (!settled) setProgress(progress);
+        });
+      } finally {
+        settled = true;
+        setProgress(null);
+      }
+    });
+
+  const cancel = useCallback(() => {
+    cancelImport().catch((reason) => setError(describeProjectError(reason)));
+  }, []);
+
+  return {
+    project,
+    error,
+    activity,
+    progress,
+    create,
+    createFromUrl,
+    cancel,
+    change,
+    setError,
+  };
 }

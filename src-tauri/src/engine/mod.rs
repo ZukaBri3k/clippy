@@ -3,6 +3,7 @@
 
 mod clip;
 mod diagnostic;
+mod download;
 mod exchange;
 mod export;
 mod generation;
@@ -12,14 +13,19 @@ mod settings;
 mod source;
 mod storage;
 mod whisper_model;
+mod youtube;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use tokio::sync::oneshot;
+
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
+pub use download::ImportProgress;
+use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
@@ -37,6 +43,8 @@ pub struct Engine {
     settings: Mutex<Settings>,
     /// Held while a project file is read, changed and written back.
     project_changes: Mutex<()>,
+    /// Stops the import in progress as soon as it is dropped.
+    current_import: Mutex<Option<oneshot::Sender<()>>>,
     /// Held while a clip is generated: the next one waits for its turn.
     generation: tokio::sync::Mutex<()>,
 }
@@ -45,11 +53,13 @@ impl Engine {
     /// Opens the engine on its data directory, which is created on the first write.
     pub fn open(data_dir: impl Into<PathBuf>, search: SearchPaths) -> Self {
         let data_dir = data_dir.into();
+        download::delete_unfinished(&data_dir);
         Self {
             settings: Mutex::new(Settings::load(&data_dir)),
             data_dir,
             search,
             project_changes: Mutex::new(()),
+            current_import: Mutex::new(None),
             generation: tokio::sync::Mutex::new(()),
         }
     }
@@ -72,18 +82,84 @@ impl Engine {
 
     /// Creates a project from a local video, saves it and makes it the one to restore.
     pub async fn create_project(&self, video: &Path) -> Result<Project, ProjectError> {
-        let ffprobe = self
-            .find_tools()
-            .await
-            .ffprobe
-            .ok_or(ProjectError::FfprobeNotFound)?;
-
+        let ffprobe = self.find_tools().await.ffprobe;
+        let ffprobe = ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path;
         let video = std::path::absolute(video).map_err(|_| ProjectError::FileNotFound)?;
-        let project = Project::new(source::analyse(&ffprobe.path, &video).await?);
+        let project = Project::new(source::analyse(&ffprobe, &video).await?);
         self.save_new_project(&project).map_err(not_saved)?;
         Ok(project)
     }
 
+    /// Downloads a video into the application data, then creates a project from it like
+    /// [`Engine::create_project`] does. The address is the one of a file or of a YouTube
+    /// video. An import in progress is cancelled.
+    pub async fn create_project_from_url(
+        &self,
+        address: &str,
+        on_progress: impl Fn(ImportProgress),
+    ) -> Result<Project, ProjectError> {
+        let (current, cancelled) = oneshot::channel();
+        *self.current_import.lock().unwrap() = Some(current);
+
+        // Dropping an import that is not finished deletes its file.
+        let (mut download, mut source, reference) = tokio::select! {
+            biased;
+            _ = cancelled => return Err(ProjectError::ImportCancelled),
+            imported = self.import(address, on_progress) => imported?,
+        };
+        download
+            .move_to_sources(&self.data_dir)
+            .map_err(not_saved)?;
+        source.path = download.path();
+        let mut project = Project::new(source);
+        project.reference = reference;
+        self.save_new_project(&project).map_err(not_saved)?;
+        download.keep();
+        Ok(project)
+    }
+
+    /// Returns the downloaded file, its characteristics and the reference to keep.
+    async fn import(
+        &self,
+        address: &str,
+        on_progress: impl Fn(ImportProgress),
+    ) -> Result<(Download, Source, Option<String>), ProjectError> {
+        let address = download::read_address(address)?;
+        let tools = self.find_tools().await;
+        let ffprobe = tools.ffprobe.ok_or(ProjectError::FfprobeNotFound)?.path;
+        let (download, reference) = match address {
+            Address::File(url) => {
+                let download = download::fetch(url, &self.data_dir, &on_progress).await?;
+                (download, None)
+            }
+            Address::Youtube(link) => {
+                let yt_dlp = youtube::find_yt_dlp(&self.search)
+                    .await
+                    .ok_or(ProjectError::YtDlpNotFound)?;
+                let ffmpeg = tools.ffmpeg.ok_or(ProjectError::FfmpegNotFound)?;
+                let download = youtube::fetch(
+                    &yt_dlp.path,
+                    &ffmpeg.path,
+                    &self.search,
+                    &link,
+                    &self.data_dir,
+                    &on_progress,
+                )
+                .await?;
+                (download, Some(link))
+            }
+        };
+        on_progress(ImportProgress::Analysing);
+        let source = source::analyse(&ffprobe, &download.path()).await?;
+        Ok((download, source, reference))
+    }
+
+    /// Stops the import in progress, if any, which then fails with
+    /// [`ProjectError::ImportCancelled`]. Returns whether there was one.
+    pub fn cancel_import(&self) -> bool {
+        let current = self.current_import.lock().unwrap().take();
+        current.is_some_and(|import| !import.is_closed())
+    }
     async fn find_tools(&self) -> Tools {
         let ffmpeg_path = self.settings.lock().unwrap().ffmpeg_path.clone();
         media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await

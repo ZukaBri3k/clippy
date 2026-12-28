@@ -20,6 +20,8 @@ pub fn run() {
             commands::set_ffmpeg_path,
             commands::set_whisper_model_path,
             commands::create_project,
+            commands::create_project_from_url,
+            commands::cancel_import,
             commands::last_project,
             commands::check_clip,
             commands::add_clip,
@@ -31,6 +33,14 @@ pub fn run() {
             commands::set_destination,
             commands::generate_clip,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event
+                && app.state::<Engine>().cancel_import()
+            {
+                // Leaves the import the time to stop yt-dlp and to delete its file.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        });
 }

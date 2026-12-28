@@ -18,6 +18,9 @@ const LAST_PROJECT_FILE_NAME: &str = "last-project.json";
 pub struct Project {
     pub id: String,
     pub source: Source,
+    /// The YouTube link the video comes from, for information only.
+    #[serde(default)]
+    pub reference: Option<String>,
     /// In the order of the list. Projects created by version 0.1.0 have none.
     #[serde(default)]
     pub clips: Vec<Clip>,
@@ -40,6 +43,8 @@ pub struct RenderSettings {
 pub enum ProjectError {
     /// FFprobe, which reads the videos, is not installed.
     FfprobeNotFound,
+    /// FFmpeg, which assembles the YouTube videos, is not installed.
+    FfmpegNotFound,
     /// The video does not exist.
     FileNotFound,
     /// The file cannot be read, or is not a video.
@@ -48,7 +53,27 @@ pub enum ProjectError {
     IncompleteVideo,
     /// The file only contains sound.
     NoVideoTrack,
-    /// The project could not be written to the data directory.
+    /// The address is not a complete HTTPS address.
+    InvalidUrl,
+    /// The address leads to YouTube, but not to one video: a channel or a playlist.
+    NotAYoutubeVideo,
+    /// yt-dlp, which downloads the YouTube videos, is not installed.
+    YtDlpNotFound,
+    /// yt-dlp could not download the video. `reason` is what it reported.
+    YoutubeRefused { reason: String },
+    /// The YouTube video is a live broadcast, which is not over.
+    LiveVideo,
+    /// The address leads to something else than a video, such as a web page.
+    NotAVideoUrl,
+    /// The server answered with an HTTP error.
+    DownloadRefused { status: u16 },
+    /// The server sends to another address, which is not an HTTPS one.
+    UnprotectedRedirect,
+    /// The user cancelled the import.
+    ImportCancelled,
+    /// The server could not be reached, or stopped before the end of the file.
+    DownloadFailed { reason: String },
+    /// The project, or its downloaded video, could not be written to the data directory.
     NotSaved { reason: String },
     /// At least one value of the clip breaks a rule.
     InvalidClip { errors: Vec<ClipFieldError> },
@@ -86,6 +111,7 @@ impl Project {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             source,
+            reference: None,
             clips: Vec::new(),
             render_settings: RenderSettings::default(),
         }

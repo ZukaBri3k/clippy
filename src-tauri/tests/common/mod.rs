@@ -48,6 +48,7 @@ pub fn generate_video(output: PathBuf) -> PathBuf {
 }
 
 /// A project on a video of exactly two seconds.
+#[allow(dead_code)] // Not every test file uses it.
 pub async fn create_project(engine: &Engine, dir: &Path) -> String {
     let video = generate_video(dir.join("video.mp4"));
     let project = engine.create_project(&video).await.unwrap();
