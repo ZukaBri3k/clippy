@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri::State;
 
-use crate::engine::{ClipDraft, Diagnostic, Engine, Project, ProjectError};
+use crate::engine::{ClipDraft, Diagnostic, Engine, ImportMode, Project, ProjectError};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -68,6 +68,33 @@ pub async fn delete_clip(
     clip_id: String,
 ) -> Result<Project, ProjectError> {
     engine.delete_clip(&project_id, &clip_id)
+}
+
+#[tauri::command]
+pub async fn read_clips_file(
+    engine: State<'_, Engine>,
+    path: PathBuf,
+) -> Result<String, ProjectError> {
+    engine.read_clips_file(&path)
+}
+
+#[tauri::command]
+pub async fn import_clips(
+    engine: State<'_, Engine>,
+    project_id: String,
+    json: String,
+    mode: ImportMode,
+) -> Result<Project, ProjectError> {
+    engine.import_clips(&project_id, &json, mode)
+}
+
+#[tauri::command]
+pub async fn export_clips(
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<(), ProjectError> {
+    engine.export_clips(&project_id, &path)
 }
 
 fn not_saved(error: std::io::Error) -> String {

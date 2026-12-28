@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { save } from "@tauri-apps/plugin-dialog";
+import { Download, Pencil, Trash2, Upload } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
+import { ClipsImport } from "@/components/clips-import";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -14,21 +17,48 @@ import type { useProject } from "@/hooks/use-project";
 import {
   addClip,
   deleteClip,
+  exportClips,
+  importClips,
   updateClip,
   type Clip,
   type Project,
 } from "@/lib/engine";
-import { formatSeconds } from "@/lib/project-texts";
+import { describeProjectError, formatSeconds } from "@/lib/project-texts";
 
 type Change = ReturnType<typeof useProject>["change"];
+type SetError = ReturnType<typeof useProject>["setError"];
 
 export function ClipsCard({
   project,
   change,
+  setError,
 }: {
   project: Project;
   change: Change;
+  setError: SetError;
 }) {
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const hasClips = project.clips.length > 0;
+
+  async function exportList() {
+    setExporting(true);
+    setError(null);
+    try {
+      const video = project.source.path.split("/").pop() ?? "";
+      const path = await save({
+        title: "Exporter les clips",
+        defaultPath: `${video.replace(/\.[^.]+$/, "")} - clips.json`,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (path) await exportClips(project.id, path);
+    } catch (reason) {
+      setError(describeProjectError(reason));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -38,9 +68,38 @@ export function ClipsCard({
           {formatSeconds(project.source.duration)}. Les clips peuvent se
           chevaucher.
         </CardDescription>
+        <CardAction className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={importing}
+            onClick={() => setImporting(true)}
+          >
+            <Download />
+            Importer…
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!hasClips || exporting}
+            onClick={() => void exportList()}
+          >
+            <Upload />
+            Exporter…
+          </Button>
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {project.clips.length > 0 && (
+        {importing && (
+          <ClipsImport
+            hasClips={hasClips}
+            save={(json, mode) =>
+              change(() => importClips(project.id, json, mode))
+            }
+            onClose={() => setImporting(false)}
+          />
+        )}
+        {hasClips && (
           <ul className="divide-y rounded-lg border">
             {project.clips.map((clip) => (
               <ClipRow

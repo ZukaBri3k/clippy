@@ -57,7 +57,12 @@ export function ProjectView({
       {project && (
         <>
           <SourceCard source={project.source} />
-          <ClipsCard key={project.id} project={project} change={change} />
+          <ClipsCard
+            key={project.id}
+            project={project}
+            change={change}
+            setError={setError}
+          />
         </>
       )}
 

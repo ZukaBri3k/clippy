@@ -66,6 +66,13 @@ impl ClipDraft {
                 !start.is_finite() || start >= 0.0,
             ),
             (ClipField::End, end, ClipRule::Number, end.is_finite()),
+            // Not implied by the next rule when the start itself is refused.
+            (
+                ClipField::End,
+                end,
+                ClipRule::NotNegative,
+                !end.is_finite() || end >= 0.0,
+            ),
             (
                 ClipField::End,
                 end,
