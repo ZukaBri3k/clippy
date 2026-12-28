@@ -145,6 +145,8 @@ export type Project = {
     framing: number;
     subtitles: SubtitleSettings;
   };
+  /** As they were when the project was read: `projectMeasures` gives the current ones. */
+  measures: Measures;
 };
 
 export type ProjectSummary = {
@@ -243,10 +245,12 @@ export type GenerationError =
   | { kind: "sourceWithoutSound" }
   | { kind: "transcriptionFailed"; log: string }
   | { kind: "renderFailed"; log: string }
+  | { kind: "interrupted" }
   | { kind: "invalidExport"; log: string };
 
 /** One generation of a clip. */
 export type Job = {
+  id: string;
   /** The clip as it was at the launch. */
   clip: Clip;
   /** The settings as they were at the launch. */
@@ -258,7 +262,34 @@ export type Job = {
     | { status: "running"; progress: Progress }
     | { status: "finished"; export: Export }
     /** `log` holds the technical details. */
-    | { status: "failed"; error: GenerationError; log: string };
+    | { status: "failed"; error: GenerationError; log: string }
+    | { status: "cancelled" };
+};
+
+export type Step = Progress["step"];
+
+export type ClipMeasure = {
+  clipId: string;
+  /** The whole generation, without the time spent in the queue. */
+  seconds: number;
+  /** In the order they were done. A failed generation stops at the step that failed. */
+  steps: { step: Step; seconds: number }[];
+};
+
+export type BatchMeasure = {
+  launched: number;
+  /** The clips that are over, including the failed ones. Fewer than `launched` when the
+   * batch was cancelled or interrupted. */
+  over: number;
+  failed: number;
+  seconds: number;
+};
+
+export type Measures = {
+  /** The last generation of each clip, whether it succeeded or not. */
+  clips: ClipMeasure[];
+  /** The last time several clips were launched together. */
+  lastBatch: BatchMeasure | null;
 };
 
 export const diagnose = () => invoke<Diagnostic>("diagnose");
@@ -366,6 +397,18 @@ export const removeTranscript = (projectId: string) =>
  * `GenerationError` when the batch is refused: no clip was launched. */
 export const generateClips = (projectId: string, clipIds: string[]) =>
   invoke<void>("generate_clips", { projectId, clipIds });
+
+/** Does nothing when the clip is already over. */
+export const cancelClip = (clipId: string) =>
+  invoke<void>("cancel_clip", { clipId });
+
+/** Cancels every clip that is not over, whatever its project. */
+export const cancelAllClips = () => invoke<void>("cancel_all_clips");
+
+/** How long the last generations of the project took. Up to date as soon as a job is over.
+ * Rejects with a `ProjectError`. */
+export const projectMeasures = (projectId: string) =>
+  invoke<Measures>("project_measures", { projectId });
 
 /** Calls `onChange` with the last job of each clip, now and then at each change. Only the
  * last caller is told. */

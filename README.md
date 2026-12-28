@@ -83,9 +83,15 @@ Les clips sont traités un par un, et vous pouvez continuer à les modifier : ch
 
 Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
 
-Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination. Si l'application est fermée à ce moment-là, ce dossier reste et peut être supprimé.
+« Annuler » arrête un clip en attente ou en cours, et « Tout annuler » arrête tout ce qui n'est pas terminé. Les exports déjà terminés restent. « Relancer » génère de nouveau un clip avec les réglages actuels, dans un nouveau fichier.
+
+Fermer l'application arrête FFmpeg. À la réouverture du projet, l'état de chaque clip est retrouvé, et ceux qui n'étaient pas terminés sont signalés comme interrompus : il suffit de les relancer.
+
+Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination, supprimé à la fin. Si l'application s'arrête brutalement, il l'est à la prochaine ouverture du projet. Les dossiers laissés par une version plus ancienne peuvent être supprimés à la main.
 
 Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+
+L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 
 ## Sous-titrer les clips
 

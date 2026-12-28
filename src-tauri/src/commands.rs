@@ -8,8 +8,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Project,
-    ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
+    ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Measures,
+    Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -241,6 +241,26 @@ pub async fn generate_clips(
     clip_ids: Vec<String>,
 ) -> Result<(), GenerationError> {
     engine.generate_clips(&project_id, &clip_ids).await
+}
+
+#[tauri::command]
+pub async fn cancel_clip(engine: State<'_, Engine>, clip_id: String) -> Result<(), ()> {
+    engine.cancel_clip(&clip_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_all_clips(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_all_clips();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn project_measures(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Measures, ProjectError> {
+    engine.measures(&project_id)
 }
 
 /// The task that sends the jobs to the interface.

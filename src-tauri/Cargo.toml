@@ -26,7 +26,7 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["process", "time", "rt", "macros", "io-util", "sync", "fs"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
 tempfile = "3.27.0"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 unicode-normalization = "0.1.26"
 percent-encoding = "2"
 url = "2"

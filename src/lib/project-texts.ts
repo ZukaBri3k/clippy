@@ -248,6 +248,21 @@ export const describeNotANumber = (text: string) =>
 export const formatSeconds = (seconds: number) =>
   `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}\u00a0s`;
 
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** Writes a measured time: `4,2 s`, then `1 min 05 s` from one minute, then `1 h 02 min`. */
+export function formatElapsed(seconds: number): string {
+  // Rounded first, so that 59.97 seconds are not written `60,0 s`.
+  if (Math.round(seconds * 10) < 600) {
+    return `${seconds.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u00a0s`;
+  }
+  const whole = Math.round(seconds);
+  const minutes = Math.floor(whole / 60);
+  return minutes < 60
+    ? `${minutes}\u00a0min\u00a0${pad(whole % 60)}\u00a0s`
+    : `${Math.floor(minutes / 60)}\u00a0h\u00a0${pad(minutes % 60)}\u00a0min`;
+}
+
 /** Writes a position that keeps the same width while it changes. */
 export const formatPosition = (seconds: number) =>
   `${seconds.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}\u00a0s`;
@@ -272,7 +287,6 @@ export function formatDuration(seconds: number): string {
   const total = Math.round(seconds);
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
-  const pad = (value: number) => String(value).padStart(2, "0");
   return hours > 0
     ? `${hours}:${pad(minutes)}:${pad(total % 60)}`
     : `${minutes}:${pad(total % 60)}`;

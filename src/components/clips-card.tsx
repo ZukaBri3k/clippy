@@ -5,12 +5,15 @@ import {
   Clapperboard,
   Download,
   Pencil,
+  RotateCcw,
   Trash2,
   TriangleAlert,
   Upload,
+  X,
 } from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
+import { ClipTime } from "@/components/clip-time";
 import { ClipsImport } from "@/components/clips-import";
 import { ExtractButton } from "@/components/extract-button";
 import { GenerationStatus } from "@/components/generation-status";
@@ -26,6 +29,7 @@ import {
 } from "@/components/ui/card";
 import type { Player } from "@/hooks/use-player";
 import { isActive, type Generation } from "@/hooks/use-generation";
+import { useMeasures } from "@/hooks/use-measures";
 import type { useProject } from "@/hooks/use-project";
 import {
   addClip,
@@ -36,9 +40,12 @@ import {
   updateClip,
   type Clip,
   type ClipFieldError,
+  type ClipMeasure,
+  type Measures,
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
+import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
   describeProjectError,
@@ -66,6 +73,7 @@ export function ClipsCard({
 }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const measures = useMeasures(project, generation.jobs);
   const hasClips = project.clips.length > 0;
 
   async function exportList() {
@@ -131,9 +139,10 @@ export function ClipsCard({
             project={project}
             sourceFound={projectCheck.sourceFound}
             generation={generation}
+            lastBatch={measures.lastBatch}
           />
         )}
-        <RemovedClips project={project} generation={generation} />
+        <RemainingClips project={project} generation={generation} />
         {hasClips && (
           <ul className="divide-y rounded-lg border">
             {project.clips.map((clip) => (
@@ -150,6 +159,9 @@ export function ClipsCard({
                 change={change}
                 player={player}
                 generation={generation}
+                measure={measures.clips.find(
+                  ({ clipId }) => clipId === clip.id,
+                )}
               />
             ))}
           </ul>
@@ -170,10 +182,12 @@ function BatchBar({
   project,
   sourceFound,
   generation,
+  lastBatch,
 }: {
   project: Project;
   sourceFound: boolean;
   generation: Generation;
+  lastBatch: Measures["lastBatch"];
 }) {
   const { error } = generation;
   const ids = project.clips.map((clip) => clip.id);
@@ -211,6 +225,11 @@ function BatchBar({
             : "Générer la sélection"}
         </Button>
       </div>
+      {lastBatch && !ids.some((id) => isActive(generation.jobOf(id))) && (
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {describeBatch(lastBatch)}
+        </p>
+      )}
       {!hasDestination && (
         <p className="text-sm text-muted-foreground">
           Choisissez d'abord un dossier de destination.
@@ -229,9 +248,9 @@ function BatchBar({
   );
 }
 
-/** The clips that were launched, then removed from the list or left in another project.
- * Their generation goes on, and its failure must not go unnoticed. */
-function RemovedClips({
+/** What is left to generate, with the clips that were launched, then removed from the list
+ * or left in another project. Their generation goes on, and its failure must not go unnoticed. */
+function RemainingClips({
   project,
   generation,
 }: {
@@ -241,18 +260,30 @@ function RemovedClips({
   const remaining = generation.jobs.filter(isActive).length;
   const removed = generation.jobs.filter(
     (job) =>
+      generation.isRecent(job) &&
       job.state.status !== "finished" &&
+      job.state.status !== "cancelled" &&
       !project.clips.some((clip) => clip.id === job.clip.id),
   );
   return (
     <>
       {remaining > 0 && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {remaining === 1
-            ? "Encore 1 clip à terminer."
-            : `Encore ${remaining} clips à terminer.`}{" "}
-          Vous pouvez continuer à modifier vos clips.
-        </p>
+        <div className="flex items-center gap-3">
+          <p className="flex-1 text-sm text-muted-foreground" role="status">
+            {remaining === 1
+              ? "Encore 1 clip à terminer."
+              : `Encore ${remaining} clips à terminer.`}{" "}
+            Vous pouvez continuer à modifier vos clips.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void generation.cancelAll()}
+          >
+            <X />
+            Tout annuler
+          </Button>
+        </div>
       )}
       {removed.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg border p-3">
@@ -265,7 +296,9 @@ function RemovedClips({
                 <p className="min-w-0 flex-1 font-medium break-words">
                   {job.clip.title}
                 </p>
-                {!isActive(job) && (
+                {isActive(job) ? (
+                  <CancelButton clip={job.clip} generation={generation} />
+                ) : (
                   <Button
                     variant="outline"
                     size="sm"
@@ -285,6 +318,26 @@ function RemovedClips({
   );
 }
 
+function CancelButton({
+  clip,
+  generation,
+}: {
+  clip: Clip;
+  generation: Generation;
+}) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`Annuler « ${clip.title} »`}
+      onClick={() => void generation.cancel(clip.id)}
+    >
+      <X />
+      Annuler
+    </Button>
+  );
+}
+
 function ClipRow({
   clip,
   errors,
@@ -293,6 +346,7 @@ function ClipRow({
   change,
   player,
   generation,
+  measure,
 }: {
   clip: Clip;
   /** The rules that the clip breaks since the source was replaced. */
@@ -302,10 +356,16 @@ function ClipRow({
   change: Change;
   player: Player;
   generation: Generation;
+  /** Absent when the clip was never generated. */
+  measure: ClipMeasure | undefined;
 }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const job = generation.jobOf(clip.id);
+  // The measure is then the one of an earlier generation.
+  const stopped =
+    job?.state.status === "cancelled" ||
+    (job?.state.status === "failed" && job.state.error.kind === "interrupted");
   // The problem was solved since: the clip can be generated again.
   const solved =
     job?.state.status === "failed" &&
@@ -382,21 +442,25 @@ function ClipRow({
             end={clip.end}
             clipTitle={clip.title}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={
-              generation.isBusy(clip.id) ||
-              !sourceFound ||
-              errors !== undefined ||
-              project.renderSettings.destination === null
-            }
-            aria-label={`Générer « ${clip.title} »`}
-            onClick={() => void generation.generate(project.id, [clip.id])}
-          >
-            <Clapperboard />
-            Générer
-          </Button>
+          {isActive(job) ? (
+            <CancelButton clip={clip} generation={generation} />
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={
+                generation.isBusy(clip.id) ||
+                !sourceFound ||
+                errors !== undefined ||
+                project.renderSettings.destination === null
+              }
+              aria-label={`${job ? "Relancer" : "Générer"} « ${clip.title} »`}
+              onClick={() => void generation.generate(project.id, [clip.id])}
+            >
+              {job ? <RotateCcw /> : <Clapperboard />}
+              {job ? "Relancer" : "Générer"}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -433,6 +497,7 @@ function ClipRow({
       {job && !solved && (
         <GenerationStatus job={job} clip={clip} project={project} />
       )}
+      {measure && !isActive(job) && !stopped && <ClipTime measure={measure} />}
     </li>
   );
 }

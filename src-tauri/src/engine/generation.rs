@@ -1,12 +1,15 @@
 //! Turns the clips of a project into vertical videos.
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
+use uuid::Uuid;
 
+use super::batch::Job;
 use super::clip::{Clip, ClipFieldError};
 use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
@@ -26,10 +29,11 @@ pub(super) const VIDEO_ENCODER: &str = "libx264";
 pub(super) const AUDIO_ENCODER: &str = "aac";
 
 /// Hidden, and in the destination so that it is on the same volume as the export.
+/// The name ends with the identifier of the job.
 const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
 
 /// How far the generation of a clip is.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "camelCase")]
 pub enum Progress {
     Preparation,
@@ -44,7 +48,7 @@ pub enum Progress {
 
 /// Why a batch was refused, or why one of its clips could not be generated. No incomplete
 /// file is left in the destination.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GenerationError {
     /// The project or the clip cannot be read.
@@ -92,6 +96,8 @@ pub enum GenerationError {
     RenderFailed {
         log: String,
     },
+    /// The application was closed before the end.
+    Interrupted,
     /// The file produced is not the expected one. `log` tells what was found.
     InvalidExport {
         log: String,
@@ -99,7 +105,7 @@ pub enum GenerationError {
 }
 
 /// A clip that cannot be launched, with everything to correct.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RefusedClip {
     /// In the list, from 1: several clips can have the same title.
     pub position: usize,
@@ -147,9 +153,11 @@ impl Generator {
         })
     }
 
-    /// Generates the clip at this position of the list, from 0.
+    /// Generates the clip at this position of the list, from 0. Dropping the future stops
+    /// the tools, then deletes the temporary files.
     pub(super) async fn run(
         &self,
+        job: Uuid,
         project: &Project,
         position: usize,
         on_progress: impl Fn(Progress),
@@ -158,7 +166,7 @@ impl Generator {
         let clip = &project.clips[position];
         let source = &project.source;
         // Deleted with its content when this function ends, whatever the result.
-        let (destination, temporary_dir) = prepare(project)?;
+        let (destination, temporary_dir) = prepare(project, job)?;
         let rendered = temporary_dir.path().join("export.mp4");
 
         let frames = frame_count(clip);
@@ -307,11 +315,24 @@ pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), Genera
     if !clips.is_empty() {
         return Err(GenerationError::InvalidClips { clips });
     }
-    prepare(project).map(drop)
+    prepare(project, Uuid::new_v4()).map(drop)
+}
+
+fn temporary_dir_name(job: Uuid) -> String {
+    format!("{TEMPORARY_DIR_PREFIX}{job}")
+}
+
+/// Deletes what a job has left in its destination when the application stopped abruptly.
+/// The folders of the other jobs are not touched.
+pub(super) fn delete_unfinished(job: &Job) {
+    if let Some(destination) = &job.settings.destination {
+        // Usually there is nothing to delete.
+        let _ = fs::remove_dir_all(destination.join(temporary_dir_name(job.id)));
+    }
 }
 
 /// Returns the destination, and a new folder in it that is deleted when it is dropped.
-fn prepare(project: &Project) -> Result<(&Path, TempDir), GenerationError> {
+fn prepare(project: &Project, job: Uuid) -> Result<(&Path, TempDir), GenerationError> {
     check_source(&project.source)?;
     let destination = project
         .render_settings
@@ -324,7 +345,8 @@ fn prepare(project: &Project) -> Result<(&Path, TempDir), GenerationError> {
         });
     }
     let temporary_dir = tempfile::Builder::new()
-        .prefix(TEMPORARY_DIR_PREFIX)
+        .prefix(&temporary_dir_name(job))
+        .rand_bytes(0)
         .tempdir_in(destination)
         .map_err(|error| not_writable(destination, &error))?;
     Ok((destination, temporary_dir))

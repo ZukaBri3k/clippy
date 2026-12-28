@@ -1,22 +1,45 @@
 import { dependencyTexts, describeProblem } from "@/lib/diagnostic-texts";
-import type { GenerationError, Progress } from "@/lib/engine";
+import type {
+  BatchMeasure,
+  GenerationError,
+  Progress,
+  Step,
+} from "@/lib/engine";
 import {
   describeClipFieldError,
   describeProjectError,
+  formatElapsed,
   type ErrorText,
 } from "@/lib/project-texts";
+
+export const stepNames: Record<Step, string> = {
+  preparation: "Préparation",
+  transcription: "Transcription",
+  rendering: "Rendu",
+  verification: "Vérification",
+};
 
 export function describeProgress(progress: Progress): string {
   switch (progress.step) {
     case "preparation":
-      return "Préparation…";
+      return `${stepNames.preparation}…`;
     case "transcription":
-      return "Transcription…";
+      return `${stepNames.transcription}…`;
     case "rendering":
-      return `Rendu : ${Math.floor(progress.ratio * 100)}\u00a0%`;
+      return `${stepNames.rendering} : ${Math.floor(progress.ratio * 100)}\u00a0%`;
     case "verification":
-      return "Vérification…";
+      return `${stepNames.verification}…`;
   }
+}
+
+export function describeBatch(batch: BatchMeasure): string {
+  const { launched, over, failed, seconds } = batch;
+  const clips =
+    over < launched
+      ? `${over} clip${over > 1 ? "s" : ""} sur ${launched}`
+      : `${over} clips`;
+  const failures = failed > 0 ? `, dont ${failed} en erreur` : "";
+  return `Dernier lot : ${clips}${failures}, en ${formatElapsed(seconds)}`;
 }
 
 /** Accepts anything a command can reject with: Tauri itself rejects with a string. */
@@ -36,7 +59,7 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "alreadyLaunched":
       return {
         title: "Un de ces clips est déjà en cours de génération",
-        text: "Attendez qu'il soit terminé. Aucun autre clip n'a été lancé.",
+        text: "Attendez qu'il soit terminé, ou annulez-le. Aucun autre clip n'a été lancé.",
       };
     case "invalidClips":
       return {
@@ -96,6 +119,11 @@ export function describeGenerationError(reason: unknown): ErrorText {
       return {
         title: "FFmpeg n'a pas pu produire le clip",
         text: "Aucun fichier n'a été créé. Vérifiez l'espace disponible sur votre disque, puis réessayez.",
+      };
+    case "interrupted":
+      return {
+        title: "La génération a été interrompue",
+        text: "L'application a été fermée avant la fin de ce clip. Relancez-le pour obtenir son fichier.",
       };
     case "invalidExport":
       return {

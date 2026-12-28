@@ -1,10 +1,16 @@
 import { useState } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { CircleAlert, CircleCheck, Clock, TriangleAlert } from "lucide-react";
+import {
+  Ban,
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  TriangleAlert,
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { isSameDefinition } from "@/hooks/use-generation";
+import { isActive, isSameDefinition } from "@/hooks/use-generation";
 import type { Clip, Export, Job, Project } from "@/lib/engine";
 import {
   describeGenerationError,
@@ -22,11 +28,14 @@ export function GenerationStatus({
   { clip: Clip; project: Project } | { clip?: undefined; project?: undefined }
 )) {
   const { state } = job;
-  const changed = clip !== undefined && !isSameDefinition(job, clip, project);
+  const changed =
+    clip !== undefined &&
+    (state.status === "finished" || isActive(job)) &&
+    !isSameDefinition(job, clip, project);
   return (
     <div className="flex flex-col gap-1">
       <JobStatus state={state} />
-      {changed && state.status !== "failed" && (
+      {changed && (
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-500">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
           {state.status === "finished"
@@ -79,6 +88,13 @@ function JobStatus({ state }: { state: Job["state"] }) {
         </Alert>
       );
     }
+    case "cancelled":
+      return (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Ban className="size-4 shrink-0" />
+          Annulé
+        </p>
+      );
     case "finished":
       return <FinishedExport result={state.export} />;
   }

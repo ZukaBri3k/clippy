@@ -17,7 +17,7 @@ pub enum ImportMode {
 }
 
 /// One value of the imported text that breaks a rule.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportError {
     /// Position of the clip in the imported list, from 1. `None` outside of the clips.
     pub clip: Option<usize>,
@@ -44,7 +44,7 @@ impl ImportError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportField {
     /// The whole text.
@@ -61,7 +61,7 @@ pub enum ImportField {
 }
 
 /// What an imported value must respect.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ImportRule {
     /// Be the version this application reads.
