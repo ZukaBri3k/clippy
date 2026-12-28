@@ -86,15 +86,30 @@ export function describeClipFieldError({
   }
 }
 
+/** For a text typed in a time field that cannot be sent to the engine. */
+export const describeNotANumber = (text: string) =>
+  text.trim() === ""
+    ? "Indiquez un nombre de secondes."
+    : `Indiquez un nombre de secondes, par exemple 12,5. Valeur reçue : « ${text} ».`;
+
 /** Writes 12.5 as `12,5 s`. FFprobe gives durations to the microsecond: a shorter
  * rounding could show a limit that is refused once typed. */
 export const formatSeconds = (seconds: number) =>
   `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}\u00a0s`;
 
-/** Reads `12,5` or `12.5`. Returns `null` for anything that is not a number. */
+/** Writes a value to be edited in a field, with all its decimals. */
+export const editableSeconds = (seconds: number) =>
+  seconds.toLocaleString("fr-FR", {
+    maximumFractionDigits: 20,
+    useGrouping: false,
+  });
+
+/** Reads `12,5`, `12.5` or `3 725,4`. Returns `null` for anything that is not a number. */
 export function parseSeconds(text: string): number | null {
-  const normalized = text.trim().replace(",", ".");
-  return /^-?(\d+\.?\d*|\.\d+)$/.test(normalized) ? Number(normalized) : null;
+  const normalized = text.replace(/\s/g, "").replace(",", ".");
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(normalized)) return null;
+  const seconds = Number(normalized);
+  return Number.isFinite(seconds) ? seconds : null;
 }
 
 /** Writes 3725.4 seconds as `1:02:05`, and 65 seconds as `1:05`. */

@@ -54,7 +54,7 @@ export function ClipsCard({
         )}
         <ClipForm
           submitLabel="Ajouter"
-          save={(draft) => change(addClip(project.id, draft))}
+          save={(draft) => change(() => addClip(project.id, draft))}
         />
       </CardContent>
     </Card>
@@ -79,7 +79,7 @@ function ClipRow({
         <ClipForm
           clip={clip}
           submitLabel="Enregistrer"
-          save={(draft) => change(updateClip(projectId, clip.id, draft))}
+          save={(draft) => change(() => updateClip(projectId, clip.id, draft))}
           onSaved={() => setEditing(false)}
           onCancel={() => setEditing(false)}
         />
@@ -115,7 +115,7 @@ function ClipRow({
           aria-label={`Supprimer « ${clip.title} »`}
           onClick={async () => {
             setDeleting(true);
-            await change(deleteClip(projectId, clip.id));
+            await change(() => deleteClip(projectId, clip.id));
             setDeleting(false);
           }}
         >

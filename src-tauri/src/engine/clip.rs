@@ -51,39 +51,37 @@ pub enum ClipRule {
 }
 
 impl ClipDraft {
-    /// Checks every field, so that all the errors are known at once.
+    /// Checks every rule, so that all the errors are known at once.
     pub(super) fn check(&self, source_duration: f64) -> Result<(), Vec<ClipFieldError>> {
-        let start_rule = if !self.start.is_finite() {
-            Some(ClipRule::Number)
-        } else if self.start < 0.0 {
-            Some(ClipRule::NotNegative)
-        } else {
-            None
+        let Self { start, end, .. } = *self;
+        let within_source = ClipRule::WithinSource {
+            duration: source_duration,
         };
-        let end_rule = if !self.end.is_finite() {
-            Some(ClipRule::Number)
-        } else if self.start.is_finite() && self.end <= self.start {
-            Some(ClipRule::AfterStart)
-        } else if self.end > source_duration {
-            Some(ClipRule::WithinSource {
-                duration: source_duration,
-            })
-        } else {
-            None
-        };
-
         let errors: Vec<ClipFieldError> = [
-            (ClipField::Start, self.start, start_rule),
-            (ClipField::End, self.end, end_rule),
+            (ClipField::Start, start, ClipRule::Number, start.is_finite()),
+            (
+                ClipField::Start,
+                start,
+                ClipRule::NotNegative,
+                !start.is_finite() || start >= 0.0,
+            ),
+            (ClipField::End, end, ClipRule::Number, end.is_finite()),
+            (
+                ClipField::End,
+                end,
+                ClipRule::AfterStart,
+                !start.is_finite() || !end.is_finite() || end > start,
+            ),
+            (
+                ClipField::End,
+                end,
+                within_source,
+                !end.is_finite() || end <= source_duration,
+            ),
         ]
         .into_iter()
-        .filter_map(|(field, value, rule)| {
-            Some(ClipFieldError {
-                field,
-                value,
-                rule: rule?,
-            })
-        })
+        .filter(|(.., respected)| !respected)
+        .map(|(field, value, rule, _)| ClipFieldError { field, value, rule })
         .collect();
         if errors.is_empty() {
             Ok(())

@@ -7,6 +7,8 @@ import type { ChangeResult } from "@/hooks/use-project";
 import type { Clip, ClipDraft, ClipField } from "@/lib/engine";
 import {
   describeClipFieldError,
+  describeNotANumber,
+  editableSeconds,
   formatSeconds,
   parseSeconds,
 } from "@/lib/project-texts";
@@ -15,9 +17,6 @@ const timeFields: { field: ClipField; label: string }[] = [
   { field: "start", label: "Début (s)" },
   { field: "end", label: "Fin (s)" },
 ];
-
-const toText = (seconds?: number) =>
-  seconds === undefined ? "" : String(seconds).replace(".", ",");
 
 export function ClipForm({
   clip,
@@ -37,8 +36,8 @@ export function ClipForm({
   const titleInput = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(clip?.title ?? "");
   const [times, setTimes] = useState({
-    start: toText(clip?.start),
-    end: toText(clip?.end),
+    start: clip ? editableSeconds(clip.start) : "",
+    end: clip ? editableSeconds(clip.end) : "",
   });
   const [errors, setErrors] = useState<Partial<Record<ClipField, string>>>({});
   const [saving, setSaving] = useState(false);
@@ -51,13 +50,9 @@ export function ClipForm({
     event.preventDefault();
     if (saving) return;
     if (start === null || end === null) {
-      const notANumber = (field: ClipField) =>
-        times[field].trim() === ""
-          ? "Indiquez un nombre de secondes."
-          : `Indiquez un nombre de secondes, par exemple 12,5. Valeur reçue : « ${times[field]} ».`;
       setErrors({
-        start: start === null ? notANumber("start") : undefined,
-        end: end === null ? notANumber("end") : undefined,
+        start: start === null ? describeNotANumber(times.start) : undefined,
+        end: end === null ? describeNotANumber(times.end) : undefined,
       });
       return;
     }
@@ -66,14 +61,12 @@ export function ClipForm({
     const result = await save({ title, start, end });
     setSaving(false);
     if (!result.saved) {
-      setErrors(
-        Object.fromEntries(
-          result.fieldErrors.map((error) => [
-            error.field,
-            describeClipFieldError(error),
-          ]),
-        ),
-      );
+      const describe = (field: ClipField) =>
+        result.fieldErrors
+          .filter((error) => error.field === field)
+          .map(describeClipFieldError)
+          .join(" ") || undefined;
+      setErrors({ start: describe("start"), end: describe("end") });
       return;
     }
     if (!clip) {
@@ -139,7 +132,7 @@ export function ClipForm({
           {submitLabel}
         </Button>
         {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel}>
+          <Button type="button" variant="ghost" disabled={saving} onClick={onCancel}>
             Annuler
           </Button>
         )}

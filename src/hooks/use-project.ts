@@ -22,6 +22,8 @@ export function useProject() {
     "restoring",
   );
   const creating = useRef(false);
+  /** Settles when the last requested change is over. */
+  const lastChange = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     lastProject()
@@ -45,12 +47,15 @@ export function useProject() {
     }
   }, []);
 
-  /** Applies a change that returns the updated project. */
+  /** Applies a change that returns the updated project. Changes run one after the other,
+   * so that the last response received is always the most recent project. */
   const change = useCallback(
-    async (operation: Promise<Project>): Promise<ChangeResult> => {
+    async (operation: () => Promise<Project>): Promise<ChangeResult> => {
       setError(null);
       try {
-        const updated = await operation;
+        const response = lastChange.current.then(operation);
+        lastChange.current = response.catch(() => {});
+        const updated = await response;
         // Another project may have been created in the meantime.
         setProject((current) =>
           current?.id === updated.id ? updated : current,

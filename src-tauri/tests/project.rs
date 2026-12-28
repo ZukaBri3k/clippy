@@ -486,7 +486,15 @@ async fn an_invalid_clip_is_refused_with_the_field_the_value_and_the_rule() {
             3.0,
             &[
                 (ClipField::Start, -1.0, ClipRule::NotNegative),
-                (ClipField::End, 3.0, too_long),
+                (ClipField::End, 3.0, too_long.clone()),
+            ],
+        ),
+        (
+            4.0,
+            3.0,
+            &[
+                (ClipField::End, 3.0, ClipRule::AfterStart),
+                (ClipField::End, 3.0, too_long.clone()),
             ],
         ),
         (
