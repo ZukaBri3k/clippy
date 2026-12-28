@@ -99,7 +99,7 @@ export type ImportError = {
   value?: unknown;
   rule:
     | ClipFieldError["rule"]
-    | { kind: "knownVersion" }
+    | { kind: "knownVersion"; version: number }
     | { kind: "text" }
     | { kind: "list" }
     | { kind: "object" };

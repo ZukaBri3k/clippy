@@ -72,8 +72,8 @@ export function ClipsCard({
           <Button
             variant="outline"
             size="sm"
-            aria-expanded={importing}
-            onClick={() => setImporting(!importing)}
+            disabled={importing}
+            onClick={() => setImporting(true)}
           >
             <Download />
             Importer…

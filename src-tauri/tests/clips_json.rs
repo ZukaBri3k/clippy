@@ -4,7 +4,7 @@
 mod common;
 
 use clippy_lib::engine::{
-    ClipRule, ImportError, ImportField, ImportMode, ImportRule, Project, ProjectError,
+    ClipDraft, ClipRule, ImportError, ImportField, ImportMode, ImportRule, Project, ProjectError,
 };
 use common::{create_project, open_engine};
 use serde_json::{Value, json};
@@ -51,7 +51,21 @@ async fn three_imported_clips_are_listed_and_restored() {
         ]
     );
     assert!(project.source.path.ends_with("video.mp4"));
-    assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
+    assert_eq!(
+        open_engine(&app_data).last_project(),
+        Ok(Some(project.clone()))
+    );
+
+    // An imported clip is modified like any other.
+    let shorter = ClipDraft {
+        title: "Le but".to_owned(),
+        start: 0.5,
+        end: 1.0,
+    };
+    let modified = engine
+        .update_clip(&id, &project.clips[1].id, shorter)
+        .unwrap();
+    assert_eq!(listed(&modified)[1], ("Le but", 0.5, 1.0));
 }
 
 /// `value` is `None` when the field is missing.
@@ -92,14 +106,18 @@ async fn every_error_is_reported_at_once_and_the_list_is_unchanged() {
         ]
     }"#;
     let errors = vec![
-        error(None, Version, Some(json!(2)), ImportRule::KnownVersion),
+        error(
+            None,
+            Version,
+            Some(json!(2)),
+            ImportRule::KnownVersion { version: 1 },
+        ),
         error(None, Source, Some(json!(12)), ImportRule::Text),
         error(Some(2), Title, Some(json!(5)), ImportRule::Text),
         error(Some(2), Start, Some(json!("0:01")), ClipRule::Number),
         error(Some(2), End, Some(json!(9)), too_long),
         error(Some(3), Start, Some(json!(-1)), ClipRule::NotNegative),
-        // No valid start comes before this end.
-        error(Some(3), End, Some(json!(-0.5)), ClipRule::AfterStart),
+        error(Some(3), End, Some(json!(-0.5)), ClipRule::NotNegative),
         error(Some(4), Title, Some(Value::Null), ImportRule::Text),
         error(Some(4), End, Some(json!(1.5)), ClipRule::AfterStart),
         error(
@@ -143,7 +161,7 @@ async fn only_version_1_is_accepted() {
                     None,
                     Version,
                     Some(version),
-                    ImportRule::KnownVersion
+                    ImportRule::KnownVersion { version: 1 }
                 )]
             })
         );

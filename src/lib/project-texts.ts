@@ -135,7 +135,7 @@ export function describeImportError(error: ImportError): string {
 function describeImportRule(rule: ImportError["rule"]): string {
   switch (rule.kind) {
     case "knownVersion":
-      return "doit être 1, la seule version connue";
+      return `doit être ${rule.version}, la seule version connue`;
     case "text":
       return "doit être un texte entre guillemets";
     case "list":

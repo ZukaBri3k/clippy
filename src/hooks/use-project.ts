@@ -11,8 +11,17 @@ import { describeProjectError, type ErrorText } from "@/lib/project-texts";
 /** What the user entered is refused, and can be corrected where it was entered. */
 export type Refusal = Extract<
   ProjectError,
-  { kind: "invalidClip" | "malformedImport" | "invalidImport" }
+  { kind: (typeof refusalKinds)[number] }
 >;
+
+const refusalKinds = [
+  "invalidClip",
+  "malformedImport",
+  "invalidImport",
+] as const;
+
+const isRefusal = (error: ProjectError): error is Refusal =>
+  refusalKinds.some((kind) => kind === error?.kind);
 
 /** `refusal` is `null` when the change failed for another reason, shown above. */
 export type ChangeResult =
@@ -68,12 +77,7 @@ export function useProject() {
         return { saved: true };
       } catch (reason) {
         const error = reason as ProjectError;
-        switch (error?.kind) {
-          case "invalidClip":
-          case "malformedImport":
-          case "invalidImport":
-            return { saved: false, refusal: error };
-        }
+        if (isRefusal(error)) return { saved: false, refusal: error };
         setError(describeProjectError(reason));
         return { saved: false, refusal: null };
       }

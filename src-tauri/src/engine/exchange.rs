@@ -28,6 +28,22 @@ pub struct ImportError {
     pub rule: ImportRule,
 }
 
+impl ImportError {
+    fn new(
+        clip: Option<usize>,
+        field: ImportField,
+        value: Option<&Value>,
+        rule: ImportRule,
+    ) -> Self {
+        Self {
+            clip,
+            field,
+            value: value.cloned(),
+            rule,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportField {
@@ -49,7 +65,9 @@ pub enum ImportField {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ImportRule {
     /// Be the version this application reads.
-    KnownVersion,
+    KnownVersion {
+        version: u32,
+    },
     Text,
     List,
     Object,
@@ -136,21 +154,18 @@ fn read_document(
     source_duration: f64,
     errors: &mut Vec<ImportError>,
 ) -> Vec<ClipDraft> {
-    let mut refuse = |field, value: Option<&Value>, rule| {
-        errors.push(ImportError {
-            clip: None,
-            field,
-            value: value.cloned(),
-            rule,
-        });
-    };
+    let mut refuse = |field, value, rule| errors.push(ImportError::new(None, field, value, rule));
     let Value::Object(fields) = document else {
         refuse(ImportField::Document, Some(document), ImportRule::Object);
         return Vec::new();
     };
     let version = fields.get("version");
     if version.is_some_and(|version| version.as_f64() != Some(f64::from(VERSION))) {
-        refuse(ImportField::Version, version, ImportRule::KnownVersion);
+        refuse(
+            ImportField::Version,
+            version,
+            ImportRule::KnownVersion { version: VERSION },
+        );
     }
     let source = fields.get("source");
     if source.is_some_and(|source| !source.is_string()) {
@@ -174,14 +189,8 @@ fn read_clip(
     source_duration: f64,
     errors: &mut Vec<ImportError>,
 ) -> Option<ClipDraft> {
-    let mut refuse = |field, value: Option<&Value>, rule| {
-        errors.push(ImportError {
-            clip: Some(position),
-            field,
-            value: value.cloned(),
-            rule,
-        });
-    };
+    let mut refuse =
+        |field, value, rule| errors.push(ImportError::new(Some(position), field, value, rule));
     let Value::Object(fields) = clip else {
         refuse(ImportField::Clip, Some(clip), ImportRule::Object);
         return None;
