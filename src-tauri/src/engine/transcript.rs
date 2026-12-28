@@ -202,7 +202,7 @@ fn read_timed_text(lines: &[&str]) -> (Vec<TranscriptEntry>, Vec<usize>) {
         if line.is_empty() {
             continue;
         }
-        if let Some((time, text)) = split_time(line) {
+        if let Some((time, text)) = split_stuck_time(line).or_else(|| split_time(line)) {
             let start = read_time(time);
             open = start.is_some();
             match start {
@@ -215,9 +215,15 @@ fn read_timed_text(lines: &[&str]) -> (Vec<TranscriptEntry>, Vec<usize>) {
             }
         } else if let Some(entry) = entries.last_mut().filter(|_| open) {
             // YouTube repeats the time in words, for the screen readers.
-            if !entry.text.is_empty() || read_time_in_words(line) != Some(entry.start) {
-                append(&mut entry.text, without_dash(line));
-            }
+            let text = entry
+                .text
+                .is_empty()
+                .then(|| without_time_in_words(line, entry.start))
+                .flatten()
+                // Otherwise it is a sentence, such as `5 secondes plus tard`.
+                .filter(|text| !text.starts_with(char::is_whitespace))
+                .unwrap_or(line);
+            append(&mut entry.text, without_dash(text));
         } else {
             ignored.push(index);
         }
@@ -238,22 +244,51 @@ fn split_time(line: &str) -> Option<(&str, &str)> {
     is_time.then_some((time, text.trim_start_matches(separators)))
 }
 
-/// Reads `1 minute, 5 secondes`, in French or in English.
-fn read_time_in_words(line: &str) -> Option<f64> {
-    let mut words = line
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|word| !["", "et", "and"].contains(word));
-    let mut seconds = 0;
-    while let Some(number) = words.next() {
-        let unit = match words.next()?.trim_end_matches('s') {
-            "heure" | "hour" => 3600,
-            "minute" => 60,
-            "seconde" | "second" => 1,
-            _ => return None,
-        };
-        seconds += number.parse::<u32>().ok()?.checked_mul(unit)?;
+/// Splits `0:077 secondesBonjour` into `0:07` and `Bonjour`: this is what a copy from
+/// YouTube gives. Returns `None` when the time is not followed by the same one in words.
+fn split_stuck_time(line: &str) -> Option<(&str, &str)> {
+    let colon = line.find(':')?;
+    // After the first colon, `ss` or `mm:ss`.
+    [3, 6].into_iter().find_map(|length| {
+        let (time, rest) = line.split_at_checked(colon + length)?;
+        Some((time, without_time_in_words(rest, read_time(time)?)?))
+    })
+}
+
+/// Leaves out `1 minute et 5 secondes`, in French or in English, at the beginning of a text
+/// that can be stuck to it. Returns `None` when the text does not begin with this time.
+fn without_time_in_words(text: &str, time: f64) -> Option<&str> {
+    let (mut seconds, mut rest) = read_duration(text)?;
+    while let Some((more, after)) = [", ", " et ", " and ", " "]
+        .iter()
+        .find_map(|separator| read_duration(rest.strip_prefix(separator)?))
+    {
+        seconds += more;
+        rest = after;
     }
-    Some(f64::from(seconds))
+    (seconds == time).then_some(rest)
+}
+
+/// Reads `5 secondes` at the beginning of a text, and returns what follows.
+fn read_duration(text: &str) -> Option<(f64, &str)> {
+    let (number, rest) = text.split_at(text.find(|c: char| !c.is_ascii_digit())?);
+    let number: u32 = number.parse().ok()?;
+    let rest = rest.strip_prefix(char::is_whitespace)?;
+    [
+        ("heure", "hour", 3600.0),
+        ("minute", "minute", 60.0),
+        ("seconde", "second", 1.0),
+    ]
+    .into_iter()
+    .find_map(|(french, english, seconds)| {
+        // The mark of the plural is known, so that it is not taken from the text.
+        let french = format!("{french}{}", if number > 1 { "s" } else { "" });
+        let english = format!("{english}{}", if number == 1 { "" } else { "s" });
+        let rest = rest
+            .strip_prefix(&*french)
+            .or_else(|| rest.strip_prefix(&*english))?;
+        Some((f64::from(number) * seconds, rest))
+    })
 }
 
 /// Reads `m:ss` or `h:mm:ss`, with or without decimals, in seconds.

@@ -217,6 +217,53 @@ async fn the_times_in_words_of_youtube_are_not_part_of_the_text() {
     );
 }
 
+/// What a copy from the transcript of YouTube really gives: nothing separates the time, the
+/// time in words and the text.
+#[tokio::test]
+async fn the_times_of_youtube_can_be_stuck_to_the_text() {
+    let scene = Scene::new().await;
+
+    let transcript = scene.import(
+        "0:000 secondeYo tout le monde, bienvenue sur ce nouveau vlog.\n\
+         0:011 secondesi tu veux\n\
+         0:077 secondesN'hésitez pas à liker\n\
+         1:001 minute24 heures avec la boiserie\n\
+         1:051 minute et 5 secondesOn va se régaler\n\
+         12:1012 minutes et 10 secondes10 trucs\n\
+         1:02:011 heure, 2 minutes et 1 secondeÀ demain\n\
+         1:02:091 hour, 2 minutes, 9 secondsBye\n",
+    );
+
+    let texts: Vec<_> = entries(&transcript)
+        .into_iter()
+        .map(|(start, _, text)| (start, text))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (0.0, "Yo tout le monde, bienvenue sur ce nouveau vlog."),
+            (1.0, "si tu veux"),
+            (7.0, "N'hésitez pas à liker"),
+            (60.0, "24 heures avec la boiserie"),
+            (65.0, "On va se régaler"),
+            (730.0, "10 trucs"),
+            (3721.0, "À demain"),
+            (3729.0, "Bye"),
+        ]
+    );
+    assert_eq!(ignored(&transcript), []);
+
+    // Said by someone: only the exact time, stuck to the figures, is left out.
+    let spoken = scene.import("0:05 5 secondes plus tard\n0:09\n9 secondes de pause\n");
+    assert_eq!(
+        entries(&spoken),
+        [
+            (5.0, Some(9.0), "5 secondes plus tard"),
+            (9.0, None, "9 secondes de pause"),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn the_lines_of_a_pasted_text_that_are_not_understood_are_listed_with_their_position() {
     let scene = Scene::new().await;
