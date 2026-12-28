@@ -12,14 +12,15 @@ export const dependencyTexts: Record<
     name: "Filtre ass",
     role: "Incruste les sous-titres dans l'image.",
   },
-  whisperFilter: {
-    name: "Filtre whisper",
+  whisperCli: {
+    name: "whisper.cpp",
     role: "Transcrit la voix sur votre Mac.",
   },
   whisperModel: {
     name: "Modèle Whisper",
-    role: "Fichier de reconnaissance vocale utilisé par le filtre whisper.",
+    role: "Fichier de reconnaissance vocale utilisé par whisper.cpp.",
   },
+  ytDlp: { name: "yt-dlp", role: "Télécharge les vidéos YouTube." },
 };
 
 export const impactTexts: Record<Impact, string> = {
@@ -28,6 +29,8 @@ export const impactTexts: Record<Impact, string> = {
     "Les sous-titres sont indisponibles. L'export sans sous-titres reste possible.",
   transcriptRequired:
     "Les sous-titres ne sont possibles qu'à partir d'un transcript que vous fournissez.",
+  youtubeUnavailable:
+    "Les liens YouTube ne peuvent pas être téléchargés. Tout le reste fonctionne.",
 };
 
 export type Remedy = {
@@ -59,6 +62,22 @@ export function describeProblem(problem: Problem): {
         remedy: {
           text: "Installez ffmpeg-full avec Homebrew, puis relancez la vérification. S'il est déjà installé ailleurs, choisissez le programme ffmpeg dans « Emplacements » : FFprobe est cherché dans le même dossier.",
           command: installFfmpeg,
+        },
+      };
+    case "ytDlpNotFound":
+      return {
+        title: "Introuvable",
+        remedy: {
+          text: "Installez yt-dlp avec Homebrew, puis relancez la vérification.",
+          command: "brew install yt-dlp",
+        },
+      };
+    case "whisperCliNotFound":
+      return {
+        title: "Introuvable ou trop ancien",
+        remedy: {
+          text: "Installez whisper.cpp avec Homebrew, ou mettez-le à jour, puis relancez la vérification. ffmpeg-full l'installe normalement avec lui.",
+          command: "brew install whisper.cpp",
         },
       };
     case "ffmpegNotFound":
@@ -127,6 +146,11 @@ export function describeProblem(problem: Problem): {
           ...chooseModel,
           text: `Les modèles dont le nom contient « .en » ne conviennent pas. ${chooseModel.text}`,
         },
+      };
+    case "noWordTimes":
+      return {
+        title: "Ce modèle ne permet pas de surligner les mots",
+        remedy: chooseModel,
       };
   }
 }

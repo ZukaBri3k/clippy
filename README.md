@@ -6,13 +6,19 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
 
 - [Rust](https://rustup.rs) et les outils en ligne de commande Xcode (`xcode-select --install`)
 - [Node.js](https://nodejs.org) et [pnpm](https://pnpm.io/installation)
-- FFmpeg 8 ou plus, avec libass et Whisper. La formule Homebrew `ffmpeg-full` contient tout :
+- FFmpeg 8 ou plus, avec libass, et whisper.cpp. La formule Homebrew `ffmpeg-full` installe les deux :
 
   ```bash
   brew install ffmpeg-full
   ```
 
 - Pour transcrire la voix, un [modèle Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/main) multilingue, par exemple `ggml-large-v3-turbo-q5_0.bin`. Placé dans le dossier `models/` du projet, ce fichier est utilisé par défaut ; un autre modèle se choisit dans l'application. Ce dossier n'est pas versionné, car GitHub refuse les fichiers de plus de 100 Mo.
+
+- Pour télécharger des vidéos YouTube, yt-dlp :
+
+  ```bash
+  brew install yt-dlp
+  ```
 
 Au démarrage, l'application vérifie ces éléments et explique comment installer ceux qui manquent.
 
@@ -30,12 +36,107 @@ Les dépendances Rust sont téléchargées à la première compilation.
 pnpm tauri dev
 ```
 
+## Installer l'application sur le Mac
+
+```bash
+pnpm tauri build
+```
+
+Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-tauri/target/release/bundle/dmg/`. Ouvrez le DMG, glissez clippy dans le dossier Applications, puis lancez-la depuis le Finder.
+
+- **FFmpeg, whisper.cpp et le modèle Whisper s'installent à part** (voir [Prérequis](#prérequis)) : le DMG ne les contient pas. L'application trouve elle-même les programmes installés par Homebrew. Elle utilise par défaut le modèle du dossier `models/` du projet, à l'emplacement que celui-ci avait lors de la construction ; si vous déplacez le projet, choisissez le modèle dans l'application.
+- **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
+- **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
+
+## Rouvrir un projet
+
+L'onglet « Mes projets » liste les projets existants, du dernier modifié au plus ancien. Un seul est ouvert à la fois, et l'application rouvre le dernier au démarrage.
+
+Si la vidéo d'un projet a été déplacée, le projet s'ouvre quand même et l'application le signale. « Retrouver la vidéo… » permet d'indiquer son nouvel emplacement, ou un autre fichier, qui est analysé avant d'être associé. Les clips sont conservés : ceux qui dépassent la durée du nouveau fichier sont signalés et doivent être modifiés avant d'être générés.
+
+## Importer une vidéo depuis une adresse
+
+Collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
+
+Un lien YouTube fonctionne aussi, si [yt-dlp](https://github.com/yt-dlp/yt-dlp) est installé (voir [Prérequis](#prérequis)). La vidéo est prise en H.264, donc en 1080p au maximum, et son lien est gardé comme référence du projet. Si les téléchargements se mettent à échouer, mettez yt-dlp à jour avec `brew upgrade yt-dlp` : il suit les changements de YouTube. N'importez que des vidéos que vous avez le droit d'utiliser.
+
+## Importer et exporter des clips en JSON
+
+Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depuis un fichier ou en collant le texte. L'export utilise le même format :
+
+```json
+{
+  "version": 1,
+  "clips": [
+    { "title": "L'accroche", "start": 12.5, "end": 48 }
+  ]
+}
+```
+
+`start` et `end` sont en secondes. `version` et `title` sont facultatifs, de même que `source`, un texte purement informatif. Les autres champs sont ignorés. À la moindre erreur, rien n'est importé et toutes les erreurs sont affichées.
+
+## Générer les clips
+
+Choisissez le dossier de destination du projet, cochez les clips voulus, puis cliquez sur « Générer ». Le bouton de chaque ligne ne lance que ce clip. Par défaut, tous les clips sont cochés, sauf ceux dont l'export correspond encore au clip et aux réglages. Tout est contrôlé avant le départ : si une définition, la destination ou FFmpeg pose problème, aucun clip n'est lancé et l'application explique pourquoi.
+
+Les clips sont traités un par un, et vous pouvez continuer à les modifier : chacun est généré tel qu'il était au lancement. Si l'un échoue, les autres se terminent, et son journal technique est affiché sur sa ligne.
+
+Chaque résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
+
+« Annuler » arrête un clip en attente ou en cours, et « Tout annuler » arrête tout ce qui n'est pas terminé. Les exports déjà terminés restent. « Relancer » génère de nouveau un clip avec les réglages actuels, dans un nouveau fichier.
+
+Fermer l'application arrête FFmpeg. À la réouverture du projet, l'état de chaque clip est retrouvé, et ceux qui n'étaient pas terminés sont signalés comme interrompus : il suffit de les relancer.
+
+Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination, supprimé à la fin. Si l'application s'arrête brutalement, il l'est à la prochaine ouverture du projet. Les dossiers laissés par une version plus ancienne peuvent être supprimés à la main.
+
+Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+
+L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
+
+## Sous-titrer les clips
+
+Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis le texte est incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
+
+- Deux styles sont proposés. « Groupes de mots », par défaut, fait apparaître les mots ensemble. « Mot surligné » affiche les mêmes groupes et met en jaune le mot prononcé.
+- La voix est transcrite par [whisper.cpp](https://github.com/ggml-org/whisper.cpp), qui aligne chaque mot sur le son (option `--dtw`). Le surlignage demande un modèle qu'il sait aligner : `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3` ou `large-v3-turbo`, compressé ou non. Avec un autre modèle, l'application le signale et les groupes de mots restent possibles.
+- Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
+- Un clip où personne ne parle est exporté sans texte, avec un avertissement.
+- Si le filtre `ass` est indisponible, la génération est refusée tant que les sous-titres sont actifs. C'est aussi le cas si Whisper est indisponible ou si la vidéo n'a pas de son, sauf si un transcript couvre tous les clips lancés et que le style est « Groupes de mots ». Sans sous-titres, elle reste possible.
+
+## Utiliser un transcript existant
+
+Dans la carte « Sous-titres », importez un fichier SRT ou collez un texte avec ses repères temporels, comme celui qu'affiche YouTube. Les repères s'écrivent `m:ss` ou `h:mm:ss`, sur la même ligne que le texte ou sur la ligne précédente :
+
+```text
+0:00 Bonjour à tous
+0:04
+Aujourd'hui, on parle des baleines
+```
+
+- Les lignes non comprises sont listées avec leur position ; le reste est importé. Le transcript est enregistré avec le projet et peut être remplacé ou retiré.
+- Un **SRT** remplace la transcription dans tous les clips dont il couvre au moins une partie. Les autres clips sont transcrits par Whisper.
+- Un **texte collé** n'est précis qu'à la seconde. Il ne sert que si la transcription est indisponible, et l'application prévient alors que les sous-titres peuvent être décalés.
+- Le style « Mot surligné » n'utilise jamais le transcript, qui ne donne pas le temps de chaque mot : la voix est toujours transcrite.
+- Un SRT ne donne pas le temps de chaque mot : à l'intérieur d'un passage, les mots sont répartis selon leur longueur.
+
 ## Lancer les tests
 
-Les tests passent par le moteur Rust et utilisent le vrai FFmpeg : sans `ffmpeg-full`, ceux qui en dépendent échouent avec un message explicite. Aucun modèle Whisper n'est nécessaire.
+Les tests passent par le moteur Rust, sans accès à Internet, et utilisent le vrai FFmpeg : sans `ffmpeg-full`, ceux qui en dépendent échouent avec un message explicite. Aucun modèle Whisper n'est nécessaire.
 
 ```bash
 pnpm test
+```
+
+Un test du vrai yt-dlp se lance à la demande, avec un accès à Internet :
+
+```bash
+pnpm test --test url_import -- --ignored
+```
+
+Un test du vrai modèle Whisper se lance aussi à la demande. Il utilise la voix française de macOS et le modèle du dossier `models/`, ou celui qu'indique `CLIPPY_WHISPER_MODEL` :
+
+```bash
+pnpm test --test subtitles -- --ignored
 ```
 
 Vérification des types et construction de l'interface :

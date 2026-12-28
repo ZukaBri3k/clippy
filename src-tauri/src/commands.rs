@@ -1,10 +1,16 @@
 //! Thin layer between the interface and the engine. It contains no business rule.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
-use tauri::State;
+use tauri::async_runtime::JoinHandle;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
 
-use crate::engine::{Diagnostic, Engine, Project, ProjectError};
+use crate::engine::{
+    ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Measures,
+    Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
+};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -31,15 +37,264 @@ pub async fn set_whisper_model_path(
 
 #[tauri::command]
 pub async fn create_project(
+    app: AppHandle,
     engine: State<'_, Engine>,
     path: PathBuf,
 ) -> Result<Project, ProjectError> {
-    engine.create_project(&path).await
+    let project = engine.create_project(&path).await?;
+    allow_playback(&app, &project);
+    Ok(project)
 }
 
 #[tauri::command]
-pub async fn last_project(engine: State<'_, Engine>) -> Result<Option<Project>, ProjectError> {
-    engine.last_project()
+pub async fn create_project_from_url(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    address: String,
+    on_progress: Channel<ImportProgress>,
+) -> Result<Project, ProjectError> {
+    let project = engine
+        .create_project_from_url(&address, |progress| {
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_progress.send(progress);
+        })
+        .await?;
+    allow_playback(&app, &project);
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn cancel_import(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_import();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn last_project(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<Option<Project>, ProjectError> {
+    let project = engine.last_project()?;
+    if let Some(project) = &project {
+        allow_playback(&app, project);
+    }
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn list_projects(engine: State<'_, Engine>) -> Result<ProjectList, ProjectError> {
+    engine.projects()
+}
+
+#[tauri::command]
+pub async fn open_project(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Project, ProjectError> {
+    let project = engine.open_project(&project_id)?;
+    allow_playback(&app, &project);
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn check_project(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<ProjectCheck, ProjectError> {
+    engine.check_project(&project_id)
+}
+
+#[tauri::command]
+pub async fn replace_source(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    let project = engine.replace_source(&project_id, &path).await?;
+    allow_playback(&app, &project);
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn check_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    draft: ClipDraft,
+) -> Result<(), ProjectError> {
+    engine.check_clip(&project_id, &draft)
+}
+
+#[tauri::command]
+pub async fn add_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    draft: ClipDraft,
+) -> Result<Project, ProjectError> {
+    engine.add_clip(&project_id, draft)
+}
+
+#[tauri::command]
+pub async fn update_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    draft: ClipDraft,
+) -> Result<Project, ProjectError> {
+    engine.update_clip(&project_id, &clip_id, draft)
+}
+
+#[tauri::command]
+pub async fn delete_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+) -> Result<Project, ProjectError> {
+    engine.delete_clip(&project_id, &clip_id)
+}
+
+#[tauri::command]
+pub async fn read_clips_file(
+    engine: State<'_, Engine>,
+    path: PathBuf,
+) -> Result<String, ProjectError> {
+    engine.read_clips_file(&path)
+}
+
+#[tauri::command]
+pub async fn import_clips(
+    engine: State<'_, Engine>,
+    project_id: String,
+    json: String,
+    mode: ImportMode,
+) -> Result<Project, ProjectError> {
+    engine.import_clips(&project_id, &json, mode)
+}
+
+#[tauri::command]
+pub async fn export_clips(
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<(), ProjectError> {
+    engine.export_clips(&project_id, &path)
+}
+
+#[tauri::command]
+pub async fn set_destination(
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    engine.set_destination(&project_id, &path)
+}
+
+#[tauri::command]
+pub async fn set_framing(
+    engine: State<'_, Engine>,
+    project_id: String,
+    framing: f64,
+) -> Result<Project, ProjectError> {
+    engine.set_framing(&project_id, framing)
+}
+
+#[tauri::command]
+pub async fn set_subtitles(
+    engine: State<'_, Engine>,
+    project_id: String,
+    subtitles: SubtitleSettings,
+) -> Result<Project, ProjectError> {
+    engine.set_subtitles(&project_id, subtitles)
+}
+
+#[tauri::command]
+pub async fn read_transcript_file(
+    engine: State<'_, Engine>,
+    path: PathBuf,
+) -> Result<String, ProjectError> {
+    engine.read_transcript_file(&path)
+}
+
+#[tauri::command]
+pub async fn import_transcript(
+    engine: State<'_, Engine>,
+    project_id: String,
+    text: String,
+) -> Result<Project, ProjectError> {
+    engine.import_transcript(&project_id, &text)
+}
+
+#[tauri::command]
+pub async fn remove_transcript(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Project, ProjectError> {
+    engine.remove_transcript(&project_id)
+}
+
+/// Answers when all the clips are over. The batch goes on if the interface is reloaded.
+#[tauri::command]
+pub async fn generate_clips(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_ids: Vec<String>,
+) -> Result<(), GenerationError> {
+    engine.generate_clips(&project_id, &clip_ids).await
+}
+
+#[tauri::command]
+pub async fn cancel_clip(engine: State<'_, Engine>, clip_id: String) -> Result<(), ()> {
+    engine.cancel_clip(&clip_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_all_clips(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_all_clips();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn project_measures(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Measures, ProjectError> {
+    engine.measures(&project_id)
+}
+
+/// The task that sends the jobs to the interface.
+#[derive(Default)]
+pub struct JobsFollower(Mutex<Option<JoinHandle<()>>>);
+
+/// Sends all the jobs now, then at each change. The interface calls it again when it is
+/// reloaded, which replaces the previous channel.
+#[tauri::command]
+pub async fn follow_jobs(
+    engine: State<'_, Engine>,
+    follower: State<'_, JobsFollower>,
+    on_change: Channel<Vec<Job>>,
+) -> Result<(), ()> {
+    let mut jobs = engine.jobs();
+    jobs.mark_changed();
+    let task = tauri::async_runtime::spawn(async move {
+        while jobs.changed().await.is_ok() {
+            let current = jobs.borrow_and_update().clone();
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_change.send(current);
+        }
+    });
+    if let Some(previous) = follower.0.lock().unwrap().replace(task) {
+        previous.abort();
+    }
+    Ok(())
+}
+
+/// Lets the web view read the video of this project until the application is closed. Only
+/// the videos of the projects opened since it started can be read, and no other file.
+fn allow_playback(app: &AppHandle, project: &Project) {
+    // On failure, the player explains that the video cannot be played.
+    let _ = app.asset_protocol_scope().allow_file(&project.source.path);
 }
 
 fn not_saved(error: std::io::Error) -> String {

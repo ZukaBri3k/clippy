@@ -1,7 +1,9 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 /// A query such as `-version` answers in milliseconds. The margin covers the first
@@ -48,7 +50,13 @@ impl SearchPaths {
         }
     }
 
-    fn candidates<'a>(&'a self, name: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    /// All the locations, in the format of the `PATH` variable.
+    pub(super) fn as_path_variable(&self) -> OsString {
+        // A directory whose name contains `:` cannot be part of it.
+        std::env::join_paths(self.known_dirs.iter().chain(&self.path_dirs)).unwrap_or_default()
+    }
+
+    pub(super) fn candidates<'a>(&'a self, name: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
         self.known_dirs
             .iter()
             .chain(&self.path_dirs)
@@ -83,6 +91,26 @@ pub(super) async fn find_tools(search: &SearchPaths, preferred: Option<&Path>) -
         ffprobe: find("ffprobe", search, neighbour).await,
         ffmpeg,
     }
+}
+
+/// Returns the first program of this name that answers to `--version`.
+pub(super) async fn find_program(name: &str, search: &SearchPaths) -> Option<Tool> {
+    for path in search.candidates(name) {
+        if let Some(output) = query(&path, &["--version"]).await {
+            // whisper.cpp writes `whisper.cpp version: 1.9.6`, yt-dlp only the number.
+            let version = output.trim().rsplit(' ').next().unwrap_or_default();
+            // An old whisper.cpp does not know this argument, but reports no failure.
+            if version.is_empty() {
+                continue;
+            }
+            return Some(Tool {
+                version: version.to_owned(),
+                supported: true,
+                path,
+            });
+        }
+    }
+    None
 }
 
 async fn find(name: &str, search: &SearchPaths, preferred: Option<PathBuf>) -> Option<Tool> {
@@ -190,7 +218,7 @@ async fn run_ffprobe(ffprobe: &Path, media: &Path, args: &[&str]) -> Option<Stri
     run(command, PROBE_TIMEOUT).await
 }
 
-async fn query(path: &Path, args: &[&str]) -> Option<String> {
+pub(super) async fn query(path: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new(path);
     command.args(args);
     run(command, QUERY_TIMEOUT).await
@@ -204,4 +232,84 @@ async fn run(mut command: Command, timeout: Duration) -> Option<String> {
         .status
         .success()
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Runs a program that writes its result in a file. Returns what it reported, which is the
+/// error when it fails.
+pub(super) async fn run_to_end(program: &Path, arguments: &[OsString]) -> Result<String, String> {
+    let output = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    Err(describe_failure(&output.stderr, output.status))
+}
+
+fn describe_failure(log: &[u8], status: ExitStatus) -> String {
+    format!("{}\n{status}", String::from_utf8_lossy(log).trim())
+}
+
+/// Writes a path as the value of an option in a filter graph, which gives a meaning to some
+/// characters. The graph is read first, then the options of the filter.
+pub(super) fn filter_value(path: &Path) -> String {
+    let escape = |text: &str, special: &[char]| {
+        let mut escaped = String::new();
+        for character in text.chars() {
+            if special.contains(&character) {
+                escaped.push('\\');
+            }
+            escaped.push(character);
+        }
+        escaped
+    };
+    let option = escape(&path.to_string_lossy(), &['\\', '\'', ':']);
+    escape(&option, &['\\', '\'', '[', ']', ',', ';'])
+}
+
+/// Runs FFmpeg until the output file is complete. `on_progress` receives the duration
+/// already written, in seconds. The error is what FFmpeg reported.
+pub(super) async fn render(
+    ffmpeg: &Path,
+    arguments: &[String],
+    output: &Path,
+    on_progress: impl Fn(f64),
+) -> Result<(), String> {
+    let mut child = Command::new(ffmpeg)
+        .args(["-v", "error", "-nostdin", "-nostats", "-progress", "pipe:1"])
+        .args(arguments)
+        .arg(output)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+
+    let mut progress = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let mut log = Vec::new();
+    // Both are read together: FFmpeg would wait if one of the pipes were full.
+    let (_, read) = tokio::join!(
+        async {
+            while let Ok(Some(line)) = progress.next_line().await {
+                let written = line.strip_prefix("out_time_us=");
+                if let Some(microseconds) = written.and_then(|text| text.parse::<f64>().ok()) {
+                    on_progress(microseconds / 1e6);
+                }
+            }
+        },
+        stderr.read_to_end(&mut log)
+    );
+    let status = child.wait().await.map_err(|error| error.to_string())?;
+    if status.success() && read.is_ok() {
+        return Ok(());
+    }
+    Err(describe_failure(&log, status))
 }

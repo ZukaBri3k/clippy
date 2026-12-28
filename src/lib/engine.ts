@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 // These types mirror the ones the Rust engine serializes (src-tauri/src/engine).
 
@@ -8,16 +8,20 @@ export type Dependency =
   | "libx264"
   | "aac"
   | "assFilter"
-  | "whisperFilter"
-  | "whisperModel";
+  | "whisperCli"
+  | "whisperModel"
+  | "ytDlp";
 
 export type Impact =
   | "generationBlocked"
   | "subtitlesUnavailable"
-  | "transcriptRequired";
+  | "transcriptRequired"
+  | "youtubeUnavailable";
 
 export type Problem =
   | { kind: "notFound" }
+  | { kind: "ytDlpNotFound" }
+  | { kind: "whisperCliNotFound" }
   | { kind: "ffmpegNotFound" }
   | { kind: "notIncluded" }
   | { kind: "queryFailed" }
@@ -27,7 +31,8 @@ export type Problem =
   | { kind: "fileUnreadable" }
   | { kind: "notAWhisperModel" }
   | { kind: "incompleteModel" }
-  | { kind: "englishOnlyModel" };
+  | { kind: "englishOnlyModel" }
+  | { kind: "noWordTimes" };
 
 export type Status =
   | { state: "available"; path: string | null; version: string | null }
@@ -39,6 +44,8 @@ export type Capabilities = {
   generation: boolean;
   subtitles: boolean;
   transcription: boolean;
+  /** Highlighting the word being spoken. */
+  highlighting: boolean;
 };
 
 export type Diagnostic = {
@@ -59,17 +66,242 @@ export type Source = {
   hdr: boolean;
 };
 
-export type Project = { id: string; source: Source };
+export type Clip = {
+  id: string;
+  title: string;
+  /** In seconds from the beginning of the source. */
+  start: number;
+  end: number;
+};
+
+export type ClipDraft = Omit<Clip, "id">;
+
+export type ClipField = "start" | "end";
+
+export type ClipFieldError = {
+  field: ClipField;
+  /** The value received. */
+  value: number;
+  rule:
+    | { kind: "number" }
+    | { kind: "notNegative" }
+    | { kind: "afterStart" }
+    | { kind: "withinSource"; duration: number };
+};
+
+export type ImportMode = "append" | "replace";
+
+export type ImportError = {
+  /** Position of the clip in the imported list, from 1. */
+  clip: number | null;
+  field:
+    | "document"
+    | "version"
+    | "source"
+    | "clips"
+    | "clip"
+    | "title"
+    | ClipField;
+  /** The value received, absent when the field is missing. */
+  value?: unknown;
+  rule:
+    | ClipFieldError["rule"]
+    | { kind: "knownVersion"; version: number }
+    | { kind: "text" }
+    | { kind: "list" }
+    | { kind: "object" };
+};
+
+/** The language spoken in the source. */
+export type Language = "fr" | "en";
+
+/** How the text follows the voice. */
+export type SubtitleStyle = "wordGroups" | "highlightedWord";
+
+export type SubtitleSettings = {
+  enabled: boolean;
+  language: Language;
+  style: SubtitleStyle;
+};
+
+/** The timed text of the source, given by the user. */
+export type Transcript = {
+  /** Changes at each import. */
+  id: string;
+  /** A timed text is only precise to the second. */
+  format: "srt" | "timedText";
+  /** In the order of the source, in seconds. There is at least one. */
+  entries: { start: number; end: number | null; text: string }[];
+  ignored: IgnoredLine[];
+};
+
+/** A line of a transcript that was not understood. */
+export type IgnoredLine = {
+  /** Position in the imported text, from 1. */
+  line: number;
+  text: string;
+};
+
+export type Project = {
+  id: string;
+  source: Source;
+  /** The YouTube link the video comes from. */
+  reference: string | null;
+  transcript: Transcript | null;
+  clips: Clip[];
+  renderSettings: {
+    /** The folder that receives the exports. */
+    destination: string | null;
+    /** Where the 9:16 zone that is kept stands, from 0 (left) to 1 (right). */
+    framing: number;
+    subtitles: SubtitleSettings;
+  };
+  /** As they were when the project was read: `projectMeasures` gives the current ones. */
+  measures: Measures;
+};
+
+export type ProjectSummary = {
+  id: string;
+  /** Path of the video, which may have been moved since. */
+  source: string;
+  clipCount: number;
+  /** In milliseconds since 1970. */
+  modified: number;
+};
+
+export type ProjectList = {
+  /** The last one modified comes first. */
+  projects: ProjectSummary[];
+  /** Why the other project files cannot be opened. */
+  unreadable: ProjectError[];
+};
+
+export type ProjectCheck = {
+  /** `false` when the video was moved or deleted, or when its disk is not connected. */
+  sourceFound: boolean;
+  /** The clips that break a rule since the source was replaced. */
+  invalidClips: { clipId: string; errors: ClipFieldError[] }[];
+};
+
+export type ImportProgress =
+  /** In bytes. Some servers do not announce the total. */
+  | { step: "downloading"; received: number; total: number | null }
+  | { step: "analysing" };
 
 export type ProjectError =
   | { kind: "ffprobeNotFound" }
+  | { kind: "ffmpegNotFound" }
   | { kind: "fileNotFound" }
   | { kind: "unreadableVideo" }
   | { kind: "incompleteVideo" }
   | { kind: "noVideoTrack" }
+  | { kind: "invalidUrl" }
+  | { kind: "notAYoutubeVideo" }
+  | { kind: "ytDlpNotFound" }
+  | { kind: "youtubeRefused"; reason: string }
+  | { kind: "liveVideo" }
+  | { kind: "notAVideoUrl" }
+  | { kind: "downloadRefused"; status: number }
+  | { kind: "unprotectedRedirect" }
+  | { kind: "importCancelled" }
+  | { kind: "downloadFailed"; reason: string }
   | { kind: "notSaved"; reason: string }
+  | { kind: "invalidClip"; errors: ClipFieldError[] }
+  | { kind: "malformedImport"; line: number; column: number }
+  | { kind: "invalidImport"; errors: ImportError[] }
+  | { kind: "unreadableClipsFile" }
+  | { kind: "unreadableTranscriptFile" }
+  | { kind: "noTranscriptEntry"; ignored: IgnoredLine[] }
+  | { kind: "notExported"; reason: string }
+  | { kind: "clipNotFound" }
+  | { kind: "projectNotFound" }
   | { kind: "unreadableProject"; path: string }
   | { kind: "newerProject"; path: string };
+
+export type Progress =
+  | { step: "preparation" }
+  | { step: "transcription" }
+  /** `ratio` goes from 0 to 1. */
+  | { step: "rendering"; ratio: number }
+  | { step: "verification" };
+
+export type Export = {
+  path: string;
+  /** The usual name of this export, when a file already had it. */
+  renamedFrom: string | null;
+  /** Subtitles were requested, but there was no speech to show. */
+  withoutSpeech: boolean;
+  /** The subtitles come from a transcript that is only precise to the second. */
+  approximateSubtitles: boolean;
+};
+
+export type RefusedClip = {
+  /** In the list, from 1. */
+  position: number;
+  title: string;
+  errors: ClipFieldError[];
+};
+
+export type GenerationError =
+  | { kind: "project"; error: ProjectError }
+  | { kind: "nothingToGenerate" }
+  | { kind: "alreadyLaunched" }
+  | { kind: "invalidClips"; clips: RefusedClip[] }
+  | { kind: "ffmpegUnavailable" }
+  | { kind: "sourceNotFound"; path: string }
+  | { kind: "destinationNotChosen" }
+  | { kind: "destinationNotFound"; path: string }
+  | { kind: "destinationNotWritable"; path: string; reason: string }
+  | { kind: "subtitlesUnavailable"; dependency: Dependency; problem: Problem }
+  | { kind: "sourceWithoutSound" }
+  | { kind: "transcriptionFailed"; log: string }
+  | { kind: "renderFailed"; log: string }
+  | { kind: "interrupted" }
+  | { kind: "invalidExport"; log: string };
+
+/** One generation of a clip. */
+export type Job = {
+  id: string;
+  /** The clip as it was at the launch. */
+  clip: Clip;
+  /** The settings as they were at the launch. */
+  settings: Project["renderSettings"];
+  /** The transcript that the project had at the launch. */
+  transcriptId: string | null;
+  state:
+    | { status: "waiting" }
+    | { status: "running"; progress: Progress }
+    | { status: "finished"; export: Export }
+    /** `log` holds the technical details. */
+    | { status: "failed"; error: GenerationError; log: string }
+    | { status: "cancelled" };
+};
+
+export type Step = Progress["step"];
+
+export type ClipMeasure = {
+  clipId: string;
+  /** The whole generation, without the time spent in the queue. */
+  seconds: number;
+  /** In the order they were done. A failed generation stops at the step that failed. */
+  steps: { step: Step; seconds: number }[];
+};
+
+export type BatchMeasure = {
+  launched: number;
+  /** The clips that are over, including the failed ones. Fewer than `launched` when the
+   * batch was cancelled or interrupted. */
+  over: number;
+  failed: number;
+  seconds: number;
+};
+
+export type Measures = {
+  /** The last generation of each clip, whether it succeeded or not. */
+  clips: ClipMeasure[];
+  /** The last time several clips were launched together. */
+  lastBatch: BatchMeasure | null;
+};
 
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
@@ -84,4 +316,112 @@ export const createProject = (path: string) =>
   invoke<Project>("create_project", { path });
 
 /** Rejects with a `ProjectError`. */
+export const createProjectFromUrl = (
+  address: string,
+  onProgress: (progress: ImportProgress) => void,
+) =>
+  invoke<Project>("create_project_from_url", {
+    address,
+    onProgress: new Channel(onProgress),
+  });
+
+/** The import in progress then rejects with `importCancelled`. */
+export const cancelImport = () => invoke<void>("cancel_import");
+
+/** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");
+
+/** Rejects with a `ProjectError`. */
+export const listProjects = () => invoke<ProjectList>("list_projects");
+
+/** Rejects with a `ProjectError`. */
+export const openProject = (projectId: string) =>
+  invoke<Project>("open_project", { projectId });
+
+/** Rejects with a `ProjectError`. */
+export const checkProject = (projectId: string) =>
+  invoke<ProjectCheck>("check_project", { projectId });
+
+/** The file is analysed first. Rejects with a `ProjectError`. */
+export const replaceSource = (projectId: string, path: string) =>
+  invoke<Project>("replace_source", { projectId, path });
+
+/** Saves nothing. Rejects with a `ProjectError` when the clip breaks a rule. */
+export const checkClip = (projectId: string, draft: ClipDraft) =>
+  invoke<void>("check_clip", { projectId, draft });
+
+/** Rejects with a `ProjectError`. */
+export const addClip = (projectId: string, draft: ClipDraft) =>
+  invoke<Project>("add_clip", { projectId, draft });
+
+/** Rejects with a `ProjectError`. */
+export const updateClip = (
+  projectId: string,
+  clipId: string,
+  draft: ClipDraft,
+) => invoke<Project>("update_clip", { projectId, clipId, draft });
+
+/** Rejects with a `ProjectError`. */
+export const deleteClip = (projectId: string, clipId: string) =>
+  invoke<Project>("delete_clip", { projectId, clipId });
+
+/** Rejects with a `ProjectError`. */
+export const readClipsFile = (path: string) =>
+  invoke<string>("read_clips_file", { path });
+
+/** Rejects with a `ProjectError`. */
+export const importClips = (
+  projectId: string,
+  json: string,
+  mode: ImportMode,
+) => invoke<Project>("import_clips", { projectId, json, mode });
+
+/** Rejects with a `ProjectError`. */
+export const exportClips = (projectId: string, path: string) =>
+  invoke<void>("export_clips", { projectId, path });
+
+/** Rejects with a `ProjectError`. */
+export const setDestination = (projectId: string, path: string) =>
+  invoke<Project>("set_destination", { projectId, path });
+
+/** Rejects with a `ProjectError`. */
+export const setFraming = (projectId: string, framing: number) =>
+  invoke<Project>("set_framing", { projectId, framing });
+
+/** Rejects with a `ProjectError`. */
+export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
+  invoke<Project>("set_subtitles", { projectId, subtitles });
+
+/** Rejects with a `ProjectError`. */
+export const readTranscriptFile = (path: string) =>
+  invoke<string>("read_transcript_file", { path });
+
+/** Replaces the previous transcript. Rejects with a `ProjectError`. */
+export const importTranscript = (projectId: string, text: string) =>
+  invoke<Project>("import_transcript", { projectId, text });
+
+/** Rejects with a `ProjectError`. */
+export const removeTranscript = (projectId: string) =>
+  invoke<Project>("remove_transcript", { projectId });
+
+/** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
+ * `GenerationError` when the batch is refused: no clip was launched. */
+export const generateClips = (projectId: string, clipIds: string[]) =>
+  invoke<void>("generate_clips", { projectId, clipIds });
+
+/** Does nothing when the clip is already over. */
+export const cancelClip = (clipId: string) =>
+  invoke<void>("cancel_clip", { clipId });
+
+/** Cancels every clip that is not over, whatever its project. */
+export const cancelAllClips = () => invoke<void>("cancel_all_clips");
+
+/** How long the last generations of the project took. Up to date as soon as a job is over.
+ * Rejects with a `ProjectError`. */
+export const projectMeasures = (projectId: string) =>
+  invoke<Measures>("project_measures", { projectId });
+
+/** Calls `onChange` with the last job of each clip, now and then at each change. Only the
+ * last caller is told. */
+export const followJobs = (onChange: (jobs: Job[]) => void) =>
+  invoke<void>("follow_jobs", { onChange: new Channel<Job[]>(onChange) });

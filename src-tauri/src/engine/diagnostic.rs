@@ -1,12 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use super::generation;
 use super::media_tools::{self, SearchPaths, Tool, Tools};
 use super::settings::Settings;
-use super::whisper_model;
+use super::whisper_model::{self, WhisperModel};
+use super::youtube;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Dependency {
     Ffmpeg,
@@ -14,8 +16,9 @@ pub enum Dependency {
     Libx264,
     Aac,
     AssFilter,
-    WhisperFilter,
+    WhisperCli,
     WhisperModel,
+    YtDlp,
 }
 
 /// What the user loses when a dependency is unavailable.
@@ -28,6 +31,8 @@ pub enum Impact {
     SubtitlesUnavailable,
     /// Subtitles are only possible from a transcript provided by the user.
     TranscriptRequired,
+    /// YouTube videos cannot be downloaded. Everything else works.
+    YoutubeUnavailable,
 }
 
 impl Dependency {
@@ -35,16 +40,21 @@ impl Dependency {
         match self {
             Self::Ffmpeg | Self::Ffprobe | Self::Libx264 | Self::Aac => Impact::GenerationBlocked,
             Self::AssFilter => Impact::SubtitlesUnavailable,
-            Self::WhisperFilter | Self::WhisperModel => Impact::TranscriptRequired,
+            Self::WhisperCli | Self::WhisperModel => Impact::TranscriptRequired,
+            Self::YtDlp => Impact::YoutubeUnavailable,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Problem {
     /// No working executable was found.
     NotFound,
+    /// No working yt-dlp was found.
+    YtDlpNotFound,
+    /// No working whisper.cpp was found.
+    WhisperCliNotFound,
     /// The capability could not be checked without FFmpeg.
     FfmpegNotFound,
     /// The FFmpeg in use was built without this capability.
@@ -65,6 +75,8 @@ pub enum Problem {
     IncompleteModel,
     /// The chosen model only understands English.
     EnglishOnlyModel,
+    /// The chosen model does not tell when each word is spoken: none can be highlighted.
+    NoWordTimes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -92,6 +104,8 @@ pub struct Capabilities {
     pub generation: bool,
     pub subtitles: bool,
     pub transcription: bool,
+    /// Highlighting the word being spoken.
+    pub highlighting: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -122,19 +136,14 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
         None => (Err(Problem::FfmpegNotFound), Err(Problem::FfmpegNotFound)),
     };
 
-    let default_model = search
-        .default_whisper_model
-        .as_ref()
-        .filter(|path| path.exists());
-    let model = match settings.whisper_model_path.as_ref().or(default_model) {
-        None => unavailable(Problem::NotChosen),
-        Some(path) => match whisper_model::check(path) {
-            Ok(()) => Status::Available {
-                path: Some(path.clone()),
-                version: None,
-            },
-            Err(problem) => unavailable(problem),
+    let model = chosen_model(search, &settings);
+    let words_are_timed = model.as_ref().is_ok_and(WhisperModel::times_words);
+    let model = match model {
+        Ok(model) => Status::Available {
+            path: Some(model.path),
+            version: None,
         },
+        Err(problem) => unavailable(problem),
     };
 
     let ass_filter = included(&filters, "ass");
@@ -143,11 +152,30 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
     let checks: Vec<Check> = [
         (Dependency::Ffmpeg, ffmpeg_status(ffmpeg)),
         (Dependency::Ffprobe, tool_status(ffprobe)),
-        (Dependency::Libx264, included(&encoders, "libx264")),
-        (Dependency::Aac, included(&encoders, "aac")),
+        (
+            Dependency::Libx264,
+            included(&encoders, generation::VIDEO_ENCODER),
+        ),
+        (
+            Dependency::Aac,
+            included(&encoders, generation::AUDIO_ENCODER),
+        ),
         (Dependency::AssFilter, ass_filter),
-        (Dependency::WhisperFilter, included(&filters, "whisper")),
+        (
+            Dependency::WhisperCli,
+            match find_whisper_cli(search).await {
+                None => unavailable(Problem::WhisperCliNotFound),
+                tool => tool_status(tool),
+            },
+        ),
         (Dependency::WhisperModel, model),
+        (
+            Dependency::YtDlp,
+            match youtube::find_yt_dlp(search).await {
+                None => unavailable(Problem::YtDlpNotFound),
+                tool => tool_status(tool),
+            },
+        ),
     ]
     .into_iter()
     .map(|(dependency, status)| Check {
@@ -162,7 +190,7 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
     .collect();
 
     Diagnostic {
-        capabilities: Capabilities::from_checks(&checks),
+        capabilities: Capabilities::new(&checks, words_are_timed),
         checks,
         chosen_ffmpeg_ignored: settings.ffmpeg_path.is_some()
             && settings.ffmpeg_path != ffmpeg_path,
@@ -170,8 +198,38 @@ pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic 
     }
 }
 
+/// Returns the Whisper model to use: the one of the user, or else the default one.
+pub(super) fn chosen_model(
+    search: &SearchPaths,
+    settings: &Settings,
+) -> Result<WhisperModel, Problem> {
+    let default_model = search
+        .default_whisper_model
+        .as_ref()
+        .filter(|path| path.exists());
+    let path = settings.whisper_model_path.as_ref().or(default_model);
+    let path = path.ok_or(Problem::NotChosen)?;
+    whisper_model::check(path)
+}
+
+/// Returns the program of whisper.cpp, which `ffmpeg-full` installs with it.
+pub(super) async fn find_whisper_cli(search: &SearchPaths) -> Option<Tool> {
+    media_tools::find_program("whisper-cli", search).await
+}
+
+/// Fails when this FFmpeg cannot draw subtitles.
+pub(super) async fn require_ass_filter(ffmpeg: &Path) -> Result<(), Problem> {
+    let filters = media_tools::list_names(ffmpeg, "-filters")
+        .await
+        .ok_or(Problem::QueryFailed);
+    match included(&filters, "ass") {
+        Status::Unavailable { problem } => Err(problem),
+        Status::Available { .. } => Ok(()),
+    }
+}
+
 impl Capabilities {
-    fn from_checks(checks: &[Check]) -> Self {
+    fn new(checks: &[Check], words_are_timed: bool) -> Self {
         let lost = |impact| {
             checks.iter().any(|check| {
                 check.impact == impact && matches!(check.status, Status::Unavailable { .. })
@@ -179,10 +237,12 @@ impl Capabilities {
         };
         let generation = !lost(Impact::GenerationBlocked);
         let subtitles = generation && !lost(Impact::SubtitlesUnavailable);
+        let transcription = subtitles && !lost(Impact::TranscriptRequired);
         Self {
             generation,
             subtitles,
-            transcription: subtitles && !lost(Impact::TranscriptRequired),
+            transcription,
+            highlighting: transcription && words_are_timed,
         }
     }
 }

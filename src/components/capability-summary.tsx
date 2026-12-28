@@ -5,6 +5,7 @@ const labels: Record<keyof Capabilities, string> = {
   generation: "Générer des clips",
   subtitles: "Incruster des sous-titres",
   transcription: "Transcrire la voix",
+  highlighting: "Surligner le mot prononcé",
 };
 
 export function CapabilitySummary({
@@ -20,11 +21,20 @@ export function CapabilitySummary({
           <span>
             {labels[key]}
             <span className="block text-xs text-muted-foreground">
-              {capabilities[key] ? "Possible" : "Impossible pour l'instant"}
+              {describe(key, capabilities)}
             </span>
           </span>
         </li>
       ))}
     </ul>
   );
+}
+
+function describe(key: keyof Capabilities, capabilities: Capabilities) {
+  if (capabilities[key]) return "Possible";
+  // Nothing is missing: only the model has to be replaced.
+  if (key === "highlighting" && capabilities.transcription) {
+    return "Impossible avec ce modèle Whisper. Choisissez-en un autre, par exemple ggml-large-v3-turbo-q5_0.bin.";
+  }
+  return "Impossible pour l'instant";
 }

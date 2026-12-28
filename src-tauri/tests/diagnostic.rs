@@ -1,11 +1,14 @@
 //! Tests du diagnostic, tous écrits à travers la façade du moteur.
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clippy_lib::engine::{
     Capabilities, Dependency, Diagnostic, Engine, Impact, Problem, SearchPaths, Status,
 };
+use common::write_model;
 use tempfile::TempDir;
 
 /// The reference FFmpeg installation. Tests that need it fail loudly when it is absent.
@@ -43,7 +46,7 @@ fn ffmpeg_path(diagnostic: &Diagnostic) -> &Path {
 }
 
 /// Installs programs that answer like FFmpeg and FFprobe of the given version, with
-/// `libx264` and AAC but neither the `ass` nor the `whisper` filter. They stand for
+/// `libx264` and AAC but without the `ass` filter. They stand for
 /// installations that cannot be expected on the machine running the tests.
 fn install_basic_ffmpeg(dir: &Path, version: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
@@ -53,7 +56,7 @@ fn install_basic_ffmpeg(dir: &Path, version: &str) -> PathBuf {
 case "$*" in
   *-version*) echo "{name} version {version} Copyright (c) the FFmpeg developers" ;;
   *-encoders*) echo " V....D libx264 H.264"; echo " A....D aac AAC" ;;
-  *-filters*) echo " .. scale V->V Resize, unlike ass or whisper." ;;
+  *-filters*) echo " .. scale V->V Resize, unlike ass." ;;
 esac
 "#
         );
@@ -71,37 +74,43 @@ fn prepend_to_script(program: &Path, line: &str) {
     std::fs::write(program, script).unwrap();
 }
 
-/// Writes the smallest complete whisper.cpp model: every section of the format, with one
-/// token and one tensor. It is well formed, but it cannot transcribe anything.
-fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
-    let mut bytes = b"lmgg".to_vec();
-    let numbers = |values: &[i32]| {
-        values
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect::<Vec<u8>>()
-    };
-    bytes.extend(numbers(&[
-        vocabulary, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1,
-    ]));
-    bytes.extend(numbers(&[1, 2, 0, 0])); // mel filters: 1 × 2 numbers
-    bytes.extend(numbers(&[1, 2])); // one token of two bytes
-    bytes.extend(b"ab");
-    bytes.extend(numbers(&[2, 4, 1, 3, 2])); // tensor of 3 × 2 half-precision numbers
-    bytes.extend(b"name");
-    bytes.extend([0; 12]);
+#[tokio::test]
+async fn yt_dlp_is_only_needed_for_youtube() {
+    let data = TempDir::new().unwrap();
+    let mut search = system_search();
+    search.path_dirs.clear();
+    search.known_dirs = vec![data.path().join("bin")];
+    install_basic_ffmpeg(&search.known_dirs[0], "8.0");
+    let engine = Engine::open(data.path().join("data"), search.clone());
 
-    let path = dir.join("modèle d'essai.bin");
-    std::fs::write(&path, bytes).unwrap();
-    path
+    let without = engine.diagnose().await;
+    let program = search.known_dirs[0].join("yt-dlp");
+    std::fs::write(&program, "#!/bin/sh\necho 2026.12.12\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let with = engine.diagnose().await;
+
+    assert_eq!(
+        problem(&without, Dependency::YtDlp),
+        &Problem::YtDlpNotFound
+    );
+    assert!(without.capabilities.generation);
+    assert_eq!(
+        status(&with, Dependency::YtDlp),
+        &Status::Available {
+            path: Some(program),
+            version: Some("2026.12.12".to_owned())
+        }
+    );
 }
 
 /// Fails with an explicit message when the machine has no complete FFmpeg.
 fn require_complete_ffmpeg(diagnostic: &Diagnostic) {
     for check in &diagnostic.checks {
         assert!(
-            check.dependency == Dependency::WhisperModel
-                || matches!(check.status, Status::Available { .. }),
+            matches!(
+                check.dependency,
+                Dependency::WhisperModel | Dependency::YtDlp
+            ) || matches!(check.status, Status::Available { .. }),
             "Ce test demande un FFmpeg complet (brew install ffmpeg-full) : {check:?}"
         );
     }
@@ -127,7 +136,8 @@ async fn a_complete_ffmpeg_and_a_model_make_everything_available() {
         Capabilities {
             generation: true,
             subtitles: true,
-            transcription: true
+            transcription: true,
+            highlighting: true,
         }
     );
 }
@@ -153,7 +163,8 @@ async fn without_ffmpeg_generation_is_blocked() {
         Capabilities {
             generation: false,
             subtitles: false,
-            transcription: false
+            transcription: false,
+            highlighting: false,
         }
     );
 }
@@ -184,7 +195,8 @@ async fn without_a_model_subtitles_need_a_transcript() {
             Capabilities {
                 generation: true,
                 subtitles: true,
-                transcription: false
+                transcription: false,
+                highlighting: false,
             }
         );
     }
@@ -224,24 +236,25 @@ async fn an_ffmpeg_without_the_filters_still_exports_without_subtitles() {
 
     let diagnostic = Engine::open(data.path(), search).diagnose().await;
 
-    for (dependency, impact) in [
-        (Dependency::AssFilter, Impact::SubtitlesUnavailable),
-        // A transcript is useless as long as subtitles cannot be drawn.
-        (Dependency::WhisperFilter, Impact::SubtitlesUnavailable),
+    for (dependency, expected) in [
+        (Dependency::AssFilter, Problem::NotIncluded),
+        (Dependency::WhisperCli, Problem::WhisperCliNotFound),
     ] {
-        assert_eq!(problem(&diagnostic, dependency), &Problem::NotIncluded);
+        assert_eq!(problem(&diagnostic, dependency), &expected);
         let check = diagnostic
             .checks
             .iter()
             .find(|check| check.dependency == dependency);
-        assert_eq!(check.unwrap().impact, impact);
+        // A transcript is useless as long as subtitles cannot be drawn.
+        assert_eq!(check.unwrap().impact, Impact::SubtitlesUnavailable);
     }
     assert_eq!(
         diagnostic.capabilities,
         Capabilities {
             generation: true,
             subtitles: false,
-            transcription: false
+            transcription: false,
+            highlighting: false,
         }
     );
 }

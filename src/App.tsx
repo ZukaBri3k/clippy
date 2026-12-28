@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 
 import { DiagnosticView } from "@/components/diagnostic-view";
+import { ProjectList } from "@/components/project-list";
 import { ProjectView } from "@/components/project-view";
 import {
   Alert,
@@ -11,17 +12,28 @@ import {
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
+import { useGeneration } from "@/hooks/use-generation";
 import { useProject } from "@/hooks/use-project";
+import { useProjectCheck } from "@/hooks/use-project-check";
 import { useVideoDrop } from "@/hooks/use-video-drop";
 import { dependencyTexts } from "@/lib/diagnostic-texts";
 
-const views = { project: "Projet", dependencies: "Dépendances" };
+const views = {
+  project: "Projet",
+  projects: "Mes projets",
+  dependencies: "Dépendances",
+};
 type View = keyof typeof views;
 
 function App() {
   const [view, setView] = useState<View>("project");
   const dependencies = useDiagnostic();
   const project = useProject();
+  const generation = useGeneration();
+  const { check, refresh } = useProjectCheck(
+    project.project,
+    generation.running,
+  );
 
   const { create, setError } = project;
   const dragging = useVideoDrop(
@@ -41,8 +53,12 @@ function App() {
     ),
   );
 
+  // yt-dlp is left out: it is optional, and its absence is explained when it is needed.
   const missing = (dependencies.diagnostic?.checks ?? [])
-    .filter(({ status }) => status.state === "unavailable")
+    .filter(
+      ({ status, impact }) =>
+        status.state === "unavailable" && impact !== "youtubeUnavailable",
+    )
     .map(({ dependency }) => dependencyTexts[dependency].name);
 
   return (
@@ -87,11 +103,20 @@ function App() {
               </AlertAction>
             </Alert>
           )}
-          {view === "project" ? (
-            <ProjectView {...project} dragging={dragging} />
-          ) : (
-            <DiagnosticView {...dependencies} />
+          {view === "project" && (
+            <ProjectView
+              {...project}
+              projectCheck={check}
+              recheck={refresh}
+              generation={generation}
+              capabilities={dependencies.diagnostic?.capabilities ?? null}
+              dragging={dragging}
+            />
           )}
+          {view === "projects" && (
+            <ProjectList {...project} onOpened={() => setView("project")} />
+          )}
+          {view === "dependencies" && <DiagnosticView {...dependencies} />}
         </div>
       </main>
     </div>
