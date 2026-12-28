@@ -29,7 +29,7 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "sourceNotFound":
       return {
         title: "La vidéo source est introuvable",
-        text: `Remettez-la à son emplacement, puis réessayez : ${error.path}`,
+        text: `Remettez-la à son emplacement, ou indiquez où elle se trouve en haut du projet : ${error.path}`,
       };
     case "destinationNotChosen":
       return {

@@ -122,6 +122,29 @@ export type Project = {
   };
 };
 
+export type ProjectSummary = {
+  id: string;
+  /** Path of the video, which may have been moved since. */
+  source: string;
+  clipCount: number;
+  /** In milliseconds since 1970. */
+  modified: number;
+};
+
+export type ProjectList = {
+  /** The last one modified comes first. */
+  projects: ProjectSummary[];
+  /** Why the other project files cannot be opened. */
+  unreadable: ProjectError[];
+};
+
+export type ProjectCheck = {
+  /** `false` when the video was moved or deleted, or when its disk is not connected. */
+  sourceFound: boolean;
+  /** The clips that break a rule since the source was replaced. */
+  invalidClips: { clipId: string; errors: ClipFieldError[] }[];
+};
+
 export type ImportProgress =
   /** In bytes. Some servers do not announce the total. */
   | { step: "downloading"; received: number; total: number | null }
@@ -204,6 +227,21 @@ export const cancelImport = () => invoke<void>("cancel_import");
 
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");
+
+/** Rejects with a `ProjectError`. */
+export const listProjects = () => invoke<ProjectList>("list_projects");
+
+/** Rejects with a `ProjectError`. */
+export const openProject = (projectId: string) =>
+  invoke<Project>("open_project", { projectId });
+
+/** Rejects with a `ProjectError`. */
+export const checkProject = (projectId: string) =>
+  invoke<ProjectCheck>("check_project", { projectId });
+
+/** The file is analysed first. Rejects with a `ProjectError`. */
+export const replaceSource = (projectId: string, path: string) =>
+  invoke<Project>("replace_source", { projectId, path });
 
 /** Saves nothing. Rejects with a `ProjectError` when the clip breaks a rule. */
 export const checkClip = (projectId: string, draft: ClipDraft) =>

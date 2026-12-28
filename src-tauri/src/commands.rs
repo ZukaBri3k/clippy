@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
     ClipDraft, Diagnostic, Engine, Export, GenerationError, ImportMode, ImportProgress, Progress,
-    Project, ProjectError,
+    Project, ProjectCheck, ProjectError, ProjectList,
 };
 
 #[tauri::command]
@@ -76,6 +76,42 @@ pub async fn last_project(
     if let Some(project) = &project {
         allow_playback(&app, project);
     }
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn list_projects(engine: State<'_, Engine>) -> Result<ProjectList, ProjectError> {
+    engine.projects()
+}
+
+#[tauri::command]
+pub async fn open_project(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<Project, ProjectError> {
+    let project = engine.open_project(&project_id)?;
+    allow_playback(&app, &project);
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn check_project(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<ProjectCheck, ProjectError> {
+    engine.check_project(&project_id)
+}
+
+#[tauri::command]
+pub async fn replace_source(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    let project = engine.replace_source(&project_id, &path).await?;
+    allow_playback(&app, &project);
     Ok(project)
 }
 
