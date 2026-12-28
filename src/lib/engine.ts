@@ -139,6 +139,10 @@ export const createProject = (path: string) =>
 /** Rejects with a `ProjectError`. */
 export const lastProject = () => invoke<Project | null>("last_project");
 
+/** Saves nothing. Rejects with a `ProjectError` when the clip breaks a rule. */
+export const checkClip = (projectId: string, draft: ClipDraft) =>
+  invoke<void>("check_clip", { projectId, draft });
+
 /** Rejects with a `ProjectError`. */
 export const addClip = (projectId: string, draft: ClipDraft) =>
   invoke<Project>("add_clip", { projectId, draft });

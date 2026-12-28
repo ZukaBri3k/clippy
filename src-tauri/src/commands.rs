@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{ClipDraft, Diagnostic, Engine, ImportMode, Project, ProjectError};
 
@@ -31,15 +31,34 @@ pub async fn set_whisper_model_path(
 
 #[tauri::command]
 pub async fn create_project(
+    app: AppHandle,
     engine: State<'_, Engine>,
     path: PathBuf,
 ) -> Result<Project, ProjectError> {
-    engine.create_project(&path).await
+    let project = engine.create_project(&path).await?;
+    allow_playback(&app, &project);
+    Ok(project)
 }
 
 #[tauri::command]
-pub async fn last_project(engine: State<'_, Engine>) -> Result<Option<Project>, ProjectError> {
-    engine.last_project()
+pub async fn last_project(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<Option<Project>, ProjectError> {
+    let project = engine.last_project()?;
+    if let Some(project) = &project {
+        allow_playback(&app, project);
+    }
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn check_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    draft: ClipDraft,
+) -> Result<(), ProjectError> {
+    engine.check_clip(&project_id, &draft)
 }
 
 #[tauri::command]
@@ -95,6 +114,13 @@ pub async fn export_clips(
     path: PathBuf,
 ) -> Result<(), ProjectError> {
     engine.export_clips(&project_id, &path)
+}
+
+/// Lets the web view read the video of this project until the application is closed. Only
+/// the videos of the projects opened since it started can be read, and no other file.
+fn allow_playback(app: &AppHandle, project: &Project) {
+    // On failure, the player explains that the video cannot be played.
+    let _ = app.asset_protocol_scope().allow_file(&project.source.path);
 }
 
 fn not_saved(error: std::io::Error) -> String {

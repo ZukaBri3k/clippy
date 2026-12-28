@@ -21,6 +21,7 @@ pub fn run() {
             commands::set_whisper_model_path,
             commands::create_project,
             commands::last_project,
+            commands::check_clip,
             commands::add_clip,
             commands::update_clip,
             commands::delete_clip,

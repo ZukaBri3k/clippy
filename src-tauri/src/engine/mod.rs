@@ -94,6 +94,11 @@ impl Engine {
         }
     }
 
+    /// Checks a clip against the rules of [`Engine::add_clip`], without saving anything.
+    pub fn check_clip(&self, project_id: &str, draft: &ClipDraft) -> Result<(), ProjectError> {
+        self.load_project(project_id)?.check(draft)
+    }
+
     /// Adds a clip at the end of the list. Like every change of a project, it is saved at
     /// once and the updated project is returned.
     pub fn add_clip(&self, project_id: &str, draft: ClipDraft) -> Result<Project, ProjectError> {
@@ -130,13 +135,16 @@ impl Engine {
 
     /// Writes the clips in the exchange format. An existing file is replaced.
     pub fn export_clips(&self, project_id: &str, path: &Path) -> Result<(), ProjectError> {
-        let project =
-            Project::load(&self.data_dir, project_id)?.ok_or(ProjectError::ProjectNotFound)?;
+        let project = self.load_project(project_id)?;
         storage::write_json(path, &ClipList::new(&project.clips)).map_err(|error| {
             ProjectError::NotExported {
                 reason: error.to_string(),
             }
         })
+    }
+
+    fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
+        Project::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)
     }
 
     fn update_project(
@@ -145,8 +153,7 @@ impl Engine {
         change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
     ) -> Result<Project, ProjectError> {
         let _changing = self.project_changes.lock().unwrap();
-        let mut project =
-            Project::load(&self.data_dir, id)?.ok_or(ProjectError::ProjectNotFound)?;
+        let mut project = self.load_project(id)?;
         change(&mut project)?;
         project.save(&self.data_dir).map_err(not_saved)?;
         Ok(project)

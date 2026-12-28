@@ -2,10 +2,13 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
+import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
+import type { Project } from "@/lib/engine";
 import { describeProjectError } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -55,15 +58,12 @@ export function ProjectView({
       )}
 
       {project && (
-        <>
-          <SourceCard source={project.source} />
-          <ClipsCard
-            key={project.id}
-            project={project}
-            change={change}
-            setError={setError}
-          />
-        </>
+        <Workspace
+          key={project.id}
+          project={project}
+          change={change}
+          setError={setError}
+        />
       )}
 
       <div
@@ -97,6 +97,36 @@ export function ProjectView({
         >
           Choisir une vidéo…
         </Button>
+      </div>
+    </>
+  );
+}
+
+function Workspace({
+  project,
+  change,
+  setError,
+}: { project: Project } & Pick<
+  ReturnType<typeof useProject>,
+  "change" | "setError"
+>) {
+  const player = usePlayer(project.source);
+  return (
+    <>
+      <SourceCard source={project.source} />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        {/* Stays in view while the limits of the clips are adjusted. */}
+        <div className="min-w-0 lg:sticky lg:top-0">
+          <PlayerCard source={project.source} player={player} />
+        </div>
+        <div className="min-w-0">
+          <ClipsCard
+            project={project}
+            change={change}
+            setError={setError}
+            player={player}
+          />
+        </div>
       </div>
     </>
   );
