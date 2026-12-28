@@ -42,6 +42,12 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
+## Importer une vidéo depuis une adresse
+
+Collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
+
+Un lien YouTube n'est jamais téléchargé. Il est gardé comme référence du projet, et l'application demande le fichier de la vidéo.
+
 ## Importer et exporter des clips en JSON
 
 Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depuis un fichier ou en collant le texte. L'export utilise le même format :
@@ -59,7 +65,7 @@ Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depui
 
 ## Lancer les tests
 
-Les tests passent par le moteur Rust et utilisent le vrai FFmpeg : sans `ffmpeg-full`, ceux qui en dépendent échouent avec un message explicite. Aucun modèle Whisper n'est nécessaire.
+Les tests passent par le moteur Rust, sans accès à Internet, et utilisent le vrai FFmpeg : sans `ffmpeg-full`, ceux qui en dépendent échouent avec un message explicite. Aucun modèle Whisper n'est nécessaire.
 
 ```bash
 pnpm test

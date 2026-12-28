@@ -34,6 +34,43 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Ce fichier ne contient pas d'image",
         text: "Il n'a pas de piste vidéo. Choisissez un fichier qui contient une vidéo.",
       };
+    case "invalidUrl":
+      return {
+        title: "Cette adresse n'est pas valide",
+        text: "Collez l'adresse complète du fichier vidéo. Elle doit commencer par https://.",
+      };
+    case "youtubeLink":
+      return {
+        title: "Un lien YouTube ne donne pas la vidéo",
+        text: "Fournissez le fichier source pour créer le projet.",
+      };
+    case "notAYoutubeLink":
+      return {
+        title: "Ce lien n'est pas un lien YouTube",
+        text: "Seul un lien YouTube peut être gardé comme référence.",
+      };
+    case "notAVideoUrl":
+      return {
+        title: "Cette adresse ne mène pas à une vidéo",
+        text: "Elle ouvre sans doute une page web. Demandez l'adresse directe du fichier, ou téléchargez-le depuis cette page puis déposez-le ici.",
+      };
+    case "downloadRefused":
+      return describeHttpError(error.status);
+    case "unprotectedRedirect":
+      return {
+        title: "Cette adresse n'est pas sécurisée",
+        text: "Elle renvoie vers une autre adresse, qui n'est pas en https://. Téléchargez le fichier avec votre navigateur, puis déposez-le ici.",
+      };
+    case "importCancelled":
+      return {
+        title: "Le téléchargement a été annulé",
+        text: "Aucun fichier n'a été conservé.",
+      };
+    case "downloadFailed":
+      return {
+        title: "Le téléchargement a échoué",
+        text: `Aucun fichier n'a été conservé. Vérifiez votre connexion et l'adresse, puis réessayez. Détail : ${error.reason}`,
+      };
     case "notSaved":
       return {
         title: "Le projet n'a pas pu être enregistré",
@@ -88,6 +125,25 @@ export function describeProjectError(reason: unknown): ErrorText {
         text: `Mettez l'application à jour pour le rouvrir. Son fichier a été laissé tel quel : ${error.path}`,
       };
   }
+}
+
+function describeHttpError(status: number): ErrorText {
+  if (status === 404 || status === 410) {
+    return {
+      title: "Il n'y a pas de fichier à cette adresse",
+      text: "Le fichier a été déplacé ou supprimé, ou l'adresse est incomplète.",
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      title: "L'accès à ce fichier est refusé",
+      text: "Le lien a peut-être expiré ou demande une connexion. Demandez un nouveau lien, ou téléchargez le fichier avec votre navigateur puis déposez-le ici.",
+    };
+  }
+  return {
+    title: "Le serveur n'a pas donné le fichier",
+    text: `Réessayez plus tard. Il a répondu avec l'erreur ${status}.`,
+  };
 }
 
 export function describeClipFieldError({
@@ -191,6 +247,16 @@ export function formatDuration(seconds: number): string {
   return hours > 0
     ? `${hours}:${pad(minutes)}:${pad(total % 60)}`
     : `${minutes}:${pad(total % 60)}`;
+}
+
+/** Writes a size as the Finder does: 1 Mo is a million bytes. */
+export function formatSize(bytes: number): string {
+  const [divisor, unit] = bytes < 1e9 ? [1e6, "Mo"] : [1e9, "Go"];
+  const size = (bytes / divisor).toLocaleString("fr-FR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  return `${size}\u00a0${unit}`;
 }
 
 export const formatFrameRate = (rate: number) =>

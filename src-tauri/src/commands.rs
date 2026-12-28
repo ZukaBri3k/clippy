@@ -3,8 +3,11 @@
 use std::path::PathBuf;
 
 use tauri::State;
+use tauri::ipc::Channel;
 
-use crate::engine::{ClipDraft, Diagnostic, Engine, ImportMode, Project, ProjectError};
+use crate::engine::{
+    ClipDraft, Diagnostic, Engine, ImportMode, ImportProgress, Project, ProjectError,
+};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -35,6 +38,35 @@ pub async fn create_project(
     path: PathBuf,
 ) -> Result<Project, ProjectError> {
     engine.create_project(&path).await
+}
+
+#[tauri::command]
+pub async fn create_project_from_url(
+    engine: State<'_, Engine>,
+    address: String,
+    on_progress: Channel<ImportProgress>,
+) -> Result<Project, ProjectError> {
+    engine
+        .create_project_from_url(&address, |progress| {
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_progress.send(progress);
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn cancel_import(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_import();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_reference(
+    engine: State<'_, Engine>,
+    project_id: String,
+    link: String,
+) -> Result<Project, ProjectError> {
+    engine.set_reference(&project_id, &link)
 }
 
 #[tauri::command]

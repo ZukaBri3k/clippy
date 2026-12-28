@@ -23,8 +23,11 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tauri-plugin-dialog = "2"
-tokio = { version = "1", features = ["process", "time", "rt", "macros"] }
+tokio = { version = "1", features = ["process", "time", "rt", "macros", "sync", "fs", "io-util"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
 uuid = { version = "1", features = ["v4"] }
+percent-encoding = "2.3.2"
+url = "2.5.9"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
