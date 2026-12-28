@@ -2,10 +2,12 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
+import { DestinationCard } from "@/components/destination-card";
 import { PlayerCard } from "@/components/player-card";
 import { SourceCard } from "@/components/source-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import type { useGeneration } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
 import type { Project } from "@/lib/engine";
@@ -19,8 +21,10 @@ export function ProjectView({
   create,
   change,
   setError,
+  generation,
   dragging,
 }: ReturnType<typeof useProject> & {
+  generation: ReturnType<typeof useGeneration>;
   /** A file is held over the window. */
   dragging: boolean;
 }) {
@@ -63,6 +67,7 @@ export function ProjectView({
           project={project}
           change={change}
           setError={setError}
+          generation={generation}
         />
       )}
 
@@ -106,14 +111,20 @@ function Workspace({
   project,
   change,
   setError,
-}: { project: Project } & Pick<
-  ReturnType<typeof useProject>,
-  "change" | "setError"
->) {
+  generation,
+}: {
+  project: Project;
+  generation: ReturnType<typeof useGeneration>;
+} & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
   const player = usePlayer(project.source);
   return (
     <>
       <SourceCard source={project.source} />
+      <DestinationCard
+        project={project}
+        change={change}
+        setError={setError}
+      />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* Stays in view while the limits of the clips are adjusted. */}
         <div className="min-w-0 lg:sticky lg:top-0">
@@ -125,6 +136,7 @@ function Workspace({
             change={change}
             setError={setError}
             player={player}
+            generation={generation}
           />
         </div>
       </div>

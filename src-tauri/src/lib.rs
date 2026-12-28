@@ -28,6 +28,8 @@ pub fn run() {
             commands::read_clips_file,
             commands::import_clips,
             commands::export_clips,
+            commands::set_destination,
+            commands::generate_clip,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

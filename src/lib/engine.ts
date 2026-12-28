@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 // These types mirror the ones the Rust engine serializes (src-tauri/src/engine).
 
@@ -105,7 +105,15 @@ export type ImportError = {
     | { kind: "object" };
 };
 
-export type Project = { id: string; source: Source; clips: Clip[] };
+export type Project = {
+  id: string;
+  source: Source;
+  clips: Clip[];
+  renderSettings: {
+    /** The folder that receives the exports. */
+    destination: string | null;
+  };
+};
 
 export type ProjectError =
   | { kind: "ffprobeNotFound" }
@@ -123,6 +131,28 @@ export type ProjectError =
   | { kind: "projectNotFound" }
   | { kind: "unreadableProject"; path: string }
   | { kind: "newerProject"; path: string };
+
+export type Progress =
+  | { step: "preparation" }
+  /** `ratio` goes from 0 to 1. */
+  | { step: "rendering"; ratio: number }
+  | { step: "verification" };
+
+export type Export = {
+  path: string;
+  /** The usual name of this export, when a file already had it. */
+  renamedFrom: string | null;
+};
+
+export type GenerationError =
+  | { kind: "project"; error: ProjectError }
+  | { kind: "ffmpegUnavailable" }
+  | { kind: "sourceNotFound"; path: string }
+  | { kind: "destinationNotChosen" }
+  | { kind: "destinationNotFound"; path: string }
+  | { kind: "destinationNotWritable"; path: string; reason: string }
+  | { kind: "renderFailed"; log: string }
+  | { kind: "invalidExport"; log: string };
 
 export const diagnose = () => invoke<Diagnostic>("diagnose");
 
@@ -172,3 +202,19 @@ export const importClips = (
 /** Rejects with a `ProjectError`. */
 export const exportClips = (projectId: string, path: string) =>
   invoke<void>("export_clips", { projectId, path });
+
+/** Rejects with a `ProjectError`. */
+export const setDestination = (projectId: string, path: string) =>
+  invoke<Project>("set_destination", { projectId, path });
+
+/** Rejects with a `GenerationError`. */
+export const generateClip = (
+  projectId: string,
+  clipId: string,
+  onProgress: (progress: Progress) => void,
+) =>
+  invoke<Export>("generate_clip", {
+    projectId,
+    clipId,
+    onProgress: new Channel<Progress>(onProgress),
+  });

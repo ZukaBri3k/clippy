@@ -2,9 +2,13 @@
 
 use std::path::PathBuf;
 
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
-use crate::engine::{ClipDraft, Diagnostic, Engine, ImportMode, Project, ProjectError};
+use crate::engine::{
+    ClipDraft, Diagnostic, Engine, Export, GenerationError, ImportMode, Progress, Project,
+    ProjectError,
+};
 
 #[tauri::command]
 pub async fn diagnose(engine: State<'_, Engine>) -> Result<Diagnostic, String> {
@@ -114,6 +118,30 @@ pub async fn export_clips(
     path: PathBuf,
 ) -> Result<(), ProjectError> {
     engine.export_clips(&project_id, &path)
+}
+
+#[tauri::command]
+pub async fn set_destination(
+    engine: State<'_, Engine>,
+    project_id: String,
+    path: PathBuf,
+) -> Result<Project, ProjectError> {
+    engine.set_destination(&project_id, &path)
+}
+
+#[tauri::command]
+pub async fn generate_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    on_progress: Channel<Progress>,
+) -> Result<Export, GenerationError> {
+    engine
+        .generate_clip(&project_id, &clip_id, |progress| {
+            // The interface may have been reloaded: the generation goes on without it.
+            let _ = on_progress.send(progress);
+        })
+        .await
 }
 
 /// Lets the web view read the video of this project until the application is closed. Only

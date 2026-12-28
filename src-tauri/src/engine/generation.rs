@@ -1,0 +1,211 @@
+//! Turns one clip of a project into a vertical video.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use super::clip::Clip;
+use super::export::{self, Export};
+use super::media_tools;
+use super::project::{Project, ProjectError};
+use super::source::Source;
+
+/// Format of every export.
+pub(super) const WIDTH: u32 = 1080;
+pub(super) const HEIGHT: u32 = 1920;
+pub(super) const FRAME_RATE: u32 = 30;
+pub(super) const SAMPLE_RATE: u32 = 48_000;
+
+/// Hidden, and in the destination so that it is on the same volume as the export.
+const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
+
+/// How far the generation of a clip is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "step", rename_all = "camelCase")]
+pub enum Progress {
+    Preparation,
+    /// `ratio` goes from 0 to 1.
+    Rendering {
+        ratio: f64,
+    },
+    Verification,
+}
+
+/// Why a clip could not be generated. No file is left in the destination.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum GenerationError {
+    /// The project or the clip cannot be read.
+    Project {
+        error: ProjectError,
+    },
+    /// FFmpeg or FFprobe is missing, or its version is not supported.
+    FfmpegUnavailable,
+    /// The source was moved or deleted.
+    SourceNotFound {
+        path: PathBuf,
+    },
+    DestinationNotChosen,
+    /// The folder was moved or deleted, or its disk is not connected.
+    DestinationNotFound {
+        path: PathBuf,
+    },
+    DestinationNotWritable {
+        path: PathBuf,
+        reason: String,
+    },
+    /// FFmpeg stopped before the end. `log` is what it reported.
+    RenderFailed {
+        log: String,
+    },
+    /// The file produced is not the expected one. `log` tells what was found.
+    InvalidExport {
+        log: String,
+    },
+}
+
+impl From<ProjectError> for GenerationError {
+    fn from(error: ProjectError) -> Self {
+        Self::Project { error }
+    }
+}
+
+/// `project` is a copy: changing the clip or the settings meanwhile has no effect here.
+pub(super) async fn run(
+    ffmpeg: &Path,
+    ffprobe: &Path,
+    project: &Project,
+    clip_id: &str,
+    on_progress: impl Fn(Progress),
+) -> Result<Export, GenerationError> {
+    let index = project.clip_index(clip_id)?;
+    let clip = &project.clips[index];
+    let source = &project.source;
+    let source_not_found = || GenerationError::SourceNotFound {
+        path: source.path.clone(),
+    };
+    if !source.path.exists() {
+        return Err(source_not_found());
+    }
+    let destination = project
+        .render_settings
+        .destination
+        .as_deref()
+        .ok_or(GenerationError::DestinationNotChosen)?;
+    if !destination.is_dir() {
+        return Err(GenerationError::DestinationNotFound {
+            path: destination.to_owned(),
+        });
+    }
+    let not_writable = |error: io::Error| GenerationError::DestinationNotWritable {
+        path: destination.to_owned(),
+        reason: error.to_string(),
+    };
+
+    // Deleted with its content when this function ends, whatever the result.
+    let temporary_dir = tempfile::Builder::new()
+        .prefix(TEMPORARY_DIR_PREFIX)
+        .tempdir_in(destination)
+        .map_err(not_writable)?;
+    let rendered = temporary_dir.path().join("export.mp4");
+
+    let frames = frame_count(clip);
+    let duration = f64::from(frames) / f64::from(FRAME_RATE);
+    on_progress(Progress::Rendering { ratio: 0.0 });
+    let arguments = render_arguments(source, clip.start, frames, duration);
+    media_tools::render(ffmpeg, &arguments, &rendered, |seconds| {
+        let ratio = (seconds / duration).clamp(0.0, 1.0);
+        on_progress(Progress::Rendering { ratio });
+    })
+    .await
+    .map_err(|log| GenerationError::RenderFailed { log })?;
+    // FFmpeg completes the clip with a still image when the disk of the source is removed.
+    if !source.path.exists() {
+        return Err(source_not_found());
+    }
+
+    on_progress(Progress::Verification);
+    export::verify(ffprobe, &rendered, duration)
+        .await
+        .map_err(|log| GenerationError::InvalidExport { log })?;
+    export::place(&rendered, destination, index + 1, &clip.title).map_err(not_writable)
+}
+
+/// The number of images closest to the requested duration.
+fn frame_count(clip: &Clip) -> u32 {
+    let frames = (clip.end - clip.start) * f64::from(FRAME_RATE);
+    (frames.round() as u32).max(1)
+}
+
+/// Everything FFmpeg needs except the output file. The arguments never go through a shell.
+/// `duration` is the one of these `frames`, in seconds.
+fn render_arguments(source: &Source, start: f64, frames: u32, duration: f64) -> Vec<String> {
+    // Reading starts at the key image before the clip, with negative times. `fps` then
+    // begins with the image displayed at `start`, even if it appeared long before, as in
+    // the recording of a still screen. For the same reason the last image is held.
+    let video_filter = [
+        format!("fps={FRAME_RATE}:start_time=0"),
+        "tpad=stop_mode=clone:stop=-1".to_owned(),
+        // The largest centred 9:16 zone of the displayed image, whose pixels may not be
+        // square. FFmpeg has already applied the rotation.
+        format!("crop=w='min(iw,ih*{WIDTH}/{HEIGHT}/sar)':h='min(ih,iw*sar*{HEIGHT}/{WIDTH})'"),
+        format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
+        "setsar=1".to_owned(),
+        "format=yuv420p".to_owned(),
+    ]
+    .join(",");
+    // A sound that starts late or stops early is completed with silence.
+    let audio_filter = format!(
+        "atrim=start=0:end={duration},aresample={SAMPLE_RATE}:async=1:first_pts=0,\
+         apad,atrim=end={duration}"
+    );
+
+    let mut arguments: Vec<String> = ["-noaccurate_seek", "-ss"].map(str::to_owned).into();
+    arguments.push(start.to_string());
+    arguments.push("-i".to_owned());
+    // The path was read from a JSON project file: it is valid Unicode.
+    arguments.push(source.path.to_string_lossy().into_owned());
+    if !source.has_audio {
+        let silence = format!("anullsrc=r={SAMPLE_RATE}:cl=stereo");
+        arguments.extend(["-f", "lavfi", "-i", &silence].map(str::to_owned));
+    }
+    let frames = frames.to_string();
+    let sample_rate = SAMPLE_RATE.to_string();
+    arguments.extend(
+        [
+            // `V` leaves out the cover images.
+            "-map",
+            "0:V:0",
+            "-map",
+            if source.has_audio { "0:a:0" } else { "1:a:0" },
+            "-vf",
+            &video_filter,
+            "-frames:v",
+            &frames,
+            "-af",
+            &audio_filter,
+            "-c:v",
+            "libx264",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            &sample_rate,
+            "-ac",
+            "2",
+            // The source may hold a location or chapters, which must not be published.
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-movflags",
+            "+faststart",
+        ]
+        .map(str::to_owned),
+    );
+    arguments
+}

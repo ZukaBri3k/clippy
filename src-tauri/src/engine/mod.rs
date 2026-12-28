@@ -4,6 +4,8 @@
 mod clip;
 mod diagnostic;
 mod exchange;
+mod export;
+mod generation;
 mod media_tools;
 mod project;
 mod settings;
@@ -20,9 +22,12 @@ pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
+pub use export::Export;
+pub use generation::{GenerationError, Progress};
 pub use media_tools::SearchPaths;
+use media_tools::Tools;
 use project::LastProject;
-pub use project::{Project, ProjectError};
+pub use project::{Project, ProjectError, RenderSettings};
 pub use settings::Settings;
 pub use source::Source;
 
@@ -32,6 +37,8 @@ pub struct Engine {
     settings: Mutex<Settings>,
     /// Held while a project file is read, changed and written back.
     project_changes: Mutex<()>,
+    /// Held while a clip is generated: the next one waits for its turn.
+    generation: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -43,6 +50,7 @@ impl Engine {
             data_dir,
             search,
             project_changes: Mutex::new(()),
+            generation: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -64,14 +72,21 @@ impl Engine {
 
     /// Creates a project from a local video, saves it and makes it the one to restore.
     pub async fn create_project(&self, video: &Path) -> Result<Project, ProjectError> {
-        let ffmpeg_path = self.settings.lock().unwrap().ffmpeg_path.clone();
-        let tools = media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await;
-        let ffprobe = tools.ffprobe.ok_or(ProjectError::FfprobeNotFound)?;
+        let ffprobe = self
+            .find_tools()
+            .await
+            .ffprobe
+            .ok_or(ProjectError::FfprobeNotFound)?;
 
         let video = std::path::absolute(video).map_err(|_| ProjectError::FileNotFound)?;
         let project = Project::new(source::analyse(&ffprobe.path, &video).await?);
         self.save_new_project(&project).map_err(not_saved)?;
         Ok(project)
+    }
+
+    async fn find_tools(&self) -> Tools {
+        let ffmpeg_path = self.settings.lock().unwrap().ffmpeg_path.clone();
+        media_tools::find_tools(&self.search, ffmpeg_path.as_deref()).await
     }
 
     fn save_new_project(&self, project: &Project) -> io::Result<()> {
@@ -141,6 +156,42 @@ impl Engine {
                 reason: error.to_string(),
             }
         })
+    }
+
+    /// Chooses the folder that receives the exports of the project.
+    pub fn set_destination(
+        &self,
+        project_id: &str,
+        destination: &Path,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.render_settings.destination = Some(destination.to_owned());
+            Ok(())
+        })
+    }
+
+    /// Generates the vertical video of a clip in the destination of the project, and calls
+    /// `on_progress` as it goes.
+    pub async fn generate_clip(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        on_progress: impl Fn(Progress),
+    ) -> Result<Export, GenerationError> {
+        on_progress(Progress::Preparation);
+        let _generating = self.generation.lock().await;
+        let project = self.load_project(project_id)?;
+        let Tools {
+            ffmpeg: Some(ffmpeg),
+            ffprobe: Some(ffprobe),
+        } = self.find_tools().await
+        else {
+            return Err(GenerationError::FfmpegUnavailable);
+        };
+        if !ffmpeg.supported || !ffprobe.supported {
+            return Err(GenerationError::FfmpegUnavailable);
+        }
+        generation::run(&ffmpeg.path, &ffprobe.path, &project, clip_id, on_progress).await
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {
