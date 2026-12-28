@@ -1,22 +1,45 @@
 import { dependencyTexts, describeProblem } from "@/lib/diagnostic-texts";
-import type { GenerationError, Progress } from "@/lib/engine";
+import type {
+  BatchMeasure,
+  GenerationError,
+  Progress,
+  Step,
+} from "@/lib/engine";
 import {
   describeClipFieldError,
   describeProjectError,
+  formatElapsed,
   type ErrorText,
 } from "@/lib/project-texts";
+
+export const stepNames: Record<Step, string> = {
+  preparation: "Préparation",
+  transcription: "Transcription",
+  rendering: "Rendu",
+  verification: "Vérification",
+};
 
 export function describeProgress(progress: Progress): string {
   switch (progress.step) {
     case "preparation":
-      return "Préparation…";
+      return `${stepNames.preparation}…`;
     case "transcription":
-      return "Transcription…";
+      return `${stepNames.transcription}…`;
     case "rendering":
-      return `Rendu : ${Math.floor(progress.ratio * 100)}\u00a0%`;
+      return `${stepNames.rendering} : ${Math.floor(progress.ratio * 100)}\u00a0%`;
     case "verification":
-      return "Vérification…";
+      return `${stepNames.verification}…`;
   }
+}
+
+export function describeBatch(batch: BatchMeasure): string {
+  const { launched, over, failed, seconds } = batch;
+  const clips =
+    over < launched
+      ? `interrompu après ${over} clip${over > 1 ? "s" : ""} sur ${launched}`
+      : `${over} clips`;
+  const failures = failed > 0 ? `, dont ${failed} en erreur` : "";
+  return `Dernier lot : ${clips}${failures}, en ${formatElapsed(seconds)}`;
 }
 
 /** Accepts anything a command can reject with: Tauri itself rejects with a string. */
