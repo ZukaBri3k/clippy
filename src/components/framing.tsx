@@ -3,8 +3,8 @@ import { useRef, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { Framing } from "@/hooks/use-framing";
-import type { Source } from "@/lib/engine";
-import { CENTRED, keptZone } from "@/lib/framing";
+import type { FramingMode, Source } from "@/lib/engine";
+import { CENTRED, framingModes, keptZone } from "@/lib/framing";
 import { cn } from "@/lib/utils";
 
 /** In screen pixels. A shorter gesture is a click. */
@@ -86,64 +86,102 @@ export function FramingControls({
   /** The zone is shown over the image. */
   hasPreview: boolean;
 }) {
-  const { clip, position, adjustable, move, save } = framing;
-  const percentage = Math.round(position * 100);
+  const { clip, mode, wideEnough, adjustable } = framing;
+  const automatic = mode === "automatic" && wideEnough;
   return (
-    <div className="flex flex-col gap-1 border-t pt-3">
-      <div className="flex items-center gap-3">
-        <Label htmlFor="framing" className="shrink-0">
-          Cadrage du clip
-        </Label>
-        <input
-          id="framing"
-          type="range"
-          aria-describedby="framing-help"
-          aria-valuetext={`${percentage} % depuis la gauche`}
-          className="min-w-0 flex-1 accent-primary"
-          min={0}
-          max={1}
-          step={0.01}
-          value={adjustable ? position : CENTRED}
+    <div className="flex flex-col gap-2 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <fieldset
+          className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm"
           disabled={!adjustable}
-          onChange={(event) => move(event.target.valueAsNumber)}
-          onPointerUp={() => void save()}
-          onKeyUp={() => void save()}
-          onBlur={() => void save()}
-        />
+          aria-describedby="framing-help"
+        >
+          <legend className="float-left font-medium">Cadrage du clip</legend>
+          {(Object.keys(framingModes) as FramingMode[]).map((value) => (
+            <label key={value} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="framing-mode"
+                className="accent-primary"
+                checked={mode === value}
+                onChange={() => void framing.setMode(value)}
+              />
+              {framingModes[value]}
+            </label>
+          ))}
+        </fieldset>
         <Button
           variant="outline"
           size="sm"
-          disabled={!adjustable || position === CENTRED}
-          onClick={() => {
-            move(CENTRED);
-            void save();
-          }}
+          disabled={!adjustable || framing.isCommonMode}
+          title="Chaque clip garde sa position manuelle"
+          onClick={() => void framing.applyModeToAll()}
         >
-          Recentrer
+          Ce mode pour tous les clips
         </Button>
       </div>
-      <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-sm font-medium break-words">
-          {clip?.title}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!adjustable || framing.isCommon}
-          onClick={() => void framing.applyToAll()}
-        >
-          Appliquer à tous les clips
-        </Button>
-      </div>
+      <p className="text-sm font-medium break-words">{clip?.title}</p>
+      {!automatic && <PositionControls framing={framing} />}
       <p id="framing-help" className="text-sm text-muted-foreground">
-        {!framing.wideEnough
+        {!wideEnough
           ? "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."
           : !clip
             ? "Ajoutez un clip pour régler son cadrage."
-            : hasPreview
-              ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
-              : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
+            : automatic
+              ? "Le cadrage sera calculé à la génération : la zone suivra le visage principal. Un plan sans visage utilisera la position du mode manuel."
+              : hasPreview
+                ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
+                : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
+    </div>
+  );
+}
+
+/** The place of the zone in a manual framing. */
+function PositionControls({ framing }: { framing: Framing }) {
+  const { position, adjustable, move, save } = framing;
+  const percentage = Math.round(position * 100);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Label htmlFor="framing" className="shrink-0">
+        Position
+      </Label>
+      <input
+        id="framing"
+        type="range"
+        aria-describedby="framing-help"
+        aria-valuetext={`${percentage} % depuis la gauche`}
+        className="min-w-24 flex-1 accent-primary"
+        min={0}
+        max={1}
+        step={0.01}
+        value={adjustable ? position : CENTRED}
+        disabled={!adjustable}
+        onChange={(event) => move(event.target.valueAsNumber)}
+        onPointerUp={() => void save()}
+        onKeyUp={() => void save()}
+        onBlur={() => void save()}
+      />
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!adjustable || position === CENTRED}
+        onClick={() => {
+          move(CENTRED);
+          void save();
+        }}
+      >
+        Recentrer
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!adjustable || framing.isCommonPosition}
+        title="Tous les clips passent en manuel, à cette position"
+        onClick={() => void framing.applyPositionToAll()}
+      >
+        Cette position pour tous
+      </Button>
     </div>
   );
 }

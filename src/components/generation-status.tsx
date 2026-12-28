@@ -63,9 +63,9 @@ function JobStatus({ state }: { state: Job["state"] }) {
           <span className="w-28 tabular-nums">{describeProgress(progress)}</span>
           <progress
             className="h-1.5 flex-1 accent-primary"
-            aria-label="Progression du rendu"
+            aria-label="Progression de l'étape"
             // Without a value, the bar shows that the duration of the step is unknown.
-            value={progress.step === "rendering" ? progress.ratio : undefined}
+            value={"ratio" in progress ? progress.ratio : undefined}
           />
         </div>
       );

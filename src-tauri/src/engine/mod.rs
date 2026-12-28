@@ -7,7 +7,9 @@ mod diagnostic;
 mod download;
 mod exchange;
 mod export;
+mod faces;
 mod framing;
+mod framing_analysis;
 mod generation;
 mod measures;
 mod media_tools;
@@ -39,7 +41,10 @@ use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
+use faces::Vision;
+pub use faces::{Face, FaceDetector, Image};
 pub use framing::{Framing, FramingMode};
+use framing_analysis::SavedAnalyses;
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
@@ -66,6 +71,7 @@ pub struct Engine {
     queue: Queue,
     /// Used instead of whisper.cpp.
     transcriber: Option<Arc<dyn Transcriber>>,
+    face_detector: Arc<dyn FaceDetector>,
 }
 
 impl Engine {
@@ -81,12 +87,19 @@ impl Engine {
             current_import: Mutex::new(None),
             queue: Queue::new(),
             transcriber: None,
+            face_detector: Arc::new(Vision),
         }
     }
 
     /// Replaces whisper.cpp, which is used by default.
     pub fn with_transcriber(mut self, transcriber: impl Transcriber + 'static) -> Self {
         self.transcriber = Some(Arc::new(transcriber));
+        self
+    }
+
+    /// Replaces the Vision framework of macOS, which is used by default.
+    pub fn with_face_detector(mut self, detector: impl FaceDetector + 'static) -> Self {
+        self.face_detector = Arc::new(detector);
         self
     }
 
@@ -338,6 +351,20 @@ impl Engine {
         self.update_project(project_id, |project| project.set_framing(clip_ids, framing))
     }
 
+    /// Chooses how the zone of these clips is placed. Each clip keeps its own position, which
+    /// an automatic framing uses when there is no face. Nothing changes when one of the clips
+    /// does not exist.
+    pub fn set_framing_mode(
+        &self,
+        project_id: &str,
+        clip_ids: &[String],
+        mode: FramingMode,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.set_framing_mode(clip_ids, mode)
+        })
+    }
+
     /// Chooses whether the clips have subtitles, the language spoken in them and the
     /// style of the text.
     pub fn set_subtitles(
@@ -396,7 +423,12 @@ impl Engine {
             return Err(GenerationError::NothingToGenerate);
         }
         generation::check(&project, &positions)?;
-        let mut generator = Generator::new(self.find_tools().await).await?;
+        let mut generator = Generator::new(
+            self.find_tools().await,
+            self.face_detector.clone(),
+            self.saved_analyses(),
+        )
+        .await?;
         if project.render_settings.subtitles.enabled {
             generator.transcriber = self
                 .transcriber(&generator.ffmpeg.path, &project, &positions)
@@ -535,8 +567,23 @@ impl Engine {
         id: &str,
         change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
     ) -> Result<Project, ProjectError> {
-        let file = self.update_file(id, |file| change(&mut file.project))?;
+        let mut removed = Vec::new();
+        let file = self.update_file(id, |file| {
+            let before = file.project.clips.clone();
+            change(&mut file.project)?;
+            removed = before;
+            removed.retain(|clip| file.project.clip_index(&clip.id).is_err());
+            Ok(())
+        })?;
+        // Several changes can remove clips: their analyses are never used again.
+        for clip in removed {
+            self.saved_analyses().forget(&clip.id);
+        }
         Ok(file.project)
+    }
+
+    fn saved_analyses(&self) -> SavedAnalyses {
+        SavedAnalyses::new(&self.data_dir)
     }
 
     fn update_file(

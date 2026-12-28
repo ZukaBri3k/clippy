@@ -40,6 +40,7 @@ pub struct StepMeasure {
 #[serde(rename_all = "camelCase")]
 pub enum Step {
     Preparation,
+    Analysis,
     Transcription,
     Rendering,
     Verification,
@@ -75,6 +76,7 @@ impl Stopwatch {
     pub(super) fn follow(&self, progress: Progress) {
         let step = match progress {
             Progress::Preparation => Step::Preparation,
+            Progress::Analysis { .. } => Step::Analysis,
             Progress::Transcription => Step::Transcription,
             Progress::Rendering { .. } => Step::Rendering,
             Progress::Verification => Step::Verification,

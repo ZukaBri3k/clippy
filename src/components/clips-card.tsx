@@ -40,12 +40,12 @@ import {
   updateClip,
   type Clip,
   type ClipFieldError,
-  type ClipFraming,
   type ClipMeasure,
   type Measures,
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
+import { framingModes } from "@/lib/framing";
 import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
@@ -57,8 +57,6 @@ import { cn } from "@/lib/utils";
 
 type Change = ReturnType<typeof useProject>["change"];
 type SetError = ReturnType<typeof useProject>["setError"];
-
-const framingModes: Record<ClipFraming["mode"], string> = { manual: "manuel" };
 
 const framedStyle =
   "bg-muted/60 first:rounded-t-lg last:rounded-b-lg shadow-[inset_3px_0_0_var(--color-primary)]";
@@ -468,7 +466,7 @@ function ClipRow({
               {formatSeconds(clip.end)}
             </Button>
             <span>· Durée : {formatSeconds(clip.end - clip.start)}</span>
-            <span>· Cadrage : {framingModes[clip.framing.mode]}</span>
+            <span>· Cadrage : {framingModes[clip.framing.mode].toLowerCase()}</span>
           </div>
         </div>
         <div className="flex gap-1">

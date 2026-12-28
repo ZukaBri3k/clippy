@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 
 const CENTRED: f64 = 0.5;
 
+/// Width of the zone that is kept, compared with its height.
+pub(super) const ZONE_RATIO: f64 = 9.0 / 16.0;
+
 /// The framing of one clip.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +22,9 @@ pub struct Framing {
 pub enum FramingMode {
     /// The zone stays at the position chosen by the user.
     Manual,
+    /// The zone follows the main face. It stays at the position chosen by the user in the
+    /// shots without any face.
+    Automatic,
 }
 
 impl Default for Framing {

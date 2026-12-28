@@ -634,6 +634,7 @@ async fn the_transcription_is_a_step_of_the_progress() {
                     JobState::Waiting => continue,
                     JobState::Running { progress } => match progress {
                         Progress::Preparation => continue,
+                        Progress::Analysis { .. } => "analysis",
                         Progress::Transcription => "transcription",
                         Progress::Rendering { .. } => "rendering",
                         Progress::Verification => "verification",

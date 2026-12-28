@@ -1,8 +1,13 @@
-import type { ClipFraming, Source } from "@/lib/engine";
+import type { ClipFraming, FramingMode, Source } from "@/lib/engine";
 
 const RATIO = 9 / 16;
 
 export const CENTRED = 0.5;
+
+export const framingModes: Record<FramingMode, string> = {
+  manual: "Manuel",
+  automatic: "Automatique",
+};
 
 /** The zone kept by the export, in fractions of the displayed image. The engine applies the
  * same rule: the largest 9:16 zone, centred vertically when the image is narrower. */

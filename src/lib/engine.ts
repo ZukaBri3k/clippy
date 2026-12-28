@@ -75,9 +75,13 @@ export type Clip = {
   framing: ClipFraming;
 };
 
+/** How the zone of a clip is placed: it stays at the chosen position, or it follows the main
+ * face. */
+export type FramingMode = "manual" | "automatic";
+
 /** Which part of the image the export keeps. */
 export type ClipFraming = {
-  mode: "manual";
+  mode: FramingMode;
   /** Where the 9:16 zone stands, from 0 (left) to 1 (right). */
   position: number;
 };
@@ -226,6 +230,9 @@ export type ProjectError =
 
 export type Progress =
   | { step: "preparation" }
+  /** The search for the faces and the cuts, unless it was already made. `ratio` goes from
+   * 0 to 1. */
+  | { step: "analysis"; ratio: number }
   | { step: "transcription" }
   /** `ratio` goes from 0 to 1. */
   | { step: "rendering"; ratio: number }
@@ -260,6 +267,7 @@ export type GenerationError =
   | { kind: "destinationNotWritable"; path: string; reason: string }
   | { kind: "subtitlesUnavailable"; dependency: Dependency; problem: Problem }
   | { kind: "sourceWithoutSound" }
+  | { kind: "analysisFailed"; log: string }
   | { kind: "transcriptionFailed"; log: string }
   | { kind: "renderFailed"; log: string }
   | { kind: "interrupted" }
@@ -396,6 +404,14 @@ export const setFraming = (
   clipIds: string[],
   framing: ClipFraming,
 ) => invoke<Project>("set_framing", { projectId, clipIds, framing });
+
+/** Each clip keeps its position. Changes all these clips, or none. Rejects with a
+ * `ProjectError`. */
+export const setFramingMode = (
+  projectId: string,
+  clipIds: string[],
+  mode: FramingMode,
+) => invoke<Project>("set_framing_mode", { projectId, clipIds, mode });
 
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>

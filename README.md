@@ -89,7 +89,14 @@ Fermer l'application arrête FFmpeg. À la réouverture du projet, l'état de ch
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination, supprimé à la fin. Si l'application s'arrête brutalement, il l'est à la prochaine ouverture du projet. Les dossiers laissés par une version plus ancienne peuvent être supprimés à la main.
 
-Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Chaque clip a son propre cadrage, centré au départ : cliquez sur le titre d'un clip dans la liste pour voir et régler le sien. « Appliquer à tous les clips » donne à tous la position du clip sélectionné. Le réglage s'applique aux générations lancées ensuite, et un export qui n'y correspond plus est signalé. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+En cadrage manuel, le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Position », pour recentrer le sujet. Chaque clip a son propre cadrage, centré au départ : cliquez sur le titre d'un clip dans la liste pour voir et régler le sien. Le réglage s'applique aux générations lancées ensuite, et un export qui n'y correspond plus est signalé. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+
+Deux modes sont proposés pour chaque clip, et la liste indique lequel est choisi :
+
+- **Manuel**, par défaut : la zone reste à la position choisie. « Cette position pour tous » passe tous les clips en manuel, à cette position.
+- **Automatique** : à la génération, l'application cherche les visages avec Vision, le composant de macOS, sans rien installer ni envoyer sur Internet. La zone suit en douceur le visage principal, le plus présent et le plus grand du plan, et change exactement sur les coupes de la vidéo. Elle garde sa place quand le visage disparaît un instant. Les visages de moins de 9 % de la hauteur de l'image sont ignorés, et un plan sans visage utilise la position manuelle du clip. Le lecteur ne montre pas encore la zone dans ce mode.
+
+« Ce mode pour tous les clips » donne à tous le mode du clip sélectionné, et chacun garde sa position manuelle. L'analyse est conservée avec les données de l'application : relancer un clip la réutilise tant que la vidéo, le début et la fin n'ont pas changé.
 
 L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 
@@ -137,6 +144,12 @@ Un test du vrai modèle Whisper se lance aussi à la demande. Il utilise la voix
 
 ```bash
 pnpm test --test subtitles -- --ignored
+```
+
+Un test du vrai Vision se lance aussi à la demande, sur une vidéo locale et un extrait en secondes. Il affiche l'emplacement du clip produit, pour le regarder :
+
+```bash
+CLIPPY_FACES_VIDEO=video.mp4 CLIPPY_FACES_CLIP=12-20 pnpm test --test automatic_framing -- --ignored --nocapture
 ```
 
 Vérification des types et construction de l'interface :
