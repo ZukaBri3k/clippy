@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, FileVideo, LoaderCircle } from "lucide-react";
 
+import { ClipsCard } from "@/components/clips-card";
 import { SourceCard } from "@/components/source-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ export function ProjectView({
   error,
   activity,
   create,
+  change,
   setError,
   dragging,
 }: ReturnType<typeof useProject> & {
@@ -52,7 +54,12 @@ export function ProjectView({
         </Alert>
       )}
 
-      {project && <SourceCard source={project.source} />}
+      {project && (
+        <>
+          <SourceCard source={project.source} />
+          <ClipsCard key={project.id} project={project} change={change} />
+        </>
+      )}
 
       <div
         className={cn(

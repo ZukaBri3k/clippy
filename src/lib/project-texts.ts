@@ -1,4 +1,4 @@
-import type { ProjectError } from "@/lib/engine";
+import type { ClipFieldError, ProjectError } from "@/lib/engine";
 
 export type ErrorText = { title: string; text: string };
 
@@ -37,19 +37,64 @@ export function describeProjectError(reason: unknown): ErrorText {
     case "notSaved":
       return {
         title: "Le projet n'a pas pu être enregistré",
-        text: `Aucun projet n'a été créé. Vérifiez l'espace disponible sur votre disque, puis réessayez. Détail : ${error.reason}`,
+        text: `Rien n'a été modifié. Vérifiez l'espace disponible sur votre disque, puis réessayez. Détail : ${error.reason}`,
+      };
+    case "invalidClip":
+      return {
+        title: "Ce clip n'est pas valide",
+        text: error.errors.map(describeClipFieldError).join(" "),
+      };
+    case "clipNotFound":
+      return {
+        title: "Ce clip n'existe plus",
+        text: "Il a déjà été supprimé du projet.",
+      };
+    case "projectNotFound":
+      return {
+        title: "Ce projet n'existe plus",
+        text: "Son fichier a été supprimé ou déplacé. Déposez à nouveau la vidéo pour créer un projet.",
       };
     case "unreadableProject":
       return {
-        title: "Votre dernier projet n'a pas pu être rouvert",
+        title: "Votre projet n'a pas pu être ouvert",
         text: `Son fichier est endommagé ou illisible. Il a été laissé tel quel : ${error.path}`,
       };
     case "newerProject":
       return {
-        title: "Votre dernier projet vient d'une version plus récente de clippy",
+        title: "Votre projet vient d'une version plus récente de clippy",
         text: `Mettez l'application à jour pour le rouvrir. Son fichier a été laissé tel quel : ${error.path}`,
       };
   }
+}
+
+export function describeClipFieldError({
+  field,
+  value,
+  rule,
+}: ClipFieldError): string {
+  const name = field === "start" ? "Le début" : "La fin";
+  const received = `Valeur reçue : ${formatSeconds(value)}.`;
+  switch (rule.kind) {
+    case "number":
+      return `${name} doit être un nombre de secondes.`;
+    case "notNegative":
+      return `${name} doit être supérieur ou égal à 0. ${received}`;
+    case "afterStart":
+      return `${name} doit être après le début. ${received}`;
+    case "withinSource":
+      return `${name} ne doit pas dépasser la durée de la vidéo, ${formatSeconds(rule.duration)}. ${received}`;
+  }
+}
+
+/** Writes 12.5 as `12,5 s`. FFprobe gives durations to the microsecond: a shorter
+ * rounding could show a limit that is refused once typed. */
+export const formatSeconds = (seconds: number) =>
+  `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}\u00a0s`;
+
+/** Reads `12,5` or `12.5`. Returns `null` for anything that is not a number. */
+export function parseSeconds(text: string): number | null {
+  const normalized = text.trim().replace(",", ".");
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(normalized) ? Number(normalized) : null;
 }
 
 /** Writes 3725.4 seconds as `1:02:05`, and 65 seconds as `1:05`. */

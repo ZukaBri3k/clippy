@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::source::Source;
 use super::storage;
 
@@ -16,10 +17,13 @@ const LAST_PROJECT_FILE_NAME: &str = "last-project.json";
 pub struct Project {
     pub id: String,
     pub source: Source,
+    /// In the order of the list. Projects created by version 0.1.0 have none.
+    #[serde(default)]
+    pub clips: Vec<Clip>,
 }
 
-/// Why a project could not be created or restored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Why a project could not be created, restored or changed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ProjectError {
     /// FFprobe, which reads the videos, is not installed.
@@ -34,6 +38,12 @@ pub enum ProjectError {
     NoVideoTrack,
     /// The project could not be written to the data directory.
     NotSaved { reason: String },
+    /// At least one value of the clip breaks a rule.
+    InvalidClip { errors: Vec<ClipFieldError> },
+    /// The clip to change does not exist any more.
+    ClipNotFound,
+    /// The project to change does not exist any more.
+    ProjectNotFound,
     /// The project file is damaged or cannot be read.
     UnreadableProject { path: PathBuf },
     /// The project file was written by a later version of the application.
@@ -56,7 +66,53 @@ impl Project {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             source,
+            clips: Vec::new(),
         }
+    }
+
+    pub(super) fn add_clip(&mut self, draft: ClipDraft) -> Result<(), ProjectError> {
+        self.check(&draft)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let title = self.default_title(self.clips.len());
+        self.clips.push(draft.into_clip(id, title));
+        Ok(())
+    }
+
+    pub(super) fn update_clip(&mut self, id: &str, draft: ClipDraft) -> Result<(), ProjectError> {
+        let index = self.clip_index(id)?;
+        self.check(&draft)?;
+        let title = self.default_title(index);
+        self.clips[index] = draft.into_clip(id.to_owned(), title);
+        Ok(())
+    }
+
+    pub(super) fn delete_clip(&mut self, id: &str) -> Result<(), ProjectError> {
+        self.clips.remove(self.clip_index(id)?);
+        Ok(())
+    }
+
+    fn clip_index(&self, id: &str) -> Result<usize, ProjectError> {
+        self.clips
+            .iter()
+            .position(|clip| clip.id == id)
+            .ok_or(ProjectError::ClipNotFound)
+    }
+
+    /// Names a clip after its position, or after the next number that is free.
+    fn default_title(&self, index: usize) -> String {
+        (index + 1..)
+            .map(|number| format!("Clip {number}"))
+            .find(|title| {
+                let mut others = self.clips.iter().enumerate();
+                !others.any(|(other, clip)| other != index && clip.title == *title)
+            })
+            .expect("a list cannot use every number")
+    }
+
+    fn check(&self, draft: &ClipDraft) -> Result<(), ProjectError> {
+        draft
+            .check(self.source.duration)
+            .map_err(|errors| ProjectError::InvalidClip { errors })
     }
 
     pub(super) fn save(&self, data_dir: &Path) -> io::Result<()> {
