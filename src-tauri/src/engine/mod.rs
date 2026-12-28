@@ -8,6 +8,7 @@ mod download;
 mod exchange;
 mod export;
 mod generation;
+mod measures;
 mod media_tools;
 mod project;
 mod project_list;
@@ -37,6 +38,7 @@ pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
+pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
 pub use media_tools::SearchPaths;
 use media_tools::Tools;
 use project::LastProject;
@@ -350,7 +352,22 @@ impl Engine {
         generation::check(&project, &positions)?;
         let mut generator = Generator::new(self.find_tools().await).await?;
         generator.transcriber = self.transcriber(&generator.ffmpeg.path, &project).await?;
-        self.queue.run(&generator, &project, &positions).await
+        self.queue
+            .run(&generator, &project, &positions, |clip, batch| {
+                // The export matters more than its measure: a failure here is not reported.
+                let _ = self.update_project(project_id, |project| {
+                    project.record_measure(clip, batch);
+                    Ok(())
+                });
+            })
+            .await
+    }
+
+    /// Tells how long the last generation of each clip and the last batch of the project
+    /// took, including before a restart. A generation is measured before [`Engine::jobs`]
+    /// tells that it is over.
+    pub fn measures(&self, project_id: &str) -> Result<Measures, ProjectError> {
+        Ok(self.load_project(project_id)?.measures)
     }
 
     /// The last job of each clip launched since the engine was opened, whatever its
