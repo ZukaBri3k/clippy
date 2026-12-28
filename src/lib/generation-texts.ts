@@ -101,6 +101,12 @@ export function describeGenerationError(reason: unknown): ErrorText {
         text: `Choisissez un autre dossier, ou vérifiez les droits de celui-ci : ${error.path}. Détail : ${error.reason}`,
       };
     case "subtitlesUnavailable":
+      if (error.problem.kind === "noWordTimes") {
+        return {
+          title: "Le mot prononcé ne peut pas être surligné",
+          text: "Le modèle Whisper choisi ne situe pas chaque mot dans le temps. Choisissez le style par groupes de mots, ou un autre modèle dans l'onglet « Dépendances ».",
+        };
+      }
       return {
         title: "Les sous-titres sont indisponibles",
         text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi désactiver les sous-titres pour générer les clips sans texte.`,

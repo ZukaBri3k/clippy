@@ -47,7 +47,7 @@ pub use project_list::{ProjectList, ProjectSummary};
 pub use settings::Settings;
 pub use source::Source;
 pub use subtitles::{SubtitleSettings, SubtitleStyle};
-use transcription::WhisperFilter;
+use transcription::WhisperCli;
 pub use transcription::{Language, Transcriber, Transcription, Word};
 
 pub struct Engine {
@@ -59,7 +59,7 @@ pub struct Engine {
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
     queue: Queue,
-    /// Used instead of the `whisper` filter of FFmpeg.
+    /// Used instead of whisper.cpp.
     transcriber: Option<Arc<dyn Transcriber>>,
 }
 
@@ -79,7 +79,7 @@ impl Engine {
         }
     }
 
-    /// Replaces the `whisper` filter of FFmpeg, which is used by default.
+    /// Replaces whisper.cpp, which is used by default.
     pub fn with_transcriber(mut self, transcriber: impl Transcriber + 'static) -> Self {
         self.transcriber = Some(Arc::new(transcriber));
         self
@@ -389,27 +389,28 @@ impl Engine {
         if !project.source.has_audio {
             return Err(GenerationError::SourceWithoutSound);
         }
-        let unavailable = |(dependency, problem)| GenerationError::SubtitlesUnavailable {
+        let unavailable = |dependency, problem| GenerationError::SubtitlesUnavailable {
             dependency,
             problem,
         };
-        let mut filters = vec![(Dependency::AssFilter, "ass")];
-        if self.transcriber.is_none() {
-            filters.push((Dependency::WhisperFilter, "whisper"));
-        }
-        diagnostic::require_filters(ffmpeg, &filters)
+        diagnostic::require_ass_filter(ffmpeg)
             .await
-            .map_err(unavailable)?;
+            .map_err(|problem| unavailable(Dependency::AssFilter, problem))?;
         if self.transcriber.is_some() {
             return Ok(self.transcriber.clone());
         }
         let settings = self.settings.lock().unwrap().clone();
         let model = diagnostic::chosen_model(&self.search, &settings)
-            .map_err(|problem| unavailable((Dependency::WhisperModel, problem)))?;
-        Ok(Some(Arc::new(WhisperFilter {
-            ffmpeg: ffmpeg.to_owned(),
-            model,
-        })))
+            .map_err(|problem| unavailable(Dependency::WhisperModel, problem))?;
+        let style = project.render_settings.subtitles.style;
+        if style == SubtitleStyle::HighlightedWord && model.alignment.is_none() {
+            return Err(unavailable(Dependency::WhisperModel, Problem::NoWordTimes));
+        }
+        let program = diagnostic::find_whisper_cli(&self.search)
+            .await
+            .ok_or_else(|| unavailable(Dependency::WhisperCli, Problem::WhisperCliNotFound))?
+            .path;
+        Ok(Some(Arc::new(WhisperCli { program, model })))
     }
 
     fn load_project(&self, id: &str) -> Result<Project, ProjectError> {

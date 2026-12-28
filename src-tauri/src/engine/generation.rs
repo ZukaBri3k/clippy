@@ -165,6 +165,7 @@ impl Generator {
         let mut subtitles = None;
         if let Some(transcriber) = &self.transcriber {
             on_progress(Progress::Transcription);
+            let style = project.render_settings.subtitles.style;
             let words = self
                 .transcribe(
                     &**transcriber,
@@ -175,7 +176,7 @@ impl Generator {
                 )
                 .await
                 .map_err(|log| GenerationError::TranscriptionFailed { log })?;
-            subtitles = subtitles::write(temporary_dir.path(), &words, duration)
+            subtitles = subtitles::write(temporary_dir.path(), &words, duration, style)
                 .map_err(|error| not_writable(destination, &error))?;
         }
 

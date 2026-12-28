@@ -21,7 +21,10 @@ import {
 } from "@/lib/engine";
 
 const languages: Record<Language, string> = { fr: "Français", en: "Anglais" };
-const styles: Record<SubtitleStyle, string> = { wordGroups: "Groupes de mots" };
+const styles: Record<SubtitleStyle, string> = {
+  wordGroups: "Groupes de mots",
+  highlightedWord: "Mot surligné",
+};
 
 export function SubtitlesCard({
   project,
@@ -36,8 +39,12 @@ export function SubtitlesCard({
   const { subtitles } = project.renderSettings;
   const problem = describeUnavailable(project, capabilities);
 
-  // No style can be used when the subtitles themselves cannot be made.
-  const explainsHighlighting = subtitles.enabled && !problem;
+  // When the voice cannot be transcribed at all, the problem above says so.
+  const highlightingUnavailable = Boolean(
+    capabilities?.transcription && !capabilities.highlighting,
+  );
+  const explainsHighlighting =
+    subtitles.enabled && !problem && highlightingUnavailable;
 
   const update = (changed: Partial<SubtitleSettings>) =>
     void change(() => setSubtitles(project.id, { ...subtitles, ...changed }));
@@ -84,11 +91,16 @@ export function SubtitlesCard({
               }
             >
               {(Object.keys(styles) as SubtitleStyle[]).map((style) => (
-                <option key={style} value={style}>
+                <option
+                  key={style}
+                  value={style}
+                  disabled={
+                    style === "highlightedWord" && highlightingUnavailable
+                  }
+                >
                   {styles[style]}
                 </option>
               ))}
-              <option disabled>Mot surligné (indisponible)</option>
             </select>
           </div>
           <div className="flex items-center gap-2">
@@ -122,9 +134,10 @@ export function SubtitlesCard({
               id={`${id}-highlighting`}
               className="text-sm text-muted-foreground"
             >
-              Le surlignage du mot prononcé est indisponible : Whisper ne situe
-              pas les mots assez précisément dans le temps, surtout après un
-              silence. Le style par groupes de mots reste utilisable.
+              Le surlignage du mot prononcé est indisponible : le modèle Whisper
+              choisi ne situe pas chaque mot dans le temps. Choisissez un autre
+              modèle dans l'onglet « Dépendances ». Le style par groupes de mots
+              reste utilisable.
             </p>
           )}
         </CardContent>

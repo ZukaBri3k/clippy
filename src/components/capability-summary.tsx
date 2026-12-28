@@ -5,6 +5,7 @@ const labels: Record<keyof Capabilities, string> = {
   generation: "Générer des clips",
   subtitles: "Incruster des sous-titres",
   transcription: "Transcrire la voix",
+  highlighting: "Surligner le mot prononcé",
 };
 
 export function CapabilitySummary({

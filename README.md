@@ -6,7 +6,7 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
 
 - [Rust](https://rustup.rs) et les outils en ligne de commande Xcode (`xcode-select --install`)
 - [Node.js](https://nodejs.org) et [pnpm](https://pnpm.io/installation)
-- FFmpeg 8 ou plus, avec libass et Whisper. La formule Homebrew `ffmpeg-full` contient tout :
+- FFmpeg 8 ou plus, avec libass, et whisper.cpp. La formule Homebrew `ffmpeg-full` installe les deux :
 
   ```bash
   brew install ffmpeg-full
@@ -93,7 +93,8 @@ L'application affiche le temps de la dernière génération de chaque clip, éta
 
 Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
 
-- Le style par groupes de mots est le seul disponible. Le surlignage du mot prononcé a été écarté [après un essai](https://github.com/ZukaBri3k/clippy/issues/3#issuecomment-8158738833) : les temps que donne Whisper pour chaque mot ne sont pas assez précis.
+- Deux styles sont proposés. « Groupes de mots », par défaut, fait apparaître les mots ensemble. « Mot surligné » affiche les mêmes groupes et met en jaune le mot prononcé.
+- La voix est transcrite par [whisper.cpp](https://github.com/ggml-org/whisper.cpp), qui aligne chaque mot sur le son (option `--dtw`). Le surlignage demande un modèle qu'il sait aligner : `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3` ou `large-v3-turbo`, compressé ou non. Avec un autre modèle, l'application le signale et les groupes de mots restent possibles.
 - Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
 - Un clip où personne ne parle est exporté sans texte, avec un avertissement.
 - Si Whisper ou le filtre `ass` est indisponible, ou si la vidéo n'a pas de son, la génération est refusée tant que les sous-titres sont actifs. Sans eux, elle reste possible.

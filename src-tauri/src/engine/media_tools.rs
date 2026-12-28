@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -91,6 +91,22 @@ pub(super) async fn find_tools(search: &SearchPaths, preferred: Option<&Path>) -
         ffprobe: find("ffprobe", search, neighbour).await,
         ffmpeg,
     }
+}
+
+/// Returns the first program of this name that answers to `--version`.
+pub(super) async fn find_program(name: &str, search: &SearchPaths) -> Option<Tool> {
+    for path in search.candidates(name) {
+        if let Some(output) = query(&path, &["--version"]).await {
+            // whisper.cpp writes `whisper.cpp version: 1.9.6`, yt-dlp only the number.
+            let version = output.trim().rsplit(' ').next().unwrap_or_default();
+            return Some(Tool {
+                version: version.to_owned(),
+                supported: true,
+                path,
+            });
+        }
+    }
+    None
 }
 
 async fn find(name: &str, search: &SearchPaths, preferred: Option<PathBuf>) -> Option<Tool> {
@@ -214,6 +230,27 @@ async fn run(mut command: Command, timeout: Duration) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Runs a program that writes its result in a file. The error is what it reported.
+pub(super) async fn run_to_end(program: &Path, arguments: &[OsString]) -> Result<(), String> {
+    let output = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(failure(&output.stderr, output.status))
+}
+
+fn failure(log: &[u8], status: ExitStatus) -> String {
+    format!("{}\n{status}", String::from_utf8_lossy(log).trim())
+}
+
 /// Writes a path as the value of an option in a filter graph, which gives a meaning to some
 /// characters. The graph is read first, then the options of the filter.
 pub(super) fn filter_value(path: &Path) -> String {
@@ -269,8 +306,5 @@ pub(super) async fn render(
     if status.success() && read.is_ok() {
         return Ok(());
     }
-    Err(format!(
-        "{}\n{status}",
-        String::from_utf8_lossy(&log).trim()
-    ))
+    Err(failure(&log, status))
 }

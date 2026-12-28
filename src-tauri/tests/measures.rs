@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use clippy_lib::engine::{
     ClipMeasure, Engine, ImportMode, JobState, Language, Measures, Project, Step, SubtitleSettings,
-    Transcriber, Transcription, Word,
+    SubtitleStyle, Transcriber, Transcription, Word,
 };
 use common::{draft, generate_video, open_engine};
 use tempfile::TempDir;
@@ -81,6 +81,7 @@ impl Scene {
 
 fn set_subtitles(engine: &Engine, project_id: &str, enabled: bool) -> Project {
     let subtitles = SubtitleSettings {
+        style: SubtitleStyle::WordGroups,
         enabled,
         language: Language::French,
     };

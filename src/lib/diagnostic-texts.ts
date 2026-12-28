@@ -12,13 +12,13 @@ export const dependencyTexts: Record<
     name: "Filtre ass",
     role: "Incruste les sous-titres dans l'image.",
   },
-  whisperFilter: {
-    name: "Filtre whisper",
+  whisperCli: {
+    name: "whisper.cpp",
     role: "Transcrit la voix sur votre Mac.",
   },
   whisperModel: {
     name: "Modèle Whisper",
-    role: "Fichier de reconnaissance vocale utilisé par le filtre whisper.",
+    role: "Fichier de reconnaissance vocale utilisé par whisper.cpp.",
   },
   ytDlp: { name: "yt-dlp", role: "Télécharge les vidéos YouTube." },
 };
@@ -70,6 +70,14 @@ export function describeProblem(problem: Problem): {
         remedy: {
           text: "Installez yt-dlp avec Homebrew, puis relancez la vérification.",
           command: "brew install yt-dlp",
+        },
+      };
+    case "whisperCliNotFound":
+      return {
+        title: "Introuvable",
+        remedy: {
+          text: "Installez whisper.cpp avec Homebrew, puis relancez la vérification. ffmpeg-full l'installe normalement avec lui.",
+          command: "brew install whisper.cpp",
         },
       };
     case "ffmpegNotFound":
@@ -138,6 +146,11 @@ export function describeProblem(problem: Problem): {
           ...chooseModel,
           text: `Les modèles dont le nom contient « .en » ne conviennent pas. ${chooseModel.text}`,
         },
+      };
+    case "noWordTimes":
+      return {
+        title: "Ce modèle ne permet pas de surligner les mots",
+        remedy: chooseModel,
       };
   }
 }

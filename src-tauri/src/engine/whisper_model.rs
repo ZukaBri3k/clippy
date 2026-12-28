@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{self, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::diagnostic::Problem;
 
@@ -9,9 +9,17 @@ const MAGIC: [u8; 4] = *b"lmgg";
 /// Vocabulary size from which whisper.cpp considers a model multilingual.
 const MULTILINGUAL_VOCABULARY: u64 = 51865;
 
-/// Recognises a complete multilingual model. FFmpeg crashes on a truncated one, so the
+/// A complete multilingual model.
+pub(super) struct WhisperModel {
+    pub path: PathBuf,
+    /// How whisper.cpp names the way to align the words of this model with the sound. `None`
+    /// when it knows none, as for the distilled models.
+    pub alignment: Option<&'static str>,
+}
+
+/// Recognises a complete multilingual model. whisper.cpp crashes on a truncated one, so the
 /// whole structure is followed, skipping the weights: this stays fast on a large file.
-pub(super) fn check(path: &Path) -> Result<(), Problem> {
+pub(super) fn check(path: &Path) -> Result<WhisperModel, Problem> {
     let mut model = ModelReader::open(path).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Problem::FileNotFound,
         _ => Problem::FileUnreadable,
@@ -28,17 +36,44 @@ pub(super) fn check(path: &Path) -> Result<(), Problem> {
         _ => return Err(Problem::NotAWhisperModel),
     }
 
-    let vocabulary = model
+    let parameters = model
         .follow_structure()
         .map_err(|error| match error.kind() {
             io::ErrorKind::UnexpectedEof => Problem::IncompleteModel,
             io::ErrorKind::InvalidData => Problem::NotAWhisperModel,
             _ => Problem::FileUnreadable,
         })?;
-    if vocabulary < MULTILINGUAL_VOCABULARY {
+    if parameters.vocabulary < MULTILINGUAL_VOCABULARY {
         return Err(Problem::EnglishOnlyModel);
     }
-    Ok(())
+    Ok(WhisperModel {
+        path: path.to_owned(),
+        alignment: parameters.alignment(),
+    })
+}
+
+/// What tells the published models apart.
+struct Parameters {
+    vocabulary: u64,
+    text_state: u64,
+    text_layers: u64,
+    mels: u64,
+}
+
+impl Parameters {
+    fn alignment(&self) -> Option<&'static str> {
+        Some(match (self.text_state, self.text_layers, self.mels) {
+            (384, 4, 80) => "tiny",
+            (512, 6, 80) => "base",
+            (768, 12, 80) => "small",
+            (1024, 24, 80) => "medium",
+            // The first version has the same parameters, but nobody uses it any more.
+            (1280, 32, 80) => "large.v2",
+            (1280, 32, 128) => "large.v3",
+            (1280, 4, 128) => "large.v3.turbo",
+            _ => return None,
+        })
+    }
 }
 
 struct ModelReader {
@@ -56,10 +91,20 @@ impl ModelReader {
     }
 
     /// Goes through the sections in the order whisper.cpp loads them, after the magic
-    /// number: parameters, mel filters, tokens, tensors. Returns the vocabulary size.
-    fn follow_structure(&mut self) -> io::Result<u64> {
+    /// number: parameters, mel filters, tokens, tensors.
+    fn follow_structure(&mut self) -> io::Result<Parameters> {
         let vocabulary = self.read_count()?;
-        self.skip(10 * 4)?;
+        // About the sound, then the length of the text.
+        self.skip(5 * 4)?;
+        let text_state = self.read_count()?;
+        self.skip(4)?;
+        let parameters = Parameters {
+            vocabulary,
+            text_state,
+            text_layers: self.read_count()?,
+            mels: self.read_count()?,
+        };
+        self.skip(4)?;
 
         let (mels, bins) = (self.read_count()?, self.read_count()?);
         self.skip(product([mels, bins, 4])?)?;
@@ -84,11 +129,11 @@ impl ModelReader {
 
             let Some((block_elements, block_bytes)) = block_size(kind) else {
                 // A type added to ggml later: the rest cannot be measured.
-                return Ok(vocabulary);
+                return Ok(parameters);
             };
             self.skip(product([elements / block_elements, block_bytes, 1])?)?;
             if self.remaining == 0 {
-                return Ok(vocabulary);
+                return Ok(parameters);
             }
         }
     }
