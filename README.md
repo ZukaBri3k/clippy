@@ -71,9 +71,11 @@ Une liste de clips préparée ailleurs, par exemple avec un LLM, s'importe depui
 
 ## Générer un clip
 
-Choisissez le dossier de destination du projet, puis « Générer » sur la ligne d'un clip. Le résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, cadré au centre et sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
+Choisissez le dossier de destination du projet, puis « Générer » sur la ligne d'un clip. Le résultat est un MP4 vertical de 1080 × 1920 à 30 images/s, sans sous-titres, nommé d'après la position et le titre du clip : `001_l-accroche.mp4`. Un fichier existant n'est jamais remplacé : le nouveau reçoit un numéro (`001_l-accroche-2.mp4`), et l'application l'indique.
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination. Si l'application est fermée à ce moment-là, ce dossier reste et peut être supprimé.
+
+Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
 
 ## Lancer les tests
 

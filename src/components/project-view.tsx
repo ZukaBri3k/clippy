@@ -8,6 +8,7 @@ import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useFraming } from "@/hooks/use-framing";
 import type { useGeneration } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
@@ -137,6 +138,7 @@ function Workspace({
   generation: ReturnType<typeof useGeneration>;
 } & Pick<ReturnType<typeof useProject>, "change" | "setError">) {
   const player = usePlayer(project.source);
+  const framing = useFraming(project, change);
   return (
     <>
       <SourceCard source={project.source} reference={project.reference} />
@@ -144,7 +146,11 @@ function Workspace({
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* Stays in view while the limits of the clips are adjusted. */}
         <div className="min-w-0 lg:sticky lg:top-0">
-          <PlayerCard source={project.source} player={player} />
+          <PlayerCard
+            source={project.source}
+            player={player}
+            framing={framing}
+          />
         </div>
         <div className="min-w-0">
           <ClipsCard

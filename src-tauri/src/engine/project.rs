@@ -30,11 +30,22 @@ pub struct Project {
 }
 
 /// What applies to every clip generated from the project.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RenderSettings {
     /// The folder that receives the exports. `None` until the user chooses it.
     pub destination: Option<PathBuf>,
+    /// Where the 9:16 zone that is kept stands in the image, from 0 (left) to 1 (right).
+    pub framing: f64,
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        Self {
+            destination: None,
+            framing: 0.5,
+        }
+    }
 }
 
 /// Why a project could not be created, restored or changed.

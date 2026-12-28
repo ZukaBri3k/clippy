@@ -117,6 +117,8 @@ export type Project = {
   renderSettings: {
     /** The folder that receives the exports. */
     destination: string | null;
+    /** Where the 9:16 zone that is kept stands, from 0 (left) to 1 (right). */
+    framing: number;
   };
 };
 
@@ -240,6 +242,10 @@ export const exportClips = (projectId: string, path: string) =>
 /** Rejects with a `ProjectError`. */
 export const setDestination = (projectId: string, path: string) =>
   invoke<Project>("set_destination", { projectId, path });
+
+/** Rejects with a `ProjectError`. */
+export const setFraming = (projectId: string, framing: number) =>
+  invoke<Project>("set_framing", { projectId, framing });
 
 /** Rejects with a `GenerationError`. */
 export const generateClip = (

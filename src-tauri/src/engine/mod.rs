@@ -246,6 +246,15 @@ impl Engine {
         })
     }
 
+    /// Moves the zone of the image kept by every export of the project, from 0 (left) to
+    /// 1 (right). Beyond these limits, the zone stops at the edge of the image.
+    pub fn set_framing(&self, project_id: &str, framing: f64) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.render_settings.framing = framing.clamp(0.0, 1.0);
+            Ok(())
+        })
+    }
+
     /// Generates the vertical video of a clip in the destination of the project, and calls
     /// `on_progress` as it goes.
     pub async fn generate_clip(

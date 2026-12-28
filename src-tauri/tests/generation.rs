@@ -30,6 +30,21 @@ async fn the_destination_is_kept_with_the_project() {
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
 }
 
+#[tokio::test]
+async fn the_framing_is_centred_at_first_and_kept_with_the_project() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let engine = open_engine(&app_data);
+    let id = create_project(&engine, dir.path()).await;
+    let created = engine.last_project().unwrap().unwrap();
+    assert_eq!(created.render_settings.framing, 0.5);
+
+    let project = engine.set_framing(&id, 0.2).unwrap();
+
+    assert_eq!(project.render_settings.framing, 0.2);
+    assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
+}
+
 /// Reads entries of the FFprobe report, one `name=value` per line.
 fn probe(file: &Path, entries: &str) -> Vec<String> {
     let output = run(
@@ -297,6 +312,84 @@ async fn the_image_fills_the_export_without_bands_nor_distortion() {
                 ((first + last) / 2).abs_diff(centre) <= 8,
                 "{name} : {first}"
             );
+        }
+    }
+}
+
+/// A grey image, 640 × 360 once displayed, with three white bars 20 pixels wide: against
+/// the left edge, in the centre and against the right edge.
+fn generate_bars(width: u32, pixel_ratio: &str, output: PathBuf) -> PathBuf {
+    let bar = |x: &str| format!("drawbox=x={x}:y=0:w=iw/32:h=ih:color=white:t=fill");
+    let bars = [bar("0"), bar("(iw-w)/2"), bar("iw-w")].join(",");
+    generate(
+        &format!(
+            "-f lavfi -i color=gray:s={width}x360:r=25:d=0.4 -vf {bars},setsar={pixel_ratio} \
+             -c:v libx264 -pix_fmt yuv420p"
+        ),
+        output,
+    )
+}
+
+/// The white columns of the first image of an export, from the first to the last.
+fn white_columns(export: &Path) -> (usize, usize) {
+    let image = decode(export, "-frames:v 1 -vf format=gray -f rawvideo");
+    let middle = &image[960 * 1080..961 * 1080];
+    let first = middle.iter().position(|pixel| *pixel > 190).unwrap();
+    let last = middle.iter().rposition(|pixel| *pixel > 190).unwrap();
+    // A single bar is visible.
+    assert!(middle[first..=last].iter().all(|pixel| *pixel > 190));
+    (first, last)
+}
+
+#[tokio::test]
+async fn the_export_shows_the_zone_chosen_by_the_framing() {
+    for (width, pixel_ratio) in [(640, "1"), (480, "4/3")] {
+        let video = |output| generate_bars(width, pixel_ratio, output);
+        let scene = Scene::new(video, 0.0, 0.4).await;
+        // The zone is 202.5 pixels wide and can move by 437.5. One pixel of the source
+        // becomes 5.33 in the export.
+        for (framing, expected) in [
+            (0.0, (0, 106)),
+            (0.4, (720, 826)),
+            (0.5, (487, 593)),
+            (1.0, (973, 1079)),
+            // The zone never leaves the image.
+            (-3.0, (0, 106)),
+            (7.0, (973, 1079)),
+        ] {
+            scene
+                .engine
+                .set_framing(&scene.project.id, framing)
+                .unwrap();
+            let export = scene.generate(0).await.unwrap().path;
+            let (first, last) = white_columns(&export);
+            assert!(
+                first.abs_diff(expected.0) <= 12 && last.abs_diff(expected.1) <= 12,
+                "{width}, {framing} : {first} - {last}"
+            );
+            // Nothing is lost at the edges of the image.
+            if framing <= 0.0 {
+                assert_eq!(first, 0, "{width}");
+            } else if framing >= 1.0 {
+                assert_eq!(last, 1079, "{width}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_image_that_is_not_wider_than_the_zone_ignores_the_framing() {
+    for width in [240, 360] {
+        let video = |output| generate_square(width, 640, "1", output);
+        let scene = Scene::new(video, 0.0, 0.4).await;
+        for framing in [0.0, 1.0] {
+            scene
+                .engine
+                .set_framing(&scene.project.id, framing)
+                .unwrap();
+            let export = scene.generate(0).await.unwrap().path;
+            let (first, last) = white_columns(&export);
+            assert!(((first + last) / 2).abs_diff(540) <= 8, "{width} : {first}");
         }
     }
 }

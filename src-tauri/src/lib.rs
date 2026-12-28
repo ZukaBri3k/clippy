@@ -31,6 +31,7 @@ pub fn run() {
             commands::import_clips,
             commands::export_clips,
             commands::set_destination,
+            commands::set_framing,
             commands::generate_clip,
         ])
         .build(tauri::generate_context!())
