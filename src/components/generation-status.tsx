@@ -55,9 +55,9 @@ function FinishedExport({ result }: { result: Export }) {
 
   return (
     <div className="flex flex-col gap-1 text-sm" role="status">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <CircleCheck className="size-4 shrink-0 text-green-600" />
-        <span className="min-w-0 flex-1 break-all">Terminé : {name}</span>
+        <span className="min-w-40 flex-1 break-all">Terminé : {name}</span>
         <Button variant="outline" size="sm" onClick={() => void run(openPath)}>
           Ouvrir
         </Button>

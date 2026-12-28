@@ -152,7 +152,7 @@ impl Project {
             .expect("a list cannot use every number")
     }
 
-    fn check(&self, draft: &ClipDraft) -> Result<(), ProjectError> {
+    pub(super) fn check(&self, draft: &ClipDraft) -> Result<(), ProjectError> {
         draft
             .check(self.source.duration)
             .map_err(|errors| ProjectError::InvalidClip { errors })
