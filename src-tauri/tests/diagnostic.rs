@@ -1,0 +1,284 @@
+//! Tests du diagnostic, tous écrits à travers la façade du moteur.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use clippy_lib::engine::{
+    Capabilities, Dependency, Diagnostic, Engine, Impact, Problem, SearchPaths, Status,
+};
+use tempfile::TempDir;
+
+/// The reference FFmpeg installation. Tests that need it fail loudly when it is absent.
+fn system_search() -> SearchPaths {
+    SearchPaths::system()
+}
+
+fn status(diagnostic: &Diagnostic, dependency: Dependency) -> &Status {
+    &diagnostic
+        .checks
+        .iter()
+        .find(|check| check.dependency == dependency)
+        .unwrap_or_else(|| panic!("{dependency:?} is not part of the diagnostic"))
+        .status
+}
+
+fn problem(diagnostic: &Diagnostic, dependency: Dependency) -> &Problem {
+    match status(diagnostic, dependency) {
+        Status::Unavailable { problem } => problem,
+        available => panic!("{dependency:?} should be unavailable: {available:?}"),
+    }
+}
+
+fn ffmpeg_path(diagnostic: &Diagnostic) -> &Path {
+    match status(diagnostic, Dependency::Ffmpeg) {
+        Status::Available {
+            path: Some(path), ..
+        } => path,
+        other => panic!("FFmpeg should be available: {other:?}"),
+    }
+}
+
+/// Installs programs that answer like FFmpeg and FFprobe of the given version, with
+/// `libx264` and AAC but neither the `ass` nor the `whisper` filter. They stand for
+/// installations that cannot be expected on the machine running the tests.
+fn install_basic_ffmpeg(dir: &Path, version: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    for name in ["ffmpeg", "ffprobe"] {
+        let script = format!(
+            r#"#!/bin/sh
+case "$*" in
+  *-version*) echo "{name} version {version} Copyright (c) the FFmpeg developers" ;;
+  *-encoders*) echo " V....D libx264 H.264"; echo " A....D aac AAC" ;;
+  *-filters*) echo " .. scale V->V Resize, unlike ass or whisper." ;;
+esac
+"#
+        );
+        let path = dir.join(name);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    dir.join("ffmpeg")
+}
+
+/// Writes the header of a whisper.cpp model: the ggml magic, then the vocabulary size.
+fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
+    let path = dir.join("modèle d'essai.bin");
+    let mut bytes = 0x6767_6d6c_u32.to_le_bytes().to_vec();
+    bytes.extend(vocabulary.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[tokio::test]
+async fn a_complete_ffmpeg_and_a_model_make_everything_available() {
+    let data = TempDir::new().unwrap();
+    let engine = Engine::open(data.path(), system_search());
+    engine
+        .set_whisper_model_path(Some(write_model(data.path(), 51866)))
+        .unwrap();
+
+    let diagnostic = engine.diagnose().await;
+
+    for check in &diagnostic.checks {
+        assert!(
+            matches!(check.status, Status::Available { .. }),
+            "Ce test demande un FFmpeg complet (brew install ffmpeg-full) : {check:?}"
+        );
+    }
+    assert_eq!(diagnostic.checks.len(), 7);
+}
+
+#[tokio::test]
+async fn without_ffmpeg_generation_is_blocked() {
+    let data = TempDir::new().unwrap();
+    let engine = Engine::open(data.path(), SearchPaths::default());
+
+    let diagnostic = engine.diagnose().await;
+
+    assert_eq!(problem(&diagnostic, Dependency::Ffmpeg), &Problem::NotFound);
+    assert_eq!(
+        problem(&diagnostic, Dependency::Ffprobe),
+        &Problem::NotFound
+    );
+    assert_eq!(
+        problem(&diagnostic, Dependency::Libx264),
+        &Problem::FfmpegNotFound
+    );
+    assert_eq!(
+        diagnostic.capabilities,
+        Capabilities {
+            generation: false,
+            subtitles: false,
+            transcription: false
+        }
+    );
+}
+
+#[tokio::test]
+async fn without_a_model_subtitles_need_a_transcript() {
+    let data = TempDir::new().unwrap();
+    let engine = Engine::open(data.path(), system_search());
+
+    let not_chosen = engine.diagnose().await;
+    engine
+        .set_whisper_model_path(Some(data.path().join("absent.bin")))
+        .unwrap();
+    let missing = engine.diagnose().await;
+
+    assert_eq!(
+        problem(&not_chosen, Dependency::WhisperModel),
+        &Problem::NotChosen
+    );
+    assert_eq!(
+        problem(&missing, Dependency::WhisperModel),
+        &Problem::FileNotFound
+    );
+    for diagnostic in [not_chosen, missing] {
+        assert_eq!(
+            diagnostic.capabilities,
+            Capabilities {
+                generation: true,
+                subtitles: true,
+                transcription: false
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_a_multilingual_model_is_refused() {
+    let data = TempDir::new().unwrap();
+    let engine = Engine::open(data.path(), SearchPaths::default());
+
+    let other_file = data.path().join("notes.bin");
+    std::fs::write(&other_file, "Ceci n'est pas un modèle.").unwrap();
+    engine.set_whisper_model_path(Some(other_file)).unwrap();
+    assert_eq!(
+        problem(&engine.diagnose().await, Dependency::WhisperModel),
+        &Problem::NotAWhisperModel
+    );
+
+    // 51864 is the vocabulary size of the `.en` models.
+    let english_only = write_model(data.path(), 51864);
+    engine.set_whisper_model_path(Some(english_only)).unwrap();
+    assert_eq!(
+        problem(&engine.diagnose().await, Dependency::WhisperModel),
+        &Problem::EnglishOnlyModel
+    );
+}
+
+#[tokio::test]
+async fn an_ffmpeg_without_the_filters_still_exports_without_subtitles() {
+    let data = TempDir::new().unwrap();
+    let ffmpeg = data.path().join("basic");
+    install_basic_ffmpeg(&ffmpeg, "8.0.1");
+    let search = SearchPaths {
+        known_dirs: vec![ffmpeg],
+        ..SearchPaths::default()
+    };
+
+    let diagnostic = Engine::open(data.path(), search).diagnose().await;
+
+    for (dependency, impact) in [
+        (Dependency::AssFilter, Impact::SubtitlesUnavailable),
+        (Dependency::WhisperFilter, Impact::TranscriptRequired),
+    ] {
+        assert_eq!(problem(&diagnostic, dependency), &Problem::NotIncluded);
+        let check = diagnostic
+            .checks
+            .iter()
+            .find(|check| check.dependency == dependency);
+        assert_eq!(check.unwrap().impact, impact);
+    }
+    assert_eq!(
+        diagnostic.capabilities,
+        Capabilities {
+            generation: true,
+            subtitles: false,
+            transcription: false
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_ffmpeg_older_than_version_8_blocks_generation() {
+    let data = TempDir::new().unwrap();
+    let ffmpeg = data.path().join("old");
+    install_basic_ffmpeg(&ffmpeg, "7.1.2");
+    let search = SearchPaths {
+        known_dirs: vec![ffmpeg],
+        ..SearchPaths::default()
+    };
+
+    let diagnostic = Engine::open(data.path(), search).diagnose().await;
+
+    assert!(matches!(
+        problem(&diagnostic, Dependency::Ffmpeg),
+        Problem::UnsupportedVersion { version, .. } if version == "7.1.2"
+    ));
+    assert!(!diagnostic.capabilities.generation);
+}
+
+#[tokio::test]
+async fn ffmpeg_is_searched_in_the_chosen_then_known_then_path_locations() {
+    let data = TempDir::new().unwrap();
+    let chosen = install_basic_ffmpeg(&data.path().join("chosen dir"), "8.1");
+    let known = install_basic_ffmpeg(&data.path().join("known"), "8.2");
+    let on_path = install_basic_ffmpeg(&data.path().join("path"), "8.3");
+    let search = SearchPaths {
+        known_dirs: vec![known.parent().unwrap().into()],
+        path_dirs: vec![on_path.parent().unwrap().into()],
+    };
+    let engine = Engine::open(data.path(), search);
+
+    engine.set_ffmpeg_path(Some(chosen.clone())).unwrap();
+    assert_eq!(ffmpeg_path(&engine.diagnose().await), chosen);
+
+    engine.set_ffmpeg_path(None).unwrap();
+    assert_eq!(ffmpeg_path(&engine.diagnose().await), known);
+
+    std::fs::remove_file(&known).unwrap();
+    assert_eq!(ffmpeg_path(&engine.diagnose().await), on_path);
+}
+
+#[tokio::test]
+async fn an_unusable_chosen_ffmpeg_is_reported_and_replaced_by_the_search() {
+    let data = TempDir::new().unwrap();
+    let known = install_basic_ffmpeg(&data.path().join("known"), "8.0");
+    let search = SearchPaths {
+        known_dirs: vec![known.parent().unwrap().into()],
+        ..SearchPaths::default()
+    };
+    let engine = Engine::open(data.path(), search);
+    engine
+        .set_ffmpeg_path(Some(data.path().join("absent")))
+        .unwrap();
+
+    let diagnostic = engine.diagnose().await;
+
+    assert_eq!(ffmpeg_path(&diagnostic), known);
+    assert!(diagnostic.chosen_ffmpeg_ignored);
+}
+
+#[tokio::test]
+async fn chosen_locations_survive_a_restart() {
+    let data = TempDir::new().unwrap();
+    let app_data = data.path().join("not created yet");
+    let ffmpeg = install_basic_ffmpeg(&data.path().join("chosen"), "8.0");
+    let model = write_model(data.path(), 51865);
+    let engine = Engine::open(&app_data, SearchPaths::default());
+    engine.set_ffmpeg_path(Some(ffmpeg.clone())).unwrap();
+    engine.set_whisper_model_path(Some(model.clone())).unwrap();
+    drop(engine);
+
+    let reopened = Engine::open(&app_data, SearchPaths::default());
+    let diagnostic = reopened.diagnose().await;
+
+    assert_eq!(ffmpeg_path(&diagnostic), ffmpeg);
+    assert_eq!(diagnostic.settings.ffmpeg_path, Some(ffmpeg));
+    assert_eq!(diagnostic.settings.whisper_model_path, Some(model));
+    assert!(matches!(
+        status(&diagnostic, Dependency::WhisperModel),
+        Status::Available { .. }
+    ));
+}

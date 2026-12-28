@@ -1,0 +1,215 @@
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use super::media_tools::{self, SearchPaths, Tool};
+use super::settings::Settings;
+use super::whisper_model;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Dependency {
+    Ffmpeg,
+    Ffprobe,
+    Libx264,
+    Aac,
+    AssFilter,
+    WhisperFilter,
+    WhisperModel,
+}
+
+const MINIMUM_FFMPEG_VERSION: u32 = 8;
+
+/// What the user loses when a dependency is unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Impact {
+    /// No clip can be generated.
+    GenerationBlocked,
+    /// Clips can only be exported without subtitles.
+    SubtitlesUnavailable,
+    /// Subtitles are only possible from a transcript provided by the user.
+    TranscriptRequired,
+}
+
+impl Dependency {
+    fn impact(self) -> Impact {
+        match self {
+            Self::Ffmpeg | Self::Ffprobe | Self::Libx264 | Self::Aac => Impact::GenerationBlocked,
+            Self::AssFilter => Impact::SubtitlesUnavailable,
+            Self::WhisperFilter | Self::WhisperModel => Impact::TranscriptRequired,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Problem {
+    /// No working executable was found.
+    NotFound,
+    /// The capability could not be checked without FFmpeg.
+    FfmpegNotFound,
+    /// The FFmpeg in use was built without this capability.
+    NotIncluded,
+    /// This FFmpeg is older than version 8, or its version could not be read.
+    UnsupportedVersion { path: PathBuf, version: String },
+    /// The user has not chosen a file yet.
+    NotChosen,
+    /// The chosen file does not exist any more.
+    FileNotFound,
+    /// The chosen file exists but cannot be read.
+    FileUnreadable,
+    /// The chosen file is not a whisper.cpp model.
+    NotAWhisperModel,
+    /// The chosen model only understands English.
+    EnglishOnlyModel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Status {
+    Available {
+        path: Option<PathBuf>,
+        version: Option<String>,
+    },
+    Unavailable {
+        problem: Problem,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Check {
+    pub dependency: Dependency,
+    pub impact: Impact,
+    pub status: Status,
+}
+
+/// What the user can do with the dependencies as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Capabilities {
+    pub generation: bool,
+    pub subtitles: bool,
+    pub transcription: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    pub checks: Vec<Check>,
+    pub capabilities: Capabilities,
+    /// The locations chosen by the user, whether they work or not.
+    pub settings: Settings,
+    /// The FFmpeg chosen by the user does not run, so the default search was used.
+    pub chosen_ffmpeg_ignored: bool,
+}
+
+pub(super) async fn run(search: &SearchPaths, settings: Settings) -> Diagnostic {
+    let ffmpeg = media_tools::find_ffmpeg(search, settings.ffmpeg_path.as_deref()).await;
+    let ffmpeg_path = ffmpeg.as_ref().map(|tool| tool.path.clone());
+    let ffprobe = media_tools::find_ffprobe(search, ffmpeg_path.as_deref()).await;
+
+    let (encoders, filters) = match &ffmpeg_path {
+        Some(path) => (
+            Some(media_tools::list_names(path, "-encoders").await),
+            Some(media_tools::list_names(path, "-filters").await),
+        ),
+        None => (None, None),
+    };
+
+    let model = match &settings.whisper_model_path {
+        None => unavailable(Problem::NotChosen),
+        Some(path) => match whisper_model::check(path) {
+            Ok(()) => Status::Available {
+                path: Some(path.clone()),
+                version: None,
+            },
+            Err(problem) => unavailable(problem),
+        },
+    };
+
+    let checks: Vec<Check> = [
+        (Dependency::Ffmpeg, ffmpeg_status(ffmpeg)),
+        (Dependency::Ffprobe, tool_status(ffprobe)),
+        (Dependency::Libx264, included(&encoders, "libx264")),
+        (Dependency::Aac, included(&encoders, "aac")),
+        (Dependency::AssFilter, included(&filters, "ass")),
+        (Dependency::WhisperFilter, included(&filters, "whisper")),
+        (Dependency::WhisperModel, model),
+    ]
+    .into_iter()
+    .map(|(dependency, status)| Check {
+        dependency,
+        impact: dependency.impact(),
+        status,
+    })
+    .collect();
+
+    Diagnostic {
+        capabilities: Capabilities::from_checks(&checks),
+        checks,
+        chosen_ffmpeg_ignored: settings.ffmpeg_path.is_some()
+            && settings.ffmpeg_path != ffmpeg_path,
+        settings,
+    }
+}
+
+impl Capabilities {
+    fn from_checks(checks: &[Check]) -> Self {
+        let lost = |impact| {
+            checks.iter().any(|check| {
+                check.impact == impact && matches!(check.status, Status::Unavailable { .. })
+            })
+        };
+        let generation = !lost(Impact::GenerationBlocked);
+        let subtitles = generation && !lost(Impact::SubtitlesUnavailable);
+        Self {
+            generation,
+            subtitles,
+            transcription: subtitles && !lost(Impact::TranscriptRequired),
+        }
+    }
+}
+
+fn unavailable(problem: Problem) -> Status {
+    Status::Unavailable { problem }
+}
+
+fn ffmpeg_status(tool: Option<Tool>) -> Status {
+    match tool {
+        Some(Tool { path, version }) if !is_supported(&version) => {
+            unavailable(Problem::UnsupportedVersion { path, version })
+        }
+        tool => tool_status(tool),
+    }
+}
+
+/// Reads the major version of `9.1`, or of `n9.1` as some builds write it.
+fn is_supported(version: &str) -> bool {
+    version
+        .trim_start_matches('n')
+        .split(|character: char| !character.is_ascii_digit())
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= MINIMUM_FFMPEG_VERSION)
+}
+
+fn tool_status(tool: Option<Tool>) -> Status {
+    match tool {
+        Some(tool) => Status::Available {
+            path: Some(tool.path),
+            version: Some(tool.version),
+        },
+        None => unavailable(Problem::NotFound),
+    }
+}
+
+fn included(names: &Option<Vec<String>>, name: &str) -> Status {
+    match names {
+        None => unavailable(Problem::FfmpegNotFound),
+        Some(names) if names.iter().any(|candidate| candidate == name) => Status::Available {
+            path: None,
+            version: None,
+        },
+        Some(_) => unavailable(Problem::NotIncluded),
+    }
+}
