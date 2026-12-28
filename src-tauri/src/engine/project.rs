@@ -29,6 +29,23 @@ pub struct Project {
     pub render_settings: RenderSettings,
 }
 
+/// What prevents the clips of a project from being generated, as it is right now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCheck {
+    /// `false` when the video was moved or deleted, or when its disk is not connected.
+    pub source_found: bool,
+    /// The clips that break a rule since the source was replaced.
+    pub invalid_clips: Vec<InvalidClip>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvalidClip {
+    pub clip_id: String,
+    pub errors: Vec<ClipFieldError>,
+}
+
 /// What applies to every clip generated from the project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -184,6 +201,19 @@ impl Project {
             .map_err(|errors| ProjectError::InvalidClip { errors })
     }
 
+    pub(super) fn invalid_clips(&self) -> Vec<InvalidClip> {
+        let errors = |clip: &Clip| clip.check(self.source.duration).err();
+        self.clips
+            .iter()
+            .filter_map(|clip| {
+                Some(InvalidClip {
+                    errors: errors(clip)?,
+                    clip_id: clip.id.clone(),
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn save(&self, data_dir: &Path) -> io::Result<()> {
         let file = ProjectFile {
             version: FORMAT_VERSION,
@@ -194,7 +224,11 @@ impl Project {
 
     /// Returns `None` when the project file does not exist any more.
     pub(super) fn load(data_dir: &Path, id: &str) -> Result<Option<Self>, ProjectError> {
-        let path = file_path(data_dir, id);
+        Self::load_file(file_path(data_dir, id))
+    }
+
+    /// Same as [`Project::load`], from the path of the project file.
+    pub(super) fn load_file(path: PathBuf) -> Result<Option<Self>, ProjectError> {
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -235,5 +269,10 @@ impl LastProject {
 }
 
 fn file_path(data_dir: &Path, id: &str) -> PathBuf {
-    data_dir.join("projects").join(format!("{id}.json"))
+    dir(data_dir).join(format!("{id}.json"))
+}
+
+/// Holds one file per project.
+pub(super) fn dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("projects")
 }

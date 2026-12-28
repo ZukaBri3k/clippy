@@ -48,6 +48,12 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
+## Rouvrir un projet
+
+L'onglet « Mes projets » liste les projets existants, du dernier modifié au plus ancien. Un seul est ouvert à la fois, et l'application rouvre le dernier au démarrage.
+
+Si la vidéo d'un projet a été déplacée, le projet s'ouvre quand même et l'application le signale. « Retrouver la vidéo… » permet d'indiquer son nouvel emplacement, ou un autre fichier, qui est analysé avant d'être associé. Les clips sont conservés : ceux qui dépassent la durée du nouveau fichier sont signalés et doivent être modifiés avant d'être générés.
+
 ## Importer une vidéo depuis une adresse
 
 Collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.

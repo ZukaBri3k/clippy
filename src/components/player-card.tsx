@@ -17,9 +17,11 @@ import { formatDuration, formatPosition } from "@/lib/project-texts";
 
 export function PlayerCard({
   source,
+  found,
   player,
 }: {
   source: Source;
+  found: boolean;
   player: Player;
 }) {
   return (
@@ -28,20 +30,24 @@ export function PlayerCard({
         <CardTitle>Lecteur</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {player.status === "unplayable" ? (
+        {!found ? (
+          <p className="text-muted-foreground">
+            La lecture reprendra quand la vidéo sera retrouvée.
+          </p>
+        ) : player.status === "unplayable" ? (
           <Alert>
             <TriangleAlert />
             <AlertTitle>Cette vidéo ne peut pas être lue ici</AlertTitle>
             <AlertDescription>
-              Le lecteur de macOS ne sait pas décoder son format, ou le fichier
-              a été déplacé. Vous pouvez toujours saisir le début et la fin des
-              clips à la main.
+              Le lecteur de macOS ne sait pas décoder son format. Vous pouvez
+              toujours saisir le début et la fin des clips à la main.
             </AlertDescription>
           </Alert>
         ) : (
           <>
             <video
-              ref={player.video}
+              key={player.key}
+              ref={player.ref}
               src={convertFileSrc(source.path)}
               preload="auto"
               playsInline

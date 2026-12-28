@@ -6,7 +6,7 @@ import type { Player } from "@/hooks/use-player";
 
 /** Plays the source from `start` to `end` only. */
 export function ExtractButton({
-  player: { controls, playable, playingExtractId },
+  player: { controls, duration, playable, playingExtractId },
   start,
   end,
   clipTitle,
@@ -30,7 +30,13 @@ export function ExtractButton({
       type="button"
       variant={clipTitle ? "ghost" : "outline"}
       size={clipTitle ? "icon-sm" : "default"}
-      disabled={!playable || start === null || end === null || end <= start}
+      disabled={
+        !playable ||
+        start === null ||
+        end === null ||
+        end <= start ||
+        end > duration
+      }
       title={action}
       aria-label={clipTitle ? `${action} « ${clipTitle} »` : action}
       onClick={() => {

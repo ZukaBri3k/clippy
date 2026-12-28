@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 
 import { DiagnosticView } from "@/components/diagnostic-view";
+import { ProjectList } from "@/components/project-list";
 import { ProjectView } from "@/components/project-view";
 import {
   Alert,
@@ -13,10 +14,15 @@ import { Button } from "@/components/ui/button";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
 import { useGeneration } from "@/hooks/use-generation";
 import { useProject } from "@/hooks/use-project";
+import { useProjectCheck } from "@/hooks/use-project-check";
 import { useVideoDrop } from "@/hooks/use-video-drop";
 import { dependencyTexts } from "@/lib/diagnostic-texts";
 
-const views = { project: "Projet", dependencies: "Dépendances" };
+const views = {
+  project: "Projet",
+  projects: "Mes projets",
+  dependencies: "Dépendances",
+};
 type View = keyof typeof views;
 
 function App() {
@@ -24,6 +30,10 @@ function App() {
   const dependencies = useDiagnostic();
   const project = useProject();
   const generation = useGeneration();
+  const { check, refresh } = useProjectCheck(
+    project.project,
+    generation.running,
+  );
 
   const { create, setError } = project;
   const dragging = useVideoDrop(
@@ -93,15 +103,19 @@ function App() {
               </AlertAction>
             </Alert>
           )}
-          {view === "project" ? (
+          {view === "project" && (
             <ProjectView
               {...project}
+              projectCheck={check}
+              recheck={refresh}
               generation={generation}
               dragging={dragging}
             />
-          ) : (
-            <DiagnosticView {...dependencies} />
           )}
+          {view === "projects" && (
+            <ProjectList {...project} onOpened={() => setView("project")} />
+          )}
+          {view === "dependencies" && <DiagnosticView {...dependencies} />}
         </div>
       </main>
     </div>

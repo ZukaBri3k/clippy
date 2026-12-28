@@ -1,11 +1,19 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Clapperboard, Download, Pencil, Trash2, Upload } from "lucide-react";
+import {
+  Clapperboard,
+  Download,
+  Pencil,
+  Trash2,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
 
 import { ClipForm } from "@/components/clip-form";
 import { ClipsImport } from "@/components/clips-import";
 import { ExtractButton } from "@/components/extract-button";
 import { GenerationStatus } from "@/components/generation-status";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,9 +34,16 @@ import {
   importClips,
   updateClip,
   type Clip,
+  type ClipFieldError,
   type Project,
+  type ProjectCheck,
 } from "@/lib/engine";
-import { describeProjectError, formatSeconds } from "@/lib/project-texts";
+import {
+  describeClipFieldError,
+  describeProjectError,
+  fileName,
+  formatSeconds,
+} from "@/lib/project-texts";
 
 type Change = ReturnType<typeof useProject>["change"];
 type SetError = ReturnType<typeof useProject>["setError"];
@@ -36,12 +51,14 @@ type Generation = ReturnType<typeof useGeneration>;
 
 export function ClipsCard({
   project,
+  projectCheck,
   change,
   setError,
   player,
   generation,
 }: {
   project: Project;
+  projectCheck: ProjectCheck;
   change: Change;
   setError: SetError;
   player: Player;
@@ -55,7 +72,7 @@ export function ClipsCard({
     setExporting(true);
     setError(null);
     try {
-      const video = project.source.path.split("/").pop() ?? "";
+      const video = fileName(project.source.path);
       const path = await save({
         title: "Exporter les clips",
         defaultPath: `${video.replace(/\.[^.]+$/, "")} - clips.json`,
@@ -115,7 +132,13 @@ export function ClipsCard({
               <ClipRow
                 key={clip.id}
                 clip={clip}
+                errors={
+                  projectCheck.invalidClips.find(
+                    ({ clipId }) => clipId === clip.id,
+                  )?.errors
+                }
                 project={project}
+                sourceFound={projectCheck.sourceFound}
                 change={change}
                 player={player}
                 generation={generation}
@@ -136,13 +159,18 @@ export function ClipsCard({
 
 function ClipRow({
   clip,
+  errors,
   project,
+  sourceFound,
   change,
   player,
   generation,
 }: {
   clip: Clip;
+  /** The rules that the clip breaks since the source was replaced. */
+  errors: ClipFieldError[] | undefined;
   project: Project;
+  sourceFound: boolean;
   change: Change;
   player: Player;
   generation: Generation;
@@ -150,6 +178,9 @@ function ClipRow({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const state = generation.states[clip.id];
+  // The problem was solved since: the clip can be generated again.
+  const solved =
+    state?.status === "failed" && state.sourceMissing && sourceFound;
 
   if (editing) {
     return (
@@ -211,7 +242,10 @@ function ClipRow({
             variant="outline"
             size="sm"
             disabled={
-              generation.running || project.renderSettings.destination === null
+              generation.running ||
+              !sourceFound ||
+              errors !== undefined ||
+              project.renderSettings.destination === null
             }
             aria-label={`Générer « ${clip.title} »`}
             onClick={() => void generation.generate(project.id, clip.id)}
@@ -242,7 +276,17 @@ function ClipRow({
           </Button>
         </div>
       </div>
-      {state && <GenerationStatus state={state} />}
+      {errors && (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>Ce clip ne correspond plus à la vidéo</AlertTitle>
+          <AlertDescription>
+            {errors.map(describeClipFieldError).join(" ")} Modifiez-le pour
+            pouvoir le générer.
+          </AlertDescription>
+        </Alert>
+      )}
+      {state && !solved && <GenerationStatus state={state} />}
     </li>
   );
 }
