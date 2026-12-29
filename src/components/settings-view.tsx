@@ -6,6 +6,7 @@ import { CapabilitySummary } from "@/components/capability-summary";
 import { CheckList } from "@/components/check-list";
 import { LocationField } from "@/components/location-field";
 import { ThemeChoice } from "@/components/theme-choice";
+import { UpdateCard } from "@/components/update-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/card";
 import type { useDiagnostic } from "@/hooks/use-diagnostic";
 import type { ModelDownload } from "@/hooks/use-model-download";
+import type { AppUpdate } from "@/hooks/use-update";
 import { diagnose, setFfmpegPath, setWhisperModelPath } from "@/lib/engine";
 import type { Diagnostic } from "@/lib/engine";
 
@@ -26,7 +28,11 @@ export function SettingsView({
   checking,
   run,
   modelDownload,
-}: ReturnType<typeof useDiagnostic> & { modelDownload: ModelDownload }) {
+  update,
+}: ReturnType<typeof useDiagnostic> & {
+  modelDownload: ModelDownload;
+  update: AppUpdate;
+}) {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const shownError = error ?? dialogError;
 
@@ -87,6 +93,8 @@ export function SettingsView({
       </Card>
 
       <div className="flex flex-col gap-6">
+        <UpdateCard {...update} />
+
         <Card>
           <CardHeader>
             <CardTitle>Apparence</CardTitle>
