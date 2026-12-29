@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Check, ScanFace, X } from "lucide-react";
+import { ScanFace, X } from "lucide-react";
 
 import { CorrectionPanel } from "@/components/framing-correction";
 import { FailureAlert, StepProgress } from "@/components/generation-status";
@@ -18,7 +18,9 @@ import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
 import type { Rectangle } from "@/lib/engine";
 import {
   describePassage,
+  findFramings,
   findPassage,
+  framingOf,
   percent,
   shownZones,
   zoneStyle,
@@ -132,98 +134,47 @@ export function AnalysisPanel({
   );
 }
 
-/** Takes the place of the list of clips, next to the player, to correct the passages of one of
- * them. Each change is saved at once. */
+/** Opens next to the player, to choose what the passage on screen shows. Each change is saved at
+ * once. */
 export function PassageEditor({
-  source,
-  clip,
-  preview,
-  player,
   correction,
   onClose,
-}: Omit<Shown, "preview"> & {
-  preview: Preview;
-  correction: Correction;
-  onClose: () => void;
-}) {
-  const { result } = preview;
+  ...shown
+}: Shown & { correction: Correction; onClose: () => void }) {
+  const { current, passage } = correction;
+  const framings = findFramings(shown.preview);
+  const number = framingOf(framings, current);
+  const framing = framings[number];
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Édition des passages</CardTitle>
-        <CardDescription className="break-words">{clip.title}</CardDescription>
+        <CardTitle>
+          {framing ? `Plan ${number + 1}` : "Plan"}
+        </CardTitle>
+        {passage && framing && (
+          <CardDescription>
+            <span className="tabular-nums">
+              {formatPosition(framing.start)} à {formatPosition(framing.end)}
+            </span>
+            <br />
+            {describePassage(passage)}
+          </CardDescription>
+        )}
         <CardAction>
-          <Button size="sm" title="Revenir à la liste des clips" onClick={onClose}>
-            <Check />
-            Terminer
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Fermer"
+            aria-label="Fermer les réglages du plan"
+            onClick={onClose}
+          >
+            <X />
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {result ? (
-          <>
-            {/* First, and with a steady height: the buttons stay at the same place. */}
-            <div className="min-h-36">
-              <CorrectionPanel
-                source={source}
-                clip={clip}
-                preview={result}
-                player={player}
-                correction={correction}
-              />
-            </div>
-            <Passages preview={result} correction={correction} />
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">
-              L'analyse trouve les passages du clip, que vous pourrez ensuite
-              corriger un par un.
-            </p>
-            <AnalysisPanel preview={preview} />
-          </>
-        )}
+      <CardContent>
+        <CorrectionPanel {...shown} correction={correction} />
       </CardContent>
     </Card>
-  );
-}
-
-/** Each passage of the clip, to go to it. */
-function Passages({
-  preview,
-  correction: { current, select },
-}: Pick<Shown, "preview"> & { correction: Correction }) {
-  const { passages } = preview;
-  return (
-    <div className="flex flex-col gap-1">
-      <p className="text-sm font-medium">
-        {passages.length === 1
-          ? "Un seul passage"
-          : `${passages.length} passages`}
-      </p>
-      <ol className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border text-sm">
-        {passages.map((passage, index) => (
-          <li key={index}>
-            <button
-              type="button"
-              className={cn(
-                "flex w-full cursor-pointer flex-wrap justify-between gap-x-3 px-3 py-1.5 text-left hover:bg-muted",
-                index === current && "bg-muted font-medium",
-              )}
-              aria-current={index === current ? "true" : undefined}
-              title="Aller à ce passage"
-              onClick={() => select(index)}
-            >
-              <span className="tabular-nums">
-                {formatPosition(passage.start)} à {formatPosition(passage.end)}
-              </span>
-              <span className="text-muted-foreground">
-                {describePassage(passage)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </div>
   );
 }

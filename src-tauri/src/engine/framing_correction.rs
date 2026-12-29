@@ -32,6 +32,9 @@ pub enum CorrectedView {
     Split,
     /// The zone stands at this position, from 0 (left) to 1 (right).
     Position { position: f64 },
+    /// What the analysis shows at this time, in seconds from the beginning of the source: the
+    /// user only made it last longer.
+    Automatic { time: f64 },
 }
 
 /// Adds a correction, which takes the place of the others where they overlap. An empty one
@@ -43,21 +46,26 @@ pub(super) fn add(corrections: &mut Vec<FramingCorrection>, mut added: FramingCo
     if let CorrectedView::Position { position } = &mut added.shown {
         *position = position.clamp(0.0, 1.0);
     }
+    clear(corrections, added.start, added.end);
+    corrections.push(added);
+    corrections.sort_by(|a, b| a.start.total_cmp(&b.start));
+}
+
+/// Leaves no correction between these times, in seconds from the beginning of the source.
+pub(super) fn clear(corrections: &mut Vec<FramingCorrection>, start: f64, end: f64) {
     let previous = std::mem::take(corrections);
     for correction in previous {
         let before = FramingCorrection {
-            end: correction.end.min(added.start),
+            end: correction.end.min(start),
             ..correction.clone()
         };
         let after = FramingCorrection {
-            start: correction.start.max(added.end),
+            start: correction.start.max(end),
             ..correction
         };
         let remaining = [before, after].into_iter();
         corrections.extend(remaining.filter(|part| part.end - part.start >= SHORTEST));
     }
-    corrections.push(added);
-    corrections.sort_by(|a, b| a.start.total_cmp(&b.start));
 }
 
 /// Returns which image of the export shows this time, or the first one when it is before the

@@ -495,8 +495,8 @@ function ClipRow({
             <Button
               variant="ghost"
               size="icon-sm"
-              title="Éditer les passages"
-              aria-label={`Éditer les passages de « ${clip.title} »`}
+              title="Éditer les plans"
+              aria-label={`Éditer les plans de « ${clip.title} »`}
               onClick={onEditPassages}
             >
               <Scissors />

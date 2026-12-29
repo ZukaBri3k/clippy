@@ -13,6 +13,7 @@ mod faces;
 mod fonts;
 mod framing;
 mod framing_analysis;
+mod framing_change;
 mod framing_correction;
 mod framing_preview;
 mod gaming;
@@ -495,6 +496,35 @@ impl Engine {
     ) -> Result<Project, ProjectError> {
         self.update_project(project_id, |project| {
             project.correct_framing(clip_id, correction)
+        })
+    }
+
+    /// Moves the beginning of a passage of [`Engine::framing_preview`] to another time, both in
+    /// seconds from the beginning of the source. The passage and the previous one keep what they
+    /// show: one of them becomes longer, and the other one shorter. The change stops within the
+    /// limits given by the preview. Nothing changes when no passage begins there, when it cannot
+    /// move, or when the clip is not analysed.
+    pub fn move_framing_change(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        from: f64,
+        to: f64,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            let index = project.clip_index(clip_id)?;
+            let clip = &project.clips[index];
+            if !clip.framing.needs_analysis(&project.source) {
+                return Ok(());
+            }
+            let Some(analysis) = self.analyser.find(&project.source, clip) else {
+                return Ok(());
+            };
+            let plan = analysis.plan(clip, project.source.ratio());
+            if let Some(corrections) = framing_change::move_change(clip, &plan, from, to) {
+                project.clips[index].framing.corrections = corrections;
+            }
+            Ok(())
         })
     }
 

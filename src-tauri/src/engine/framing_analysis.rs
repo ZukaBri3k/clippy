@@ -22,7 +22,7 @@ use super::gaming::Gaming;
 use super::generation::{FRAME_RATE, audio_filter};
 use super::media_tools;
 use super::source::Source;
-use super::split_screen::{self, Duo, Half};
+use super::split_screen::{self, Duo, Half, ShownPair};
 use super::storage;
 use super::webcam::{self, Edges, Rectangle};
 
@@ -120,7 +120,10 @@ pub(super) struct FramingPlan {
     /// Whether the clip shows a player above the game.
     pub gaming: bool,
     shots: Vec<Shot>,
-    /// They follow each other and cover the whole clip.
+    /// The images of each segment of the analysis, without the corrections. They follow each
+    /// other and cover the whole clip.
+    automatic: Vec<Range<usize>>,
+    /// Same, with the corrections.
     pub segments: Vec<FramingSegment>,
 }
 
@@ -135,6 +138,16 @@ pub(super) struct FramingSegment {
     pub corrected: bool,
     /// Whether two people can be shown one above the other.
     pub can_split: bool,
+}
+
+/// What the analysis shows in a part of a shot, whatever its images are.
+#[derive(Debug, Clone, Copy)]
+enum Target {
+    Still,
+    /// The place of a view in the list of the shot.
+    View(usize),
+    Split(ShownPair),
+    Gaming,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +176,29 @@ impl Layout {
             Self::Split(halves) => Self::Split(part_of(halves)),
             Self::Gaming(halves) => Self::Gaming(part_of(halves)),
             Self::Full(positions) => Self::Full(positions[images].to_vec()),
+        }
+    }
+
+    /// Stands still during this number of images, as in the last image of the layout or else as
+    /// in its first one.
+    fn still_from(&self, last: bool, images: usize) -> Self {
+        let length = match self {
+            Self::Still => return Self::Still,
+            Self::Full(positions) => positions.len(),
+            Self::Split([half, _]) | Self::Gaming([half, _]) => half.corners.len(),
+        };
+        let image = if last { length - 1 } else { 0 };
+        let still = |halves: &[Half; 2]| {
+            halves.each_ref().map(|half| Half {
+                corners: vec![half.corners[image]; images],
+                ..*half
+            })
+        };
+        match self {
+            Self::Still => Self::Still,
+            Self::Full(positions) => Self::Full(vec![positions[image]; images]),
+            Self::Split(halves) => Self::Split(still(halves)),
+            Self::Gaming(halves) => Self::Gaming(still(halves)),
         }
     }
 }
@@ -205,7 +241,7 @@ impl FramingAnalysis {
             }
         }
         // For each segment, its shot and its images in the clip.
-        let mut automatic: Vec<(&Shot, Range<usize>, Layout)> = Vec::new();
+        let mut automatic: Vec<(&Shot, Range<usize>, Target, Layout)> = Vec::new();
         let gaming = Gaming::new(&clip.framing.gaming, &self.webcams, &self.faces, ratio);
         for shot in &shots {
             let segments = if let Some(gaming) = &gaming {
@@ -216,24 +252,29 @@ impl FramingAnalysis {
                 shot.follow_speaker(0..shot.images)
             };
             let segments = segments.into_iter();
-            automatic.extend(segments.map(|(images, layout)| (shot, shot.in_clip(images), layout)));
+            automatic.extend(segments.map(|(images, target)| {
+                let layout = shot.show(target, images.clone(), gaming.as_ref());
+                (shot, shot.in_clip(images), target, layout)
+            }));
         }
 
         let ranges: Vec<_> = automatic
             .iter()
-            .map(|(_, images, _)| images.clone())
+            .map(|(_, images, _, _)| images.clone())
             .collect();
         let corrections = framing_correction::find_images(clip, &ranges, &self.cuts);
         // The result of the analysis in these images.
         let part_of = |images: Range<usize>| {
-            automatic.iter().filter_map(move |(shot, segment, layout)| {
-                let part = common_part(segment, &images);
-                if part.is_empty() {
-                    return None;
-                }
-                let kept = part.start - segment.start..part.end - segment.start;
-                Some((*shot, part, layout.part(kept)))
-            })
+            automatic
+                .iter()
+                .filter_map(move |(shot, segment, _, layout)| {
+                    let part = common_part(segment, &images);
+                    if part.is_empty() {
+                        return None;
+                    }
+                    let kept = part.start - segment.start..part.end - segment.start;
+                    Some((*shot, part, layout.part(kept)))
+                })
         };
         // What each image shows, with the correction that applies to it and whether it is possible.
         let mut shown = Vec::new();
@@ -241,16 +282,50 @@ impl FramingAnalysis {
         for (images, correction) in corrections {
             shown.extend(part_of(end..images.start).map(|part| (part, None, false)));
             end = images.end;
-            // A new analysis may have found another cut inside.
+            // For each shot, its images and what the correction shows in them, if possible.
+            let mut chosen: Vec<(&Shot, Range<usize>, Option<Layout>)> = Vec::new();
             for shot in &shots {
                 let part = common_part(&shot.in_clip(0..shot.images), &images);
                 if part.is_empty() {
                     continue;
                 }
-                let chosen =
-                    shot.correct(&correction.shown, clip.start, shot.in_shot(part.clone()));
-                let corrected = chosen.is_some();
-                let parts = match chosen {
+                let part_of_shot = shot.in_shot(part.clone());
+                let layout = match correction.shown {
+                    CorrectedView::Automatic { time } => {
+                        let image = self.closest_image(time, clip.start);
+                        let mut segments = automatic.iter();
+                        let origin = segments.find(|(_, images, _, _)| images.contains(&image));
+                        origin.map(|(origin, images, target, layout)| {
+                            if origin.start == shot.start {
+                                return shot.show(*target, part_of_shot, gaming.as_ref());
+                            }
+                            // The end of the segment that is the closest to these images.
+                            let nearest = layout.still_from(part.start >= images.end, part.len());
+                            shot.show_like(*target, &nearest, part_of_shot, gaming.as_ref())
+                                .unwrap_or(nearest)
+                        })
+                    }
+                    _ => shot.correct(&correction.shown, clip.start, part_of_shot),
+                };
+                chosen.push((shot, part, layout));
+            }
+            // Where it is not possible, the zone stays as it is in the closest shot.
+            for index in 0..chosen.len() {
+                if chosen[index].2.is_some() {
+                    continue;
+                }
+                let images = chosen[index].1.len();
+                let before = chosen[..index].iter().rev();
+                let before = before.filter_map(|(_, _, layout)| layout.as_ref()).next();
+                let after = chosen[index + 1..].iter();
+                let after = after.filter_map(|(_, _, layout)| layout.as_ref()).next();
+                chosen[index].2 = before
+                    .map(|layout| layout.still_from(true, images))
+                    .or(after.map(|layout| layout.still_from(false, images)));
+            }
+            for (shot, part, layout) in chosen {
+                let corrected = layout.is_some();
+                let parts = match layout {
                     Some(layout) => vec![(shot, part, layout)],
                     None => part_of(part).collect(),
                 };
@@ -274,8 +349,16 @@ impl FramingAnalysis {
         FramingPlan {
             gaming: gaming.is_some(),
             shots,
+            automatic: ranges,
             segments,
         }
+    }
+
+    /// Returns the image of the clip that shows this time, in seconds from the beginning of the
+    /// source, or the closest one.
+    fn closest_image(&self, time: f64, clip_start: f64) -> usize {
+        let last = self.faces.len().saturating_sub(1);
+        framing_correction::image_at(time, clip_start).min(last)
     }
 
     /// Where the webcam of a player is in each image: its left and top sides, its width and its
@@ -300,6 +383,40 @@ fn common_part(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
 }
 
 impl FramingPlan {
+    /// Puts together the segments in a row that show the same correction, which may go over the
+    /// cuts of the source. Returns the places of the segments of each framing.
+    pub(super) fn framings(&self) -> Vec<Range<usize>> {
+        let continues = |a: &FramingSegment, b: &FramingSegment| {
+            a.corrected && b.corrected && a.correction == b.correction
+        };
+        let mut end = 0;
+        let framings = self.segments.chunk_by(continues);
+        framings
+            .map(|segments| {
+                end += segments.len();
+                end - segments.len()..end
+            })
+            .collect()
+    }
+
+    /// Returns the first image of a shot of the source that is one image away at most.
+    pub(super) fn cut_near(&self, image: usize) -> Option<usize> {
+        let mut starts = self.shots.iter().map(|shot| shot.start);
+        starts.find(|start| start.abs_diff(image) <= 1)
+    }
+
+    /// Returns the images of a framing, given by the places of its segments.
+    pub(super) fn images(&self, framing: &Range<usize>) -> Range<usize> {
+        self.segments[framing.start].images.start..self.segments[framing.end - 1].images.end
+    }
+
+    /// Returns the images of the segment of the analysis that holds this one, or of the last one.
+    pub(super) fn automatic_segment(&self, image: usize) -> Range<usize> {
+        let mut segments = self.automatic.iter();
+        let found = segments.find(|segment| segment.contains(&image));
+        found.or(self.automatic.last()).cloned().unwrap_or_default()
+    }
+
     /// Returns what the export shows, from its first image to its last one. `without_face` is
     /// the position of the zone in the shots where there is no face.
     pub(super) fn passages(&self, without_face: f64) -> Vec<Passage<'_>> {
@@ -584,14 +701,47 @@ impl Shot {
     }
 
     /// Shows the person who speaks during these images.
-    fn follow_speaker(&self, images: Range<usize>) -> Vec<(Range<usize>, Layout)> {
+    fn follow_speaker(&self, images: Range<usize>) -> Vec<(Range<usize>, Target)> {
         if self.people.is_empty() {
-            return vec![(images, Layout::Still)];
+            return vec![(images, Target::Still)];
         }
         choose(&self.views, images)
             .into_iter()
-            .map(|(view, images)| (images.clone(), self.follow(view, images)))
+            .map(|(view, images)| (images, Target::View(view)))
             .collect()
+    }
+
+    /// What these images look like with this target, which the analysis chose for this shot.
+    fn show(&self, target: Target, images: Range<usize>, gaming: Option<&Gaming>) -> Layout {
+        match (target, gaming) {
+            (Target::View(view), _) => self.follow(view, images),
+            (Target::Split(shown), _) => {
+                Layout::Split(shown.halves(&self.people, &self.pairs, self.ratio, images))
+            }
+            (Target::Gaming, Some(gaming)) => Layout::Gaming(gaming.zones(self.in_clip(images))),
+            (Target::Still | Target::Gaming, _) => Layout::Still,
+        }
+    }
+
+    /// Same with a target that the analysis chose for another shot, where the zone stood as in
+    /// `nearest`. Returns `None` when there is nobody to show.
+    fn show_like(
+        &self,
+        target: Target,
+        nearest: &Layout,
+        images: Range<usize>,
+        gaming: Option<&Gaming>,
+    ) -> Option<Layout> {
+        match (target, nearest) {
+            (Target::View(_), Layout::Full(positions)) => {
+                let centre = positions[0] * (1.0 - self.zone) + self.zone / 2.0;
+                let person = self.closest_person(images.start, centre, 0.5)?;
+                Some(self.follow(person, images))
+            }
+            (Target::Split(_), _) => self.force_split(images).map(Layout::Split),
+            (Target::Gaming, _) => Some(self.show(target, images, gaming)),
+            _ => None,
+        }
     }
 
     fn follow(&self, view: usize, images: Range<usize>) -> Layout {
@@ -599,7 +749,7 @@ impl Shot {
     }
 
     /// Shows two people as long as it is possible, and the person who speaks otherwise.
-    fn split(&self) -> Vec<(Range<usize>, Layout)> {
+    fn split(&self) -> Vec<(Range<usize>, Target)> {
         let mut segments = Vec::new();
         let mut end = 0;
         let passages =
@@ -609,7 +759,7 @@ impl Shot {
                 segments.extend(self.follow_speaker(end..passage.images.start));
             }
             end = passage.images.end;
-            segments.push((passage.images, Layout::Split(passage.halves)));
+            segments.push((passage.images, Target::Split(passage.shown)));
         }
         if end < self.images {
             segments.extend(self.follow_speaker(end..self.images));
@@ -618,17 +768,16 @@ impl Shot {
     }
 
     /// Shows a player above the game where there is a webcam, and the person who speaks elsewhere.
-    fn play(&self, gaming: &Gaming) -> Vec<(Range<usize>, Layout)> {
+    fn play(&self, gaming: &Gaming) -> Vec<(Range<usize>, Target)> {
         let mut segments = Vec::new();
         let mut end = 0;
         for images in gaming.find_images(self.in_clip(0..self.images)) {
-            let layout = Layout::Gaming(gaming.zones(images.clone()));
             let images = self.in_shot(images);
             if images.start > end {
                 segments.extend(self.follow_speaker(end..images.start));
             }
             end = images.end;
-            segments.push((images, layout));
+            segments.push((images, Target::Gaming));
         }
         if end < self.images {
             segments.extend(self.follow_speaker(end..self.images));
@@ -636,7 +785,8 @@ impl Shot {
         segments
     }
 
-    /// Shows what the user chose during these images. Returns `None` when it is not possible.
+    /// Shows what the user chose during these images. Returns `None` when it is not possible, or
+    /// when it is the choice of the analysis.
     /// `clip_start` is in seconds from the beginning of the source.
     fn correct(
         &self,
@@ -656,6 +806,7 @@ impl Shot {
                 let person = self.closest_person(image, x, y)?;
                 Some(self.follow(person, images))
             }
+            CorrectedView::Automatic { .. } => None,
         }
     }
 

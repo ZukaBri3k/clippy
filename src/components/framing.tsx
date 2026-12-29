@@ -101,7 +101,7 @@ export function FramingControls({
   framing: Framing;
   preview: Preview;
   gaming: Gaming;
-  /** The passages of the clip are being corrected next to the player. */
+  /** The passages of the clip are being corrected. */
   editing: boolean;
   onEdit: () => void;
   /** The zone is shown over the image. */
@@ -165,22 +165,20 @@ export function FramingControls({
           {help}
         </p>
       )}
-      {automatic &&
-        clip &&
-        !editing &&
-        (preview.result ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={onEdit}
-          >
-            <Scissors />
-            Éditer les passages
-          </Button>
-        ) : (
-          <AnalysisPanel preview={preview} />
-        ))}
+      {automatic && clip && !preview.result && (
+        <AnalysisPanel preview={preview} />
+      )}
+      {automatic && clip && preview.result && !editing && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={onEdit}
+        >
+          <Scissors />
+          Éditer les plans
+        </Button>
+      )}
     </div>
   );
 }

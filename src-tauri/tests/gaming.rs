@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clippy_lib::engine::{
-    CorrectedView, Face, FramingCorrection, FramingLayout, FramingPreview, GamingSettings,
-    GamingZone, Image, IntroSettings, Language, SubtitleSettings, Transcriber, Transcription, Word,
+    CorrectedView, Face, FramingCorrection, FramingLayout, FramingPassage, FramingPreview,
+    GamingSettings, GamingZone, Image, IntroSettings, Language, SubtitleSettings, Transcriber,
+    Transcription, Word,
 };
 use common::faces::{RAMP, data_dir, face, speaker, with_faces};
 use common::{Scene, find_tool, generate, ids, open_engine};
@@ -573,4 +574,53 @@ async fn nothing_changes_when_a_clip_does_not_exist() {
     assert!(scene.engine.set_gaming(id, &with_unknown, gaming).is_err());
     let project = scene.engine.open_project(id).unwrap();
     assert_eq!(project.clips[0].framing.gaming, GamingSettings::default());
+}
+
+#[tokio::test]
+async fn the_game_can_last_longer_or_less_than_the_webcam() {
+    // The webcam goes away while the rest of the image stays the same.
+    let video = |output: PathBuf| {
+        let webcam = generate_game(WEBCAM, 4.0, output.with_extension("webcam.mp4"));
+        generate(
+            &format!(
+                "-i {} -vf format=yuv444p,geq=lum=if(lt(T\\,2.4)\\,lum(X\\,Y)\\,16+219*X/W):\
+                 cb=cb(X\\,Y):cr=if(lt(T\\,2.4)\\,cr(X\\,Y)\\,128) \
+                 -c:v libx264 -preset ultrafast -crf 10 -pix_fmt yuv420p",
+                webcam.display()
+            ),
+            output,
+        )
+    };
+    let faces = |image: &Image| {
+        Ok(vec![if image.time < 2.39 {
+            player(WEBCAM)
+        } else {
+            face(0.7, 0.3)
+        }])
+    };
+    let (scene, _) = with_faces(false, video, (0.0, 4.0), faces).await;
+    let before = preview(&scene).await.passages;
+    let layouts = |passages: &[FramingPassage]| -> Vec<(FramingLayout, usize)> {
+        let passages = passages.iter();
+        passages
+            .map(|passage| (passage.layout, passage.zones[0].corners.len()))
+            .collect()
+    };
+    let (game, full) = (FramingLayout::Gaming, FramingLayout::Full);
+    let found = layouts(&before);
+    assert_eq!((found.len(), found[0].0, found[1].0), (2, game, full));
+    let move_change = |from, to| {
+        let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+        let engine = &scene.engine;
+        engine.move_framing_change(id, clip, from, to).unwrap();
+        let preview = engine.framing_preview(id, clip).unwrap();
+        preview.unwrap().passages
+    };
+
+    let longer = move_change(before[1].start, 2.8);
+    assert_eq!(layouts(&longer), [(game, 84), (full, 36)]);
+    scene.generate(0).await.unwrap();
+
+    let shorter = move_change(2.8, 1.2);
+    assert_eq!(layouts(&shorter), [(game, 36), (full, 84)]);
 }

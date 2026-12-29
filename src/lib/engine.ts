@@ -134,7 +134,9 @@ export type CorrectedView =
   | { kind: "person"; time: number; x: number; y: number }
   | { kind: "split" }
   /** From 0 (left) to 1 (right). */
-  | { kind: "position"; position: number };
+  | { kind: "position"; position: number }
+  /** What the analysis shows at this time, which only lasts longer. */
+  | { kind: "automatic"; time: number };
 
 export type ClipDraft = Omit<Clip, "id" | "framing">;
 
@@ -352,6 +354,11 @@ export type FramingPassage = {
   /** In seconds from the beginning of the source. */
   start: number;
   end: number;
+  /** It only goes on with the framing of the previous one, after a cut of the source. */
+  continues: boolean;
+  /** The earliest and the latest times at which its framing can begin instead. `null` for the
+   * first one, for those that continue, and when there is no room to move. */
+  startRange: [first: number, last: number] | null;
   layout: FramingLayout;
   /** The parts of the source that are shown: a single one, the top half then the bottom one in
    * split screen, or the player then the game. */
@@ -592,6 +599,16 @@ export const correctFraming = (
   clipId: string,
   correction: FramingCorrection,
 ) => invoke<Project>("correct_framing", { projectId, clipId, correction });
+
+/** Moves the start of a passage of the preview. The passage and the previous one keep what they
+ * show. Rejects with a `ProjectError`. */
+export const moveFramingChange = (
+  projectId: string,
+  clipId: string,
+  from: number,
+  to: number,
+) =>
+  invoke<Project>("move_framing_change", { projectId, clipId, from, to });
 
 /** Goes back to the result of the analysis in place of the correction that begins at this
  * time. Rejects with a `ProjectError`. */

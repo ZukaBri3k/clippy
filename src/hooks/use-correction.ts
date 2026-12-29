@@ -142,6 +142,8 @@ export function useCorrection(
     draft !== null && draft.clipId === clipId && draft.start === limits?.start;
 
   return {
+    /** Saves the position being chosen, if any. */
+    save,
     /** The place of the passage on screen in the list, `null` outside the clip. */
     current,
     passage,

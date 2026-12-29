@@ -63,8 +63,32 @@ impl Half {
 /// Images in a row that show the same two people, one above the other.
 pub(super) struct SplitPassage {
     pub images: Range<usize>,
+    pub shown: ShownPair,
+}
+
+/// Two people of a shot, one above the other.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ShownPair {
+    /// Its place in the list of pairs.
+    pair: usize,
     /// The top one, then the bottom one.
-    pub halves: [Half; 2],
+    people: Pair,
+}
+
+impl ShownPair {
+    /// What the top half shows during these images of the shot, then the bottom one.
+    pub(super) fn halves(
+        &self,
+        people: &[Person],
+        pairs: &[Duo],
+        ratio: f64,
+        images: Range<usize>,
+    ) -> [Half; 2] {
+        let scene = Scene { people, ratio };
+        let pair = &pairs[self.pair];
+        self.people
+            .map(|person| scene.half(pair, person, images.clone()))
+    }
 }
 
 /// The top person, then the bottom one: their places in the list of people.
@@ -109,10 +133,12 @@ pub(super) fn find_passages(
             people.reverse();
         }
         previous = Some(people);
-        let halves = people.map(|person| scene.half(&pairs[index], person, passage.clone()));
         passages.push(SplitPassage {
             images: passage,
-            halves,
+            shown: ShownPair {
+                pair: index,
+                people,
+            },
         });
     }
     passages

@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import type { Correction } from "@/hooks/use-correction";
 import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
 import { visibleFaces } from "@/lib/framing";
-import { formatPosition } from "@/lib/project-texts";
 
 /** What is added around a face to make it easier to click, in fraction of its size. */
 const MARGIN = 0.25;
@@ -63,19 +62,13 @@ export function CorrectionPanel({
   if (!passage) {
     return (
       <p className="text-sm text-muted-foreground">
-        Cliquez sur un passage pour le voir et le corriger.
+        Cliquez sur un repère, sous le lecteur, pour régler ce qui est montré.
       </p>
     );
   }
   const kind = passage.correction?.shown.kind;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm font-medium">
-        Corriger le passage de{" "}
-        <span className="tabular-nums">
-          {formatPosition(passage.start)} à {formatPosition(passage.end)}
-        </span>
-      </p>
       <div className="flex flex-wrap gap-2">
         <Button
           variant={kind === "person" ? "secondary" : "outline"}
@@ -118,7 +111,7 @@ export function CorrectionPanel({
           <Button
             variant="ghost"
             size="sm"
-            title="Revenir au cadrage automatique de ce passage"
+            title="Revenir au cadrage automatique de ce plan"
             onClick={() => void correction.cancel()}
           >
             <Undo2 />
@@ -151,7 +144,7 @@ function describeChoices(
   if (picking) {
     return isSomeoneVisible
       ? "Cliquez dans le lecteur sur la personne à montrer."
-      : "Personne n'est repéré sur cette image. Avancez ou reculez dans le passage.";
+      : "Personne n'est repéré sur cette image. Avancez ou reculez dans le plan.";
   }
   if (zone) {
     return playable
@@ -161,7 +154,7 @@ function describeChoices(
   if (!playable) {
     return "Choisir une personne demande de voir la vidéo, qui ne peut pas être lue ici.";
   }
-  if (!hasPeople) return "Aucun visage n'est repéré dans ce passage.";
+  if (!hasPeople) return "Aucun visage n'est repéré dans ce plan.";
   if (!passage?.canSplit) {
     return "L'écran partagé demande deux personnes assez éloignées l'une de l'autre.";
   }
