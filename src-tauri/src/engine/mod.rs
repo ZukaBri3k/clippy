@@ -52,7 +52,6 @@ use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
-use faces::Vision;
 pub use faces::{Face, FaceDetector, Image};
 pub use fonts::FontChoice;
 pub use framing::{Framing, FramingMode};
@@ -101,7 +100,7 @@ impl Engine {
         download::delete_unfinished(&data_dir);
         Self {
             settings: Mutex::new(Settings::load(&data_dir)),
-            analyser: analyser(Arc::new(Vision), &data_dir),
+            analyser: analyser(faces::system_detector(), &data_dir),
             data_dir,
             search,
             project_changes: Mutex::new(()),
@@ -118,7 +117,7 @@ impl Engine {
         self
     }
 
-    /// Replaces the Vision framework of macOS, which is used by default.
+    /// Replaces the detector of the system, which is used by default.
     pub fn with_face_detector(mut self, detector: impl FaceDetector + 'static) -> Self {
         self.analyser = analyser(Arc::new(detector), &self.data_dir);
         self

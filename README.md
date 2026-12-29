@@ -48,6 +48,14 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
+## Versions construites par GitHub
+
+À chaque fusion dans `main`, GitHub lance les tests puis, s'ils passent, construit l'application pour macOS (DMG, Apple Silicon) et Linux (`.deb` et AppImage, x86-64). Les fichiers se téléchargent pendant 30 jours en bas de la page de l'exécution, dans l'onglet Actions. Le bouton « Run workflow » relance le tout à la main.
+
+- **Modèle Whisper** : ces versions n'en ont pas par défaut. Choisissez le fichier dans les réglages.
+- **macOS** bloque le DMG téléchargé, qui n'est pas signé par un compte développeur Apple. Après un premier essai d'ouverture, autorisez clippy dans Réglages Système > Confidentialité et sécurité.
+- **Linux** : le cadrage automatique et le mode gaming sont indisponibles, car ils utilisent Vision, le composant de macOS. Passez les clips en cadrage manuel. Seule la police Montserrat est proposée, avec celles que vous importez. FFmpeg 8, whisper.cpp et yt-dlp sont cherchés dans le `PATH`. Les tests ne tournent que sur macOS.
+
 ## Gérer les projets
 
 L'application s'ouvre sur « Mes projets », du dernier modifié au plus ancien. « Nouveau projet » en crée un à partir d'un fichier ou d'une adresse ; une vidéo déposée n'importe où dans la fenêtre fait de même. Un seul projet est ouvert à la fois.

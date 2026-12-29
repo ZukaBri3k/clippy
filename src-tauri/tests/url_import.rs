@@ -351,9 +351,16 @@ async fn a_download_interrupted_by_the_end_of_the_application_is_deleted_at_the_
         .unwrap();
     let before = files(&app_data);
 
-    let mut import = Box::pin(engine.create_project_from_url(&stalled, ignore));
-    let unfinished = tokio::time::timeout(Duration::from_secs(1), &mut import).await;
-    assert!(unfinished.is_err());
+    let started = tokio::sync::Notify::new();
+    let mut import = Box::pin(engine.create_project_from_url(&stalled, |step| {
+        if HAS_STARTED(step) {
+            started.notify_one();
+        }
+    }));
+    tokio::select! {
+        finished = &mut import => panic!("{finished:?}"),
+        () = started.notified() => {}
+    }
     assert_eq!(files(&app_data).len(), before.len() + 1);
     // Like the end of the process, this runs none of the code that cleans up.
     std::mem::forget(import);
