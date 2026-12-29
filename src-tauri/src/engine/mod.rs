@@ -17,6 +17,7 @@ mod project;
 mod project_list;
 mod settings;
 mod source;
+mod split_screen;
 mod storage;
 mod subtitles;
 mod transcript;
@@ -352,7 +353,7 @@ impl Engine {
     }
 
     /// Chooses how the zone of these clips is placed. Each clip keeps its own position, which
-    /// an automatic framing uses when there is no face. Nothing changes when one of the clips
+    /// the other modes use when there is no face. Nothing changes when one of the clips
     /// does not exist.
     pub fn set_framing_mode(
         &self,

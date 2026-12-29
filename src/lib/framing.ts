@@ -7,6 +7,7 @@ export const CENTRED = 0.5;
 export const framingModes: Record<FramingMode, string> = {
   manual: "Manuel",
   automatic: "Automatique",
+  split: "Écran partagé",
 };
 
 /** The zone kept by the export, in fractions of the displayed image. The engine applies the

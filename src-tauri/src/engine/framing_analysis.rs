@@ -1,5 +1,6 @@
-//! Decides where the zone of an automatic framing stands in each image of a clip: it shows the
-//! person who speaks, and changes on the cuts of the source.
+//! Decides what each image of a clip shows when its framing is not manual: the zone follows the
+//! person who speaks, or the image is split between two people. It changes on the cuts of the
+//! source.
 
 use std::fs;
 use std::ops::Range;
@@ -15,14 +16,15 @@ use tokio::sync::mpsc;
 
 use super::clip::Clip;
 use super::faces::{BYTES_PER_PIXEL, Face, FaceDetector, Image};
-use super::framing::ZONE_RATIO;
+use super::framing::{FramingMode, ZONE_RATIO};
 use super::generation::{FRAME_RATE, audio_filter};
 use super::media_tools;
 use super::source::Source;
+use super::split_screen::{self, Half};
 use super::storage;
 
 /// To be increased when the rules below change: the saved analyses are then made again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// The faces are searched in smaller images, which is faster.
 const ANALYSIS_HEIGHT: u32 = 720;
@@ -55,7 +57,7 @@ const LEAST_PRESENCE: f64 = 0.4;
 
 /// The least number of images during which the same view is shown, unless the shot is
 /// shorter.
-const SHORTEST_SEGMENT: usize = FRAME_RATE as usize;
+pub(super) const SHORTEST_SEGMENT: usize = FRAME_RATE as usize;
 
 // The numbers of the choice of a person, down to `CHANGE_COST`, come from a trial on real
 // clips. They were set by watching the result.
@@ -93,33 +95,78 @@ const CHANGE_COST: f64 = 0.3 * FRAME_RATE as f64;
 /// How much the movements are smoothed: the standard deviation of a Gaussian, in images.
 const SMOOTHING: f64 = 0.4 * FRAME_RATE as f64;
 
-/// The segments follow each other and cover the whole clip.
+/// What the clip shows in each mode: both come from the same faces, and the user may compare
+/// them. The segments of a mode follow each other and cover the whole clip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct FramingAnalysis {
-    segments: Vec<FramingSegment>,
+    automatic: Vec<FramingSegment>,
+    split: Vec<FramingSegment>,
 }
 
 /// Some images in a row of the export that show the same people.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct FramingSegment {
     images: usize,
-    /// Where the zone stands in each image, from 0 (left) to 1 (right). `None` without any
-    /// face.
-    positions: Option<Vec<f64>>,
+    layout: Layout,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Layout {
+    /// There is no face to follow.
+    Still,
+    /// Where the zone stands in each image, from 0 (left) to 1 (right).
+    Full {
+        positions: Vec<f64>,
+    },
+    Split {
+        top: Half,
+        bottom: Half,
+    },
+}
+
+/// Images in a row of the export that are drawn in the same way.
+#[derive(Debug)]
+pub(super) enum Passage<'a> {
+    /// The position of the zone in each image, from 0 (left) to 1 (right).
+    Full(Vec<f64>),
+    /// What the top half shows, then the bottom one.
+    Split([&'a Half; 2]),
+}
+
+impl Passage<'_> {
+    pub(super) fn images(&self) -> usize {
+        match self {
+            Self::Full(positions) => positions.len(),
+            Self::Split([top, _]) => top.corners.len(),
+        }
+    }
 }
 
 impl FramingAnalysis {
-    /// Returns the position of the zone in each image of the export. `without_face` is the
-    /// one of the shots where there is no face.
-    pub(super) fn positions(&self, without_face: f64) -> Vec<f64> {
-        let mut positions = Vec::new();
-        for segment in &self.segments {
-            match &segment.positions {
-                Some(followed) => positions.extend(followed),
-                None => positions.resize(positions.len() + segment.images, without_face),
+    /// Returns what the export shows, from its first image to its last one. `without_face` is
+    /// the position of the zone in the shots where there is no face.
+    pub(super) fn passages(&self, mode: FramingMode, without_face: f64) -> Vec<Passage<'_>> {
+        let segments = match mode {
+            FramingMode::Split => &self.split,
+            FramingMode::Automatic | FramingMode::Manual => &self.automatic,
+        };
+        let mut passages = Vec::new();
+        for segment in segments {
+            let positions = match &segment.layout {
+                Layout::Still => vec![without_face; segment.images],
+                Layout::Full { positions } => positions.clone(),
+                Layout::Split { top, bottom } => {
+                    passages.push(Passage::Split([top, bottom]));
+                    continue;
+                }
+            };
+            match passages.last_mut() {
+                Some(Passage::Full(previous)) => previous.extend(positions),
+                _ => passages.push(Passage::Full(positions)),
             }
         }
-        positions
+        passages
     }
 }
 
@@ -302,60 +349,115 @@ fn read_cuts(report: &str) -> Vec<usize> {
 /// `faces` and `loudness` hold those of each image, and `ratio` is the width of the image
 /// compared with its height.
 fn follow(faces: &[Vec<Face>], loudness: &[f64], cuts: &[usize], ratio: f64) -> FramingAnalysis {
-    let mut segments = Vec::new();
+    let mut analysis = FramingAnalysis {
+        automatic: Vec::new(),
+        split: Vec::new(),
+    };
     let mut start = 0;
     for end in cuts.iter().copied().chain([faces.len()]) {
         // A cut on the first image changes nothing.
         if end > start {
-            segments.extend(follow_shot(
-                &faces[start..end],
-                &loudness[start..end],
-                ratio,
-            ));
+            let shot = Shot::new(&faces[start..end], &loudness[start..end], ratio);
+            analysis
+                .automatic
+                .extend(shot.follow_speaker(0..end - start));
+            analysis.split.extend(shot.split(ratio));
             start = end;
         }
     }
-    FramingAnalysis { segments }
+    analysis
 }
 
-fn follow_shot(faces: &[Vec<Face>], loudness: &[f64], ratio: f64) -> Vec<FramingSegment> {
-    let people = find_people(faces, ratio);
-    if people.is_empty() {
-        return vec![FramingSegment {
+/// The people of a shot and what the zone can show of them.
+struct Shot {
+    people: Vec<Person>,
+    /// The one of each person, in the same order, then those of two people together.
+    views: Vec<View>,
+    /// Width of the zone, in fraction of the one of the image.
+    zone: f64,
+    images: usize,
+}
+
+impl Shot {
+    fn new(faces: &[Vec<Face>], loudness: &[f64], ratio: f64) -> Self {
+        let people = find_people(faces, ratio);
+        let zone = ZONE_RATIO / ratio;
+        let mut views: Vec<View> = people.iter().map(|person| person.view(loudness)).collect();
+        limit_losses(&mut views);
+        for (index, a) in people.iter().enumerate() {
+            for (other, b) in people.iter().enumerate().skip(index + 1) {
+                views.extend(view_together((a, &views[index]), (b, &views[other]), zone));
+            }
+        }
+        Self {
+            people,
+            views,
+            zone,
             images: faces.len(),
-            positions: None,
-        }];
-    }
-    let zone = ZONE_RATIO / ratio;
-    let mut views: Vec<View> = people.iter().map(|person| person.view(loudness)).collect();
-    limit_losses(&mut views);
-    for (index, a) in people.iter().enumerate() {
-        for (other, b) in people.iter().enumerate().skip(index + 1) {
-            views.extend(view_together((a, &views[index]), (b, &views[other]), zone));
         }
     }
-    let segments = choose(&views).into_iter();
-    segments
-        .map(|(view, images)| FramingSegment {
-            images: images.len(),
-            positions: Some(positions(&views[view].centres[images], zone)),
-        })
-        .collect()
+
+    /// Shows the person who speaks during these images.
+    fn follow_speaker(&self, images: Range<usize>) -> Vec<FramingSegment> {
+        if self.people.is_empty() {
+            return vec![FramingSegment {
+                images: images.len(),
+                layout: Layout::Still,
+            }];
+        }
+        choose(&self.views, images)
+            .into_iter()
+            .map(|(view, images)| FramingSegment {
+                images: images.len(),
+                layout: Layout::Full {
+                    positions: positions(&self.views[view].centres[images], self.zone),
+                },
+            })
+            .collect()
+    }
+
+    /// Shows two people as long as it is possible, and the person who speaks otherwise.
+    fn split(&self, ratio: f64) -> Vec<FramingSegment> {
+        let mut segments = Vec::new();
+        let mut end = 0;
+        for passage in split_screen::find_passages(&self.people, &self.views, ratio) {
+            if passage.images.start > end {
+                segments.extend(self.follow_speaker(end..passage.images.start));
+            }
+            end = passage.images.end;
+            segments.push(FramingSegment {
+                images: passage.images.len(),
+                layout: Layout::Split {
+                    top: passage.top,
+                    bottom: passage.bottom,
+                },
+            });
+        }
+        if end < self.images {
+            segments.extend(self.follow_speaker(end..self.images));
+        }
+        segments
+    }
 }
 
 /// Where the zone stands to follow these centres, smoothly and without any delay. It never
 /// leaves the image. `zone` is its width, in fraction of the one of the image.
 fn positions(centres: &[f64], zone: f64) -> Vec<f64> {
-    smooth(centres, SMOOTHING)
+    smooth_movement(centres)
         .into_iter()
         .map(|centre| ((centre - zone / 2.0) / (1.0 - zone)).clamp(0.0, 1.0))
         .collect()
 }
 
+/// Follows a face without its tremor, and without any delay.
+pub(super) fn smooth_movement(values: &[f64]) -> Vec<f64> {
+    smooth(values, SMOOTHING)
+}
+
 /// What the zone can show during a shot: a person, or two who fit in it.
-struct View {
+pub(super) struct View {
     /// How much each image of the shot gains by showing it.
-    scores: Vec<f64>,
+    pub scores: Vec<f64>,
     /// Its middle in each image, in fraction of the width.
     centres: Vec<f64>,
 }
@@ -420,7 +522,8 @@ fn view_together(
 
 /// Raises the scores that are too far from the best one of their image.
 fn limit_losses(views: &mut [View]) {
-    for image in 0..views[0].scores.len() {
+    let images = views.first().map_or(0, |view| view.scores.len());
+    for image in 0..images {
         let scores = views.iter().map(|view| view.scores[image]);
         let best = scores.fold(NOT_SHOWN, f64::max);
         for view in views.iter_mut() {
@@ -433,16 +536,16 @@ fn limit_losses(views: &mut [View]) {
 }
 
 /// The same face in the images of a shot, at least one, with the number of each image.
-struct Person(Vec<(usize, Face)>);
+pub(super) struct Person(Vec<(usize, Face)>);
 
 impl Person {
     /// From the first image to the last one, even if the face is not seen in between.
-    fn presence(&self) -> Range<usize> {
+    pub(super) fn presence(&self) -> Range<usize> {
         self.0[0].0..self.0[self.0.len() - 1].0 + 1
     }
 
     /// The last time the face was seen before the end of this image, or else the first time.
-    fn last_seen(&self, image: usize) -> &(usize, Face) {
+    pub(super) fn last_seen(&self, image: usize) -> &(usize, Face) {
         let seen = self.0.partition_point(|(seen, _)| *seen <= image);
         &self.0[seen.saturating_sub(1)]
     }
@@ -531,11 +634,11 @@ fn distance(a: &Face, b: &Face, ratio: f64) -> f64 {
     across.hypot(down / ratio)
 }
 
-/// Tells which view is shown in each part of a shot. The whole shot is considered at once: a
-/// change must gain more than it costs.
-fn choose(views: &[View]) -> Vec<(usize, Range<usize>)> {
+/// Tells which view is shown in each part of these images of a shot. They are all considered at
+/// once: a change must gain more than it costs.
+fn choose(views: &[View], images: Range<usize>) -> Vec<(usize, Range<usize>)> {
     let mut segments: Vec<(usize, Range<usize>)> = Vec::new();
-    for (image, view) in best_path(views).into_iter().enumerate() {
+    for (image, view) in images.clone().zip(best_path(views, images)) {
         match segments.last_mut() {
             Some((current, range)) if *current == view => range.end = image + 1,
             _ => segments.push((view, image..image + 1)),
@@ -572,7 +675,7 @@ fn choose(views: &[View]) -> Vec<(usize, Range<usize>)> {
 
 /// Returns the view shown in each image so that the total of the scores, less the cost of the
 /// changes, is the highest. This is the Viterbi algorithm.
-fn best_path(views: &[View]) -> Vec<usize> {
+fn best_path(views: &[View], images: Range<usize>) -> Vec<usize> {
     let best = |totals: &[f64]| {
         (0..totals.len())
             .max_by(|a, b| totals[*a].total_cmp(&totals[*b]))
@@ -582,7 +685,7 @@ fn best_path(views: &[View]) -> Vec<usize> {
     let mut totals = vec![0.0; views.len()];
     // Which one comes before each view in these paths, for each image.
     let mut previous: Vec<Vec<usize>> = Vec::new();
-    for image in 0..views[0].scores.len() {
+    for image in images {
         let leader = best(&totals);
         let change = totals[leader] - CHANGE_COST;
         let origins = totals.iter().enumerate();

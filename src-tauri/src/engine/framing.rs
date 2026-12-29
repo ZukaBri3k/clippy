@@ -27,6 +27,9 @@ pub enum FramingMode {
     /// The zone shows the person who speaks. It stays at the position chosen by the user in the
     /// shots without any face.
     Automatic,
+    /// Two people are shown one above the other while they are both in the image. The rest is
+    /// like the automatic mode.
+    Split,
 }
 
 impl Framing {

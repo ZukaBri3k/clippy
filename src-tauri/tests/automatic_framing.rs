@@ -12,8 +12,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use clippy_lib::engine::{
-    Engine, Face, FaceDetector, Framing, FramingMode, GenerationError, Image, ImportMode, JobState,
-    Language, Progress, Project, ProjectError, Step, SubtitleSettings, Transcriber, Transcription,
+    Face, Framing, FramingMode, GenerationError, Image, ImportMode, JobState, Language, Progress,
+    ProjectError, Step, SubtitleSettings, Transcriber, Transcription,
+};
+use common::faces::{
+    RAMP, data_dir, face, generate_ramp, set_mode, simulate, speaker, steps, with_faces,
 };
 use common::{
     Scene, draft, export, files, find_tool, generate, generate_clip, ids, jobs, launch, manual,
@@ -23,86 +26,13 @@ use common::{
 /// The sources are 640 × 360: this is the width of the zone, compared with the image.
 const ZONE: f64 = 202.5 / 640.0;
 
-/// Finds the faces that a function gives for each image, and counts the images.
-struct Simulated<F> {
-    faces: F,
-    images: Arc<AtomicUsize>,
-}
-
-impl<F: Fn(&Image) -> Result<Vec<Face>, String> + Send + Sync> FaceDetector for Simulated<F> {
-    fn detect(&self, image: &Image) -> Result<Vec<Face>, String> {
-        self.images.fetch_add(1, Ordering::SeqCst);
-        (self.faces)(image)
-    }
-}
-
-/// A face centred at `x`, from 0 to 1, whose height is a fraction of the one of the image.
-fn face(x: f64, height: f64) -> Face {
-    let width = height * 9.0 / 16.0;
-    Face {
-        left: x - width / 2.0,
-        top: 0.3,
-        width,
-        height,
-        mouth: Some(0.1),
-    }
-}
-
-/// Someone whose mouth opens and closes while `speaks`, about four times per second.
-fn speaker(x: f64, height: f64, time: f64, speaks: bool) -> Face {
-    let opening = if speaks {
-        0.1 * (time * 25.0).sin()
-    } else {
-        0.0
-    };
-    Face {
-        mouth: Some(0.1 + opening),
-        ..face(x, height)
-    }
-}
-
-/// Black on the left, white on the right.
-const RAMP: &str = "geq=lum=16+219*X/W:cb=128:cr=128";
-
-/// Without any sound.
-fn generate_ramp(seconds: f64, output: PathBuf) -> PathBuf {
-    generate(
-        &format!(
-            "-f lavfi -i color=s=640x360:r=25:d={seconds} -vf {RAMP} \
-             -c:v libx264 -preset ultrafast -pix_fmt yuv420p"
-        ),
-        output,
-    )
-}
-
 /// A scene with one automatic clip, and the number of images given to the detection.
 async fn automatic(
     video: impl FnOnce(PathBuf) -> PathBuf,
     (start, end): (f64, f64),
     faces: impl Fn(&Image) -> Result<Vec<Face>, String> + Send + Sync + 'static,
 ) -> (Scene, Arc<AtomicUsize>) {
-    let images = Arc::new(AtomicUsize::new(0));
-    let scene = Scene::new(video, start, end).await;
-    let engine = simulate(scene.engine, faces, &images);
-    let scene = Scene { engine, ..scene };
-    let project = set_mode(&scene, &ids(&scene), FramingMode::Automatic);
-    (Scene { project, ..scene }, images)
-}
-
-fn simulate(
-    engine: Engine,
-    faces: impl Fn(&Image) -> Result<Vec<Face>, String> + Send + Sync + 'static,
-    images: &Arc<AtomicUsize>,
-) -> Engine {
-    engine.with_face_detector(Simulated {
-        faces,
-        images: images.clone(),
-    })
-}
-
-fn set_mode(scene: &Scene, clips: &[String], mode: FramingMode) -> Project {
-    let id = &scene.project.id;
-    scene.engine.set_framing_mode(id, clips, mode).unwrap()
+    with_faces(FramingMode::Automatic, video, (start, end), faces).await
 }
 
 /// The middle of the zone shown by each image of an export, from 0 to 1 in the source.
@@ -565,10 +495,6 @@ async fn the_zone_stays_on_the_speaker_when_two_people_separate() {
     assert!((last - 0.42).abs() < 0.04, "{last}");
 }
 
-fn data_dir(scene: &Scene) -> PathBuf {
-    scene.exports.with_file_name("data")
-}
-
 fn centred_face(_: &Image) -> Result<Vec<Face>, String> {
     Ok(vec![face(0.5, 0.3)])
 }
@@ -602,14 +528,6 @@ async fn a_mode_is_applied_to_several_clips_and_leaves_their_positions() {
     let project = set_mode(&scene, &all, FramingMode::Manual);
     let framings: Vec<_> = project.clips.iter().map(|clip| clip.framing).collect();
     assert_eq!(framings, [manual(0.1), manual(0.5), manual(0.9)]);
-}
-
-/// The measured steps of the clip at this position.
-fn steps(scene: &Scene, index: usize) -> Vec<Step> {
-    let measures = scene.engine.measures(&scene.project.id).unwrap();
-    let id = &scene.project.clips[index].id;
-    let clip = measures.clips.iter().find(|clip| clip.clip_id == *id);
-    clip.unwrap().steps.iter().map(|step| step.step).collect()
 }
 
 const WITH_ANALYSIS: [Step; 4] = [
@@ -860,18 +778,18 @@ async fn the_real_vision_finds_the_faces_of_a_video() {
     let analyses = data_dir(&scene).join("analyses");
     let saved = std::fs::read_to_string(analyses.join(&files(&analyses)[0])).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    let segments = saved["analysis"]["segments"].as_array().unwrap();
+    let segments = saved["analysis"]["automatic"].as_array().unwrap();
     for segment in segments {
-        let position = |list: &serde_json::Value| list.as_array().map(|list| list[0].clone());
+        let positions = segment["layout"]["positions"].as_array();
         println!(
             "{} images, {:?}",
             segment["images"],
-            position(&segment["positions"])
+            positions.map(|positions| &positions[0])
         );
     }
     assert!(
         segments
             .iter()
-            .any(|segment| segment["positions"].is_array())
+            .any(|segment| segment["layout"]["positions"].is_array())
     );
 }

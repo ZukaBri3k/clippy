@@ -3,6 +3,8 @@
 // No test file uses all of it.
 #![allow(dead_code)]
 
+pub mod faces;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

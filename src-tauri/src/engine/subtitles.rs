@@ -2,13 +2,14 @@
 
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use ttf_parser::Face;
 use unicode_normalization::UnicodeNormalization;
 
-use super::generation::{HEIGHT, WIDTH};
+use super::generation::{FRAME_RATE, HEIGHT, WIDTH};
 use super::media_tools;
 use super::transcription::{Language, Word};
 
@@ -108,11 +109,13 @@ impl SubtitleFiles {
 }
 
 /// Writes the subtitles of a clip in `dir`. Returns `None` when there is nothing to show.
+/// In the images `split` in two halves, the text is centred between them, away from the faces.
 pub(super) fn write(
     dir: &Path,
     words: &[Word],
     duration: f64,
     style: SubtitleStyle,
+    split: &[Range<usize>],
 ) -> io::Result<Option<SubtitleFiles>> {
     let font = Font::new();
     let groups = group(&attach_punctuation(&speech(words)), &font, duration);
@@ -125,7 +128,7 @@ pub(super) fn write(
     };
     fs::create_dir(&files.fonts_dir)?;
     fs::write(files.fonts_dir.join("subtitles.ttf"), FONT)?;
-    fs::write(&files.ass, document(&groups, &font, style))?;
+    fs::write(&files.ass, document(&groups, &font, style, split))?;
     Ok(Some(files))
 }
 
@@ -407,7 +410,7 @@ fn highlighted(group: &Group) -> Vec<String> {
     group.words.iter().enumerate().map(word).collect()
 }
 
-fn document(groups: &[Group], font: &Font, style: SubtitleStyle) -> String {
+fn document(groups: &[Group], font: &Font, style: SubtitleStyle, split: &[Range<usize>]) -> String {
     let size = font.ass_size();
     let mut document = format!(
         "[Script Info]\n\
@@ -435,6 +438,14 @@ fn document(groups: &[Group], font: &Font, style: SubtitleStyle) -> String {
                 (vec![&*group.words], format!("\\fs{size:.1}"))
             }
         };
+        // The text does not move while it is read: its first image decides. The margin is for
+        // the rounding of the times.
+        let first_image = (group.start * f64::from(FRAME_RATE) - 0.01).ceil() as usize;
+        let place = if split.iter().any(|images| images.contains(&first_image)) {
+            format!("\\an5\\pos({},{})", WIDTH / 2, HEIGHT / 2)
+        } else {
+            String::new()
+        };
         let words = match style {
             SubtitleStyle::WordGroups => {
                 group.words.iter().map(|word| escape(&word.text)).collect()
@@ -454,7 +465,7 @@ fn document(groups: &[Group], font: &Font, style: SubtitleStyle) -> String {
             .collect();
         // The group grows to its size in 0.15 s.
         document += &format!(
-            "Dialogue: {},{},Default,{{{reduced}\\fscx70\\fscy70\\t(0,150,\\fscx100\\fscy100)}}{}\n",
+            "Dialogue: {},{},Default,{{{place}{reduced}\\fscx70\\fscy70\\t(0,150,\\fscx100\\fscy100)}}{}\n",
             time(group.start),
             time(group.end),
             lines.join("\\N")
