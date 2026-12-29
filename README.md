@@ -45,8 +45,17 @@ pnpm tauri build
 Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-tauri/target/release/bundle/dmg/`. Ouvrez le DMG, glissez clippy dans le dossier Applications, puis lancez-la depuis le Finder.
 
 - **FFmpeg, whisper.cpp et le modèle Whisper s'installent à part** (voir [Prérequis](#prérequis)) : le DMG ne les contient pas. L'application trouve elle-même les programmes installés par Homebrew. Elle utilise par défaut le modèle du dossier `models/` du projet, à l'emplacement que celui-ci avait lors de la construction ; si vous déplacez le projet, choisissez le modèle dans l'application.
-- **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
+- **Mise à jour** : voir [Mettre à jour l'application](#mettre-à-jour-lapplication), ou construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
+
+## Mettre à jour l'application
+
+À son ouverture, clippy regarde si une [release](https://github.com/ZukaBri3k/clippy/releases) plus récente existe. Si oui, « Mettre à jour » apparaît en haut à droite : l'application télécharge la nouvelle version, l'installe et redémarre. Les réglages indiquent la version installée et permettent de relancer la recherche.
+
+- La mise à jour attend la fin d'une génération, d'un import ou du téléchargement du modèle. Si vous en lancez un pendant le téléchargement, redémarrez vous-même clippy ensuite.
+- Un fichier dont la signature ne correspond pas à la clé publique de `src-tauri/tauri.conf.json` est refusé, et la version en place est conservée.
+- Les versions sans ce bouton, jusqu'à la 0.2.0, se remplacent une dernière fois à la main.
+- Sous Linux, l'AppImage est remplacée sur place ; le paquet `.deb` demande le mot de passe administrateur.
 
 ## Publier une version
 
@@ -54,7 +63,7 @@ Fusionnez `dev` dans `main`. GitHub lance les tests puis, s'ils passent :
 
 1. [release-please](https://github.com/googleapis/release-please) choisit le numéro de version et complète `CHANGELOG.md`, dans une PR fusionnée aussitôt dans `main` ;
 2. l'application est construite pour macOS (DMG, Apple Silicon) et Linux (`.deb` et AppImage, x86-64) ;
-3. la [release](https://github.com/ZukaBri3k/clippy/releases) est publiée avec ces fichiers. Elle reste un brouillon si une construction échoue : relancez alors les tâches en échec dans l'onglet Actions.
+3. la [release](https://github.com/ZukaBri3k/clippy/releases) est publiée avec ces fichiers, leurs signatures et `latest.json`, que lisent les applications installées. Elle reste un brouillon si une construction échoue : relancez alors les tâches en échec dans l'onglet Actions.
 
 Le numéro et le changelog viennent des messages de commit, qui doivent suivre la convention [Conventional Commits](https://www.conventionalcommits.org/fr/) :
 
@@ -67,6 +76,8 @@ Le numéro et le changelog viennent des messages de commit, qui doivent suivre l
 Sans aucun message de ce type, il n'y a pas de release, et les fichiers se téléchargent pendant 30 jours sur la page de l'exécution. Pour imposer un numéro, par exemple la version 1, ajoutez `Release-As: 1.0.0` à la fin d'un message de commit.
 
 Dans l'onglet Actions, « Run workflow » construit aussi l'application depuis une autre branche, sans créer de release.
+
+La signature utilise deux secrets GitHub, `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Gardez une copie de la clé privée hors du dépôt : sans elle, les applications déjà installées refuseraient toute nouvelle version.
 
 À propos de ces versions :
 
