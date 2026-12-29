@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.1](https://github.com/ZukaBri3k/clippy/compare/v0.3.0...v0.3.1) (2026-12-29)
+
+
+### Technique
+
+* ajouter la licence MIT et présenter l'import ([0b7f74e](https://github.com/ZukaBri3k/clippy/commit/0b7f74edd58c87dbed7ccea45da3cb7a3e5bbe19))
+* montrer clippy avec de vraies vidéos ([cf1097c](https://github.com/ZukaBri3k/clippy/commit/cf1097c20af8449d881fafc34ad42c2f9e3b578d))
+* présenter le projet, avec captures et licence MIT ([f47e88f](https://github.com/ZukaBri3k/clippy/commit/f47e88fd9ff25d55575c57d173d010302d1efbcf))
+* refaire le README avec des captures ([a517c7b](https://github.com/ZukaBri3k/clippy/commit/a517c7b5b94040ce24a70e2534b2014f0327ff3a))
+* reprendre main dans dev ([3271764](https://github.com/ZukaBri3k/clippy/commit/32717646e8e8e6cdc528a9518dea0578e1acbcdf))
+* reprendre main dans dev ([6c87a54](https://github.com/ZukaBri3k/clippy/commit/6c87a54bb2998ab5f04b38e8a40ae5ea12992a56))
+* supprimer les icônes Windows inutilisées ([9487684](https://github.com/ZukaBri3k/clippy/commit/9487684d114efd0edbb87f02fab9a8278fd33bd2))
+
 ## [0.3.0](https://github.com/ZukaBri3k/clippy/compare/v0.2.0...v0.3.0) (2026-12-29)
 
 
