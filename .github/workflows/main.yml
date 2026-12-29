@@ -1,5 +1,6 @@
-# Lancé à chaque fusion dans `main` : les tests, puis, s'ils passent, les versions macOS et
-# Linux de l'application, à télécharger sur la page de l'exécution.
+# Lancé à chaque fusion dans `main` : les tests, puis, s'ils passent, une nouvelle release avec
+# les versions macOS et Linux de l'application. Sur une autre branche, lancé à la main, il ne
+# crée pas de release : les fichiers se téléchargent sur la page de l'exécution.
 name: Tests et versions
 
 on:
@@ -11,10 +12,10 @@ on:
 permissions:
   contents: read
 
-# Une nouvelle fusion remplace l'exécution en cours : seule la dernière version sert.
+# Une exécution attend la fin de la précédente, pour ne pas interrompre une release.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   PNPM_VERSION: 12.16.1
@@ -49,9 +50,73 @@ jobs:
       - name: Lancer les tests
         run: pnpm test --locked --no-fail-fast
 
+  release:
+    name: Préparer la release
+    needs: tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      # La première étape ne crée une release que pour rattraper une exécution interrompue.
+      tag: ${{ steps.release.outputs.tag_name || steps.prepare.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Reprendre les commits que release-please oublierait
+        run: .github/scripts/reprendre-commits.sh main
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      # release-please propose le numéro de version et le changelog dans une PR…
+      - uses: googleapis/release-please-action@v5
+        id: prepare
+      # …fusionnée aussitôt : la fusion de `dev` dans `main` vaut accord.
+      - name: Fusionner la PR de release
+        if: steps.prepare.outputs.pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ fromJSON(steps.prepare.outputs.pr || '{}').number }}
+        run: |
+          # GitHub met parfois quelques secondes à savoir si une nouvelle PR peut être fusionnée.
+          for _ in 1 2 3 4 5 6; do
+            if gh pr merge "$PR" --squash --delete-branch; then
+              sleep 5
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - uses: googleapis/release-please-action@v5
+        id: release
+        if: steps.prepare.outputs.pr
+        with:
+          skip-github-pull-request: true
+      - name: Vérifier que la release existe
+        if: steps.prepare.outputs.pr && !steps.release.outputs.tag_name
+        run: |
+          echo "::error::La PR de release est fusionnée, mais la release n'a pas été créée. Relancez cette tâche."
+          exit 1
+      - name: Signaler l'absence de release
+        if: ${{ !steps.prepare.outputs.pr && !steps.prepare.outputs.tag_name }}
+        run: |
+          echo "::notice::Pas de release : aucun commit ne suit la convention (feat:, fix:…) depuis la précédente."
+
   versions:
     name: Version ${{ matrix.name }}
-    needs: tests
+    needs: [tests, release]
+    # Aussi sans release, sauf si elle a échoué.
+    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.release.result != 'failure' }}
+    permissions:
+      contents: write
     strategy:
       # Un échec sur un système n'empêche pas de construire l'autre.
       fail-fast: false
@@ -71,6 +136,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Le commit de la release, qui porte le nouveau numéro de version.
+          ref: ${{ needs.release.outputs.tag || github.sha }}
       - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -90,9 +158,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Construire l'application
         run: pnpm tauri build -- --locked
+      - name: Ajouter les fichiers à la release
+        if: needs.release.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          FILES: ${{ matrix.files }}
+        # FILES sans guillemets : le shell doit remplacer les `*`.
+        run: |
+          # shellcheck disable=SC2086
+          gh release upload "$TAG" $FILES --clobber
       - uses: actions/upload-artifact@v7
+        if: ${{ !needs.release.outputs.tag }}
         with:
           name: clippy-${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
           retention-days: 30
+
+  publication:
+    name: Publier la release
+    needs: [release, versions]
+    # La release reste un brouillon tant que les deux versions n'y sont pas.
+    if: ${{ !cancelled() && needs.versions.result == 'success' && needs.release.outputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false --latest

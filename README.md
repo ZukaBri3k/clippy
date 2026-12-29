@@ -48,9 +48,27 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
-## Versions construites par GitHub
+## Publier une version
 
-À chaque fusion dans `main`, GitHub lance les tests puis, s'ils passent, construit l'application pour macOS (DMG, Apple Silicon) et Linux (`.deb` et AppImage, x86-64). Les fichiers se téléchargent pendant 30 jours en bas de la page de l'exécution, dans l'onglet Actions. Le bouton « Run workflow » relance le tout à la main.
+Fusionnez `dev` dans `main`. GitHub lance les tests puis, s'ils passent :
+
+1. [release-please](https://github.com/googleapis/release-please) choisit le numéro de version et complète `CHANGELOG.md`, dans une PR fusionnée aussitôt dans `main` ;
+2. l'application est construite pour macOS (DMG, Apple Silicon) et Linux (`.deb` et AppImage, x86-64) ;
+3. la [release](https://github.com/ZukaBri3k/clippy/releases) est publiée avec ces fichiers. Elle reste un brouillon si une construction échoue : relancez alors les tâches en échec dans l'onglet Actions.
+
+Le numéro et le changelog viennent des messages de commit, qui doivent suivre la convention [Conventional Commits](https://www.conventionalcommits.org/fr/) :
+
+| Message | Version |
+| --- | --- |
+| `feat: ajouter…` | 0.1.0 → 0.2.0 |
+| `fix: corriger…`, et les autres types : `perf`, `refactor`, `docs`, `test`, `ci`, `chore`… | 0.1.0 → 0.1.1 |
+| `feat!: …`, un changement incompatible | 0.1.0 → 0.2.0 avant la version 1, puis 1.0.0 → 2.0.0 |
+
+Sans aucun message de ce type, il n'y a pas de release, et les fichiers se téléchargent pendant 30 jours sur la page de l'exécution. Pour imposer un numéro, par exemple la version 1, ajoutez `Release-As: 1.0.0` à la fin d'un message de commit.
+
+Dans l'onglet Actions, « Run workflow » construit aussi l'application depuis une autre branche, sans créer de release.
+
+À propos de ces versions :
 
 - **Modèle Whisper** : ces versions n'en ont pas par défaut. Choisissez le fichier dans les réglages.
 - **macOS** bloque le DMG téléchargé, qui n'est pas signé par un compte développeur Apple. Après un premier essai d'ouverture, autorisez clippy dans Réglages Système > Confidentialité et sécurité.
