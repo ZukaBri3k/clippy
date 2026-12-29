@@ -47,7 +47,7 @@ jobs:
       - name: Vérifier les types et construire l'interface
         run: pnpm build
       - name: Lancer les tests
-        run: pnpm test --locked
+        run: pnpm test --locked --no-fail-fast
 
   versions:
     name: Version ${{ matrix.name }}
