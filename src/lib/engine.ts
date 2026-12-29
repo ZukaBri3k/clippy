@@ -155,6 +155,27 @@ export type SubtitleSettings = {
   enabled: boolean;
   language: Language;
   style: SubtitleStyle;
+  /** The identifier of a `FontChoice`. */
+  font: string;
+  /** Of the word being spoken, when it is highlighted. Written `#rrggbb`. */
+  highlightColor: string;
+};
+
+/** The title shown over the whole image, at the beginning of each clip. */
+export type IntroSettings = {
+  enabled: boolean;
+  seconds: number;
+  /** The identifier of a `FontChoice`. */
+  font: string;
+  /** Of the label behind the title. Written `#rrggbb`. */
+  color: string;
+};
+
+export type FontChoice = {
+  id: string;
+  name: string;
+  /** The user added it. */
+  imported: boolean;
 };
 
 /** The timed text of the source, given by the user. */
@@ -188,6 +209,7 @@ export type Project = {
     /** The folder that receives the exports. */
     destination: string | null;
     subtitles: SubtitleSettings;
+    intro: IntroSettings;
   };
   /** As they were when the project was read: `projectMeasures` gives the current ones. */
   measures: Measures;
@@ -251,6 +273,8 @@ export type ProjectError =
   | { kind: "invalidImport"; errors: ImportError[] }
   | { kind: "unreadableClipsFile" }
   | { kind: "unreadableTranscriptFile" }
+  | { kind: "unreadableFont" }
+  | { kind: "variableFont" }
   | { kind: "noTranscriptEntry"; ignored: IgnoredLine[] }
   | { kind: "notExported"; reason: string }
   | { kind: "clipNotFound" }
@@ -342,6 +366,8 @@ export type GenerationError =
   | { kind: "destinationNotFound"; path: string }
   | { kind: "destinationNotWritable"; path: string; reason: string }
   | { kind: "subtitlesUnavailable"; dependency: Dependency; problem: Problem }
+  | { kind: "fontNotFound" }
+  | { kind: "introUnavailable" }
   | { kind: "sourceWithoutSound" }
   | { kind: "analysisFailed"; log: string }
   | { kind: "analysisCancelled" }
@@ -524,6 +550,16 @@ export const cancelCorrection = (
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
   invoke<Project>("set_subtitles", { projectId, subtitles });
+
+/** Rejects with a `ProjectError`. */
+export const setIntro = (projectId: string, intro: IntroSettings) =>
+  invoke<Project>("set_intro", { projectId, intro });
+
+export const listFonts = () => invoke<FontChoice[]>("list_fonts");
+
+/** The font is copied: every project can then use it. Rejects with a `ProjectError`. */
+export const importFont = (path: string) =>
+  invoke<FontChoice>("import_font", { path });
 
 /** Rejects with a `ProjectError`. */
 export const readTranscriptFile = (path: string) =>

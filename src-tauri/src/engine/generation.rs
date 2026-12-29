@@ -15,12 +15,14 @@ use super::clip::{Clip, ClipFieldError};
 use super::clip_analysis::ClipAnalyser;
 use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
+use super::fonts::Font;
 use super::framing_analysis::Passage;
+use super::intro::Intro;
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
 use super::split_screen::Half;
-use super::subtitles::{self, SubtitleFiles, SubtitleStyle};
+use super::subtitles::{self, Background, SubtitleStyle};
 use super::transcription::{self, Transcriber, Word};
 
 /// Format of every export.
@@ -95,6 +97,10 @@ pub enum GenerationError {
         dependency: Dependency,
         problem: Problem,
     },
+    /// The font chosen for the subtitles or for the intro is not there any more.
+    FontNotFound,
+    /// FFmpeg cannot draw the title of the intro.
+    IntroUnavailable,
     /// The source has no sound to transcribe, and the transcript does not cover every clip.
     SourceWithoutSound,
     /// The faces or the cuts of the clip could not be searched. `log` tells why.
@@ -141,6 +147,10 @@ pub(super) struct Generator {
     analyser: Arc<ClipAnalyser>,
     /// `None` when the voice cannot be transcribed, or does not have to be.
     pub transcriber: Option<Arc<dyn Transcriber>>,
+    /// `None` when the clips have no subtitles.
+    pub subtitle_font: Option<Font>,
+    /// `None` when the clips have no intro.
+    pub intro_font: Option<Font>,
 }
 
 impl Generator {
@@ -170,6 +180,8 @@ impl Generator {
             ffprobe,
             analyser,
             transcriber: None,
+            subtitle_font: None,
+            intro_font: None,
         })
     }
 
@@ -192,7 +204,7 @@ impl Generator {
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
         let mut split_images = Vec::new();
-        let framing_filter = if clip.framing.needs_analysis(source) {
+        let mut framing_filter = if clip.framing.needs_analysis(source) {
             let dir = temporary_dir.path();
             let on_ratio = |ratio| on_progress(Progress::Analysis { ratio });
             let analysis = self
@@ -208,10 +220,19 @@ impl Generator {
             fixed_crop(clip.framing.position)
         };
 
-        let with_subtitles = project.render_settings.subtitles.enabled;
+        let settings = &project.render_settings;
+        let mut intro = None;
+        if let Some(font) = &self.intro_font {
+            let dir = temporary_dir.path();
+            let drawn = Intro::new(&settings.intro, font, source, &clip.title, frames, dir)
+                .map_err(|error| not_writable(destination, &error))?;
+            framing_filter = drawn.filter(&framing_filter);
+            intro = Some(drawn);
+        }
+
         let mut subtitles = None;
         let mut approximate = false;
-        if with_subtitles {
+        if let Some(font) = &self.subtitle_font {
             let words = match (given_words(project, clip), &self.transcriber) {
                 (Some(given), None) => {
                     approximate = given.approximate;
@@ -228,21 +249,32 @@ impl Generator {
                 // Refused at the launch.
                 (None, None) => Vec::new(),
             };
-            let style = project.render_settings.subtitles.style;
-            subtitles =
-                subtitles::write(temporary_dir.path(), &words, duration, style, &split_images)
-                    .map_err(|error| not_writable(destination, &error))?;
+            let background = Background {
+                split: &split_images,
+                intro: intro.as_ref(),
+            };
+            let dir = temporary_dir.path();
+            subtitles = subtitles::write(
+                dir,
+                &words,
+                duration,
+                &settings.subtitles,
+                font,
+                &background,
+            )
+            .map_err(|error| not_writable(destination, &error))?;
         }
 
         on_progress(Progress::Rendering { ratio: 0.0 });
-        let subtitles_filter = subtitles.as_ref().map(SubtitleFiles::filter);
+        let without_speech = self.subtitle_font.is_some() && subtitles.is_none();
+        let approximate_subtitles = approximate && subtitles.is_some();
         let arguments = render_arguments(
             source,
             framing_filter,
             clip.start,
             frames,
             duration,
-            subtitles_filter,
+            subtitles,
         );
         media_tools::render(&self.ffmpeg.path, &arguments, &rendered, |seconds| {
             let ratio = (seconds / duration).clamp(0.0, 1.0);
@@ -262,8 +294,8 @@ impl Generator {
         Ok(Export {
             path,
             renamed_from,
-            without_speech: with_subtitles && subtitles.is_none(),
-            approximate_subtitles: approximate && subtitles.is_some(),
+            without_speech,
+            approximate_subtitles,
         })
     }
 
@@ -436,14 +468,21 @@ pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
 }
 
 /// Keeps the zone at this position, from 0 to 1, in the size of the exports.
-fn fixed_crop(position: f64) -> String {
+pub(super) fn fixed_crop(position: f64) -> String {
+    format!(
+        "{},scale={WIDTH}:{HEIGHT}:out_range=tv,setsar=1,format=yuv420p",
+        largest_zone(position)
+    )
+}
+
+/// Keeps the zone at this position, from 0 to 1, in the size it has in the source.
+pub(super) fn largest_zone(position: f64) -> String {
     // The largest 9:16 zone of the displayed image, whose pixels may not be square.
     // FFmpeg has already applied the rotation. It usually cuts at even positions
     // only: with an even width, the zone reaches the right edge of an even image.
     format!(
         "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
-         :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{position}',\
-         scale={WIDTH}:{HEIGHT}:out_range=tv,setsar=1,format=yuv420p"
+         :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{position}'"
     )
 }
 

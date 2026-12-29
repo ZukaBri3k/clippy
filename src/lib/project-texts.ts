@@ -124,6 +124,16 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Ce fichier ne peut pas être lu",
         text: "Il a été déplacé, est protégé en lecture ou n'est pas un texte. Choisissez un fichier SRT ou un texte.",
       };
+    case "unreadableFont":
+      return {
+        title: "Cette police ne peut pas être utilisée",
+        text: "Choisissez un fichier TTF ou OTF qui contient une police de texte.",
+      };
+    case "variableFont":
+      return {
+        title: "Cette police est variable",
+        text: "Elle réunit plusieurs graisses dans un seul fichier. Choisissez le fichier d'une seule graisse, souvent rangé dans un dossier « static » à côté.",
+      };
     case "noTranscriptEntry":
       return {
         title: "Aucun repère temporel n'a été compris",
