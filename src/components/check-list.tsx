@@ -10,10 +10,16 @@ import {
 } from "@/lib/diagnostic-texts";
 import type { Check, Impact, Problem } from "@/lib/engine";
 
+const isAvailable = ({ status }: Check) => status.state === "available";
+
+/** What is missing comes first. */
 export function CheckList({ checks }: { checks: Check[] }) {
+  const sorted = [...checks].sort(
+    (a, b) => Number(isAvailable(a)) - Number(isAvailable(b)),
+  );
   return (
     <ul className="divide-y">
-      {checks.map((check) => (
+      {sorted.map((check) => (
         <CheckItem key={check.dependency} check={check} />
       ))}
     </ul>
@@ -25,7 +31,10 @@ function CheckItem({ check: { dependency, impact, status } }: { check: Check }) 
   const available = status.state === "available";
 
   return (
-    <li className="flex gap-3 py-3 first:pt-0 last:pb-0">
+    <li
+      className="flex gap-3 py-2.5 first:pt-0 last:pb-0"
+      title={available ? (status.path ?? undefined) : undefined}
+    >
       <StatusIcon ok={available} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -37,13 +46,7 @@ function CheckItem({ check: { dependency, impact, status } }: { check: Check }) 
           )}
         </div>
         <p className="text-muted-foreground">{role}</p>
-        {available ? (
-          status.path && (
-            <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
-              {status.path}
-            </p>
-          )
-        ) : (
+        {!available && (
           <ProblemDetails problem={status.problem} impact={impact} />
         )}
       </div>

@@ -5,7 +5,9 @@ import {
   Clapperboard,
   Download,
   Pencil,
+  Plus,
   RotateCcw,
+  Scissors,
   Trash2,
   TriangleAlert,
   Upload,
@@ -23,7 +25,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -45,7 +46,7 @@ import {
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
-import { canMoveZone, describeFraming } from "@/lib/framing";
+import { canMoveZone, describeFraming, framingModes } from "@/lib/framing";
 import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
@@ -86,6 +87,7 @@ export function ClipsCard({
 }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const measures = useMeasures(project, generation.jobs);
   const hasClips = project.clips.length > 0;
 
@@ -111,14 +113,9 @@ export function ClipsCard({
     <Card>
       <CardHeader>
         <CardTitle>Clips</CardTitle>
-        <CardDescription>
-          Le début et la fin sont en secondes, entre 0 et{" "}
-          {formatSeconds(project.source.duration)}. Les clips peuvent se
-          chevaucher.
-        </CardDescription>
-        <CardAction className="flex gap-2">
+        <CardAction className="flex gap-1">
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             disabled={importing}
             onClick={() => setImporting(true)}
@@ -127,7 +124,7 @@ export function ClipsCard({
             Importer…
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             disabled={!hasClips || exporting}
             onClick={() => void exportList()}
@@ -174,7 +171,7 @@ export function ClipsCard({
                 generation={generation}
                 framed={clip.id === framedClipId}
                 onFrame={() => onFrame(clip.id)}
-                  onEditPassages={() => onEditPassages(clip)}
+                onEditPassages={() => onEditPassages(clip)}
                 measure={measures.clips.find(
                   ({ clipId }) => clipId === clip.id,
                 )}
@@ -182,12 +179,26 @@ export function ClipsCard({
             ))}
           </ul>
         )}
-        <ClipForm
-          submitLabel="Ajouter"
-          player={player}
-          check={(draft) => checkClip(project.id, draft)}
-          save={(draft) => change(() => addClip(project.id, draft))}
-        />
+        {adding || !hasClips ? (
+          <ClipForm
+            submitLabel="Ajouter"
+            player={player}
+            check={(draft) => checkClip(project.id, draft)}
+            save={(draft) => change(() => addClip(project.id, draft))}
+            // Stays open afterwards, to enter several clips in a row.
+            onSaved={() => setAdding(true)}
+            onCancel={hasClips ? () => setAdding(false) : undefined}
+          />
+        ) : (
+          <Button
+            variant="outline"
+            className="border-dashed"
+            onClick={() => setAdding(true)}
+          >
+            <Plus />
+            Ajouter un clip
+          </Button>
+        )}
       </CardContent>
     </Card>
   );
@@ -242,7 +253,7 @@ function BatchBar({
         </Button>
       </div>
       {lastBatch && !ids.some((id) => isActive(generation.jobOf(id))) && (
-        <p className="text-sm text-muted-foreground tabular-nums">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {describeBatch(lastBatch)}
         </p>
       )}
@@ -471,23 +482,26 @@ function ClipRow({
             >
               {formatSeconds(clip.end)}
             </Button>
-            <span>· Durée : {formatSeconds(clip.end - clip.start)}</span>
-            <span>· Cadrage : {describeFraming(clip.framing)}</span>
-            {clip.framing.mode === "automatic" &&
-              canMoveZone(project.source) && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="px-0"
-                  aria-label={`Éditer les passages de « ${clip.title} »`}
-                  onClick={onEditPassages}
-                >
-                  Éditer les passages
-                </Button>
-              )}
+            <span title="Durée">
+              · {formatSeconds(clip.end - clip.start)}
+            </span>
+            <span title={`Cadrage ${describeFraming(clip.framing)}`}>
+              · {framingModes[clip.framing.mode]}
+            </span>
           </div>
         </div>
         <div className="flex gap-1">
+          {clip.framing.mode === "automatic" && canMoveZone(project.source) && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Éditer les passages"
+              aria-label={`Éditer les passages de « ${clip.title} »`}
+              onClick={onEditPassages}
+            >
+              <Scissors />
+            </Button>
+          )}
           <ExtractButton
             player={player}
             start={clip.start}
@@ -517,6 +531,7 @@ function ClipRow({
           <Button
             variant="ghost"
             size="icon-sm"
+            title="Modifier"
             aria-label={`Modifier « ${clip.title} »`}
             onClick={() => {
               onFrame();
@@ -529,6 +544,7 @@ function ClipRow({
             variant="ghost"
             size="icon-sm"
             disabled={deleting}
+            title="Supprimer"
             aria-label={`Supprimer « ${clip.title} »`}
             onClick={async () => {
               setDeleting(true);

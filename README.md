@@ -20,7 +20,7 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
   brew install yt-dlp
   ```
 
-Au démarrage, l'application vérifie ces éléments et explique comment installer ceux qui manquent.
+Au démarrage, l'application vérifie ces éléments. S'il en manque un, elle s'ouvre sur les réglages, qui expliquent comment l'installer. Les réglages s'ouvrent aussi avec la roue crantée, en haut à droite ; on y choisit l'apparence claire, sombre ou celle de macOS.
 
 ## Installer les dépendances
 
@@ -48,15 +48,17 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
 
-## Rouvrir un projet
+## Gérer les projets
 
-L'onglet « Mes projets » liste les projets existants, du dernier modifié au plus ancien. Un seul est ouvert à la fois, et l'application rouvre le dernier au démarrage.
+L'application s'ouvre sur « Mes projets », du dernier modifié au plus ancien. « Nouveau projet » en crée un à partir d'un fichier ou d'une adresse ; une vidéo déposée n'importe où dans la fenêtre fait de même. Un seul projet est ouvert à la fois.
+
+Un projet porte le nom de sa vidéo jusqu'à ce que vous le renommiez. Le supprimer est définitif et arrête ce qu'il est en train de générer. Les clips déjà générés et votre vidéo restent en place. Seule une vidéo téléchargée par l'application est supprimée avec le projet, sauf si un autre l'utilise.
 
 Si la vidéo d'un projet a été déplacée, le projet s'ouvre quand même et l'application le signale. « Retrouver la vidéo… » permet d'indiquer son nouvel emplacement, ou un autre fichier, qui est analysé avant d'être associé. Les clips sont conservés : ceux qui dépassent la durée du nouveau fichier sont signalés et doivent être modifiés avant d'être générés.
 
 ## Importer une vidéo depuis une adresse
 
-Collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
+Dans « Nouveau projet », collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
 
 Un lien YouTube fonctionne aussi, si [yt-dlp](https://github.com/yt-dlp/yt-dlp) est installé (voir [Prérequis](#prérequis)). La vidéo est prise en H.264, donc en 1080p au maximum, et son lien est gardé comme référence du projet. Si les téléchargements se mettent à échouer, mettez yt-dlp à jour avec `brew upgrade yt-dlp` : il suit les changements de YouTube. N'importez que des vidéos que vous avez le droit d'utiliser.
 
@@ -108,7 +110,7 @@ Si l'automatique se trompe, corrigez seulement le passage concerné. « Éditer 
 
 Le lecteur montre aussitôt le résultat, le reste du clip ne change pas, et un export plus ancien est signalé. « Annuler la correction » rend le cadrage automatique. Les corrections sont enregistrées avec le projet, dans le temps de la vidéo : elles restent après une nouvelle analyse, et la partie qui sort des limites du clip est gardée sans effet. Si, après un tel changement, il ne reste à côté d'une correction qu'un morceau de passage de moins d'une seconde, elle le recouvre, pour éviter un cadrage trop bref. En manuel, les corrections sont gardées sans effet.
 
-« Ce mode pour tous les clips » donne à tous le mode du clip sélectionné, avec son option, et chacun garde sa position manuelle et ses corrections. L'analyse est conservée avec les données de l'application : la génération réutilise celle de l'aperçu, et inversement, tant que la vidéo, le début et la fin n'ont pas changé.
+« Appliquer à tous » donne à tous les clips le mode du clip sélectionné, avec son option, et chacun garde sa position manuelle et ses corrections. L'analyse est conservée avec les données de l'application : la génération réutilise celle de l'aperçu, et inversement, tant que la vidéo, le début et la fin n'ont pas changé.
 
 L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 
@@ -124,7 +126,7 @@ Activez les sous-titres du projet et choisissez la langue parlée, français ou 
 
 ## Utiliser un transcript existant
 
-Dans la carte « Sous-titres », importez un fichier SRT ou collez un texte avec ses repères temporels, comme celui qu'affiche YouTube. Les repères s'écrivent `m:ss` ou `h:mm:ss`, sur la même ligne que le texte ou sur la ligne précédente :
+Sur la ligne « Sous-titres » du projet, importez un fichier SRT ou collez un texte avec ses repères temporels, comme celui qu'affiche YouTube. Les repères s'écrivent `m:ss` ou `h:mm:ss`, sur la même ligne que le texte ou sur la ligne précédente :
 
 ```text
 0:00 Bonjour à tous

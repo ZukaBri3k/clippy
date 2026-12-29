@@ -1,6 +1,6 @@
 //! Thin layer between the interface and the engine. It contains no business rule.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::async_runtime::JoinHandle;
@@ -43,7 +43,7 @@ pub async fn create_project(
     path: PathBuf,
 ) -> Result<Project, ProjectError> {
     let project = engine.create_project(&path).await?;
-    allow_playback(&app, &project);
+    allow_playback(&app, &project.source.path);
     Ok(project)
 }
 
@@ -60,7 +60,7 @@ pub async fn create_project_from_url(
             let _ = on_progress.send(progress);
         })
         .await?;
-    allow_playback(&app, &project);
+    allow_playback(&app, &project.source.path);
     Ok(project)
 }
 
@@ -77,14 +77,39 @@ pub async fn last_project(
 ) -> Result<Option<Project>, ProjectError> {
     let project = engine.last_project()?;
     if let Some(project) = &project {
-        allow_playback(&app, project);
+        allow_playback(&app, &project.source.path);
     }
     Ok(project)
 }
 
 #[tauri::command]
-pub async fn list_projects(engine: State<'_, Engine>) -> Result<ProjectList, ProjectError> {
-    engine.projects()
+pub async fn list_projects(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<ProjectList, ProjectError> {
+    let list = engine.projects()?;
+    // The list shows an image of each video.
+    for project in &list.projects {
+        allow_playback(&app, &project.source);
+    }
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn rename_project(
+    engine: State<'_, Engine>,
+    project_id: String,
+    title: String,
+) -> Result<Project, ProjectError> {
+    engine.rename_project(&project_id, &title)
+}
+
+#[tauri::command]
+pub async fn delete_project(
+    engine: State<'_, Engine>,
+    project_id: String,
+) -> Result<(), ProjectError> {
+    engine.delete_project(&project_id)
 }
 
 #[tauri::command]
@@ -94,7 +119,7 @@ pub async fn open_project(
     project_id: String,
 ) -> Result<Project, ProjectError> {
     let project = engine.open_project(&project_id)?;
-    allow_playback(&app, &project);
+    allow_playback(&app, &project.source.path);
     Ok(project)
 }
 
@@ -114,7 +139,7 @@ pub async fn replace_source(
     path: PathBuf,
 ) -> Result<Project, ProjectError> {
     let project = engine.replace_source(&project_id, &path).await?;
-    allow_playback(&app, &project);
+    allow_playback(&app, &project.source.path);
     Ok(project)
 }
 
@@ -354,11 +379,11 @@ pub async fn follow_jobs(
     Ok(())
 }
 
-/// Lets the web view read the video of this project until the application is closed. Only
-/// the videos of the projects opened since it started can be read, and no other file.
-fn allow_playback(app: &AppHandle, project: &Project) {
+/// Lets the web view read the video of a project until the application is closed. No other
+/// file can be read.
+fn allow_playback(app: &AppHandle, video: &Path) {
     // On failure, the player explains that the video cannot be played.
-    let _ = app.asset_protocol_scope().allow_file(&project.source.path);
+    let _ = app.asset_protocol_scope().allow_file(video);
 }
 
 fn not_saved(error: std::io::Error) -> String {

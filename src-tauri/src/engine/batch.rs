@@ -161,6 +161,15 @@ impl Queue {
         self.stop(selected, |_| JobState::Cancelled, record);
     }
 
+    /// Stops the jobs of a project that was deleted, and forgets them.
+    pub(super) fn forget_project(&self, project_id: &str) {
+        self.jobs.send_if_modified(|jobs| {
+            let known = jobs.len();
+            jobs.retain(|job| job.project_id != project_id);
+            jobs.len() < known
+        });
+    }
+
     /// Interrupts every job and refuses the next ones. Returns once the tools are stopped
     /// and their files deleted.
     pub(super) async fn interrupt(&self, record: impl Record) {

@@ -110,6 +110,29 @@ async fn a_video_is_downloaded_into_the_application_data_with_its_progress() {
 }
 
 #[tokio::test]
+async fn a_downloaded_video_is_deleted_with_the_last_project_that_uses_it() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let video = std::fs::read(generate_video(dir.path().join("video.mp4"))).unwrap();
+    let address = serve(move |_, stream| send_video(stream, &video));
+    let engine = open_engine(&app_data);
+    let first = engine
+        .create_project_from_url(&format!("{address}/v.mp4"), ignore)
+        .await
+        .unwrap();
+    let path = &first.source.path;
+    let second = engine.create_project(path).await.unwrap();
+    let list = engine.projects().unwrap().projects;
+    assert!(list.iter().all(|project| project.downloaded));
+
+    engine.delete_project(&first.id).unwrap();
+    assert!(path.exists());
+
+    engine.delete_project(&second.id).unwrap();
+    assert_eq!(files(&app_data), Vec::<PathBuf>::new());
+}
+
+#[tokio::test]
 async fn an_address_is_checked_before_the_dependencies() {
     let dir = TempDir::new().unwrap();
     let engine = Engine::open(dir.path(), SearchPaths::default());

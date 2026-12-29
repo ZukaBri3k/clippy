@@ -1,15 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FileVideo, LoaderCircle } from "lucide-react";
 
 import { ClipsCard } from "@/components/clips-card";
-import { DestinationCard } from "@/components/destination-card";
 import { ErrorAlert } from "@/components/error-alert";
 import { PassageEditor } from "@/components/framing-preview";
 import { PlayerCard } from "@/components/player-card";
-import { SourceCard } from "@/components/source-card";
-import { DownloadProgress, UrlImport } from "@/components/url-import";
-import { SubtitlesCard } from "@/components/subtitles-card";
-import { Button } from "@/components/ui/button";
+import { ProjectSettings } from "@/components/project-settings";
 import type { Analyses } from "@/hooks/use-analyses";
 import { useCorrection } from "@/hooks/use-correction";
 import { useFraming } from "@/hooks/use-framing";
@@ -17,121 +12,20 @@ import { useFramingPreview } from "@/hooks/use-framing-preview";
 import type { Generation } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
-import { chooseVideo } from "@/lib/dialogs";
 import type { Capabilities, Clip, Project, ProjectCheck } from "@/lib/engine";
 import { canMoveZone } from "@/lib/framing";
-import { describeProjectError } from "@/lib/project-texts";
+import type { ErrorText } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
 export function ProjectView({
   project,
   error,
-  activity,
-  progress,
-  create,
-  createFromUrl,
-  cancel,
-  change,
-  replace,
-  setError,
-  generation,
-  analyses,
-  projectCheck,
-  recheck,
-  capabilities,
-  dragging,
-}: ReturnType<typeof useProject> & {
-  generation: Generation;
-  analyses: Analyses;
-  projectCheck: ProjectCheck;
-  recheck: () => void;
-  /** `null` until the dependencies are checked. */
-  capabilities: Capabilities | null;
-  /** A file is held over the window. */
-  dragging: boolean;
-}) {
-  async function choose() {
-    try {
-      const path = await chooseVideo("Choisir une vidéo");
-      if (path) await create(path);
-    } catch (reason) {
-      setError(describeProjectError(reason));
-    }
-  }
-
-  if (activity === "restoring") {
-    return <p className="text-muted-foreground">Ouverture du projet…</p>;
-  }
-
-  const creating = activity === "creating";
+  ...workspace
+}: { error: ErrorText | null } & Parameters<typeof Workspace>[0]) {
   return (
     <>
       {error && <ErrorAlert error={error} />}
-
-      {project && (
-        <Workspace
-          key={project.id}
-          project={project}
-          activity={activity}
-          change={change}
-          replace={replace}
-          projectCheck={projectCheck}
-          recheck={recheck}
-          setError={setError}
-          generation={generation}
-          analyses={analyses}
-          capabilities={capabilities}
-        />
-      )}
-
-      <div
-        className={cn(
-          "flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-6 text-center text-sm transition-colors",
-          !project && "py-20",
-          dragging && "border-primary bg-primary/5",
-        )}
-      >
-        {creating ? (
-          <LoaderCircle className="size-8 animate-spin text-muted-foreground" />
-        ) : (
-          <FileVideo className="size-8 text-muted-foreground" />
-        )}
-        <div>
-          <p className="font-medium">
-            {progress?.step === "downloading"
-              ? "Téléchargement de la vidéo…"
-              : creating
-                ? "Analyse de la vidéo…"
-                : project
-                  ? "Déposez une autre vidéo pour créer un nouveau projet"
-                  : "Déposez une vidéo MP4 pour créer un projet"}
-          </p>
-          {!progress && (
-            <p className="text-muted-foreground">
-              Le fichier reste à son emplacement : il n'est ni copié ni modifié.
-            </p>
-          )}
-        </div>
-        {progress && (
-          <>
-            <DownloadProgress progress={progress} />
-            <Button variant="outline" onClick={cancel}>
-              Annuler l'import
-            </Button>
-          </>
-        )}
-        {/* Only hidden during an import: the address is still there if it fails. */}
-        <div className={progress ? "hidden" : "contents"}>
-          <Button
-            variant={project ? "outline" : "default"}
-            disabled={activity !== null}
-            onClick={() => void choose()}
-          >
-            Choisir une vidéo…
-          </Button>
-          <UrlImport disabled={activity !== null} submit={createFromUrl} />
-        </div>
-      </div>
+      <Workspace key={project.id} project={project} {...workspace} />
     </>
   );
 }
@@ -153,6 +47,7 @@ function Workspace({
   recheck: () => void;
   generation: Generation;
   analyses: Analyses;
+  /** `null` until the dependencies are checked. */
   capabilities: Capabilities | null;
 } & Pick<
   ReturnType<typeof useProject>,
@@ -237,18 +132,14 @@ function Workspace({
 
   return (
     <>
-      <SourceCard
+      <ProjectSettings
         project={project}
         found={sourceFound}
         activity={activity}
-        replace={replace}
-        setError={setError}
-      />
-      <DestinationCard project={project} change={change} setError={setError} />
-      <SubtitlesCard
-        project={project}
         change={change}
+        replace={replace}
         capabilities={capabilities}
+        setError={setError}
       />
       <div
         ref={columns}

@@ -105,15 +105,23 @@ export function FramingControls({
 }) {
   const { clip, mode, wideEnough, adjustable } = framing;
   const automatic = mode === "automatic" && wideEnough;
+  const help = !wideEnough
+    ? "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."
+    : !clip
+      ? "Ajoutez un clip pour régler son cadrage."
+      : automatic
+        ? !preview.result &&
+          "La zone suivra la personne qui parle. Analysez le clip pour voir le résultat avant de générer."
+        : hasPreview && "Faites glisser la zone claire pour recentrer le sujet.";
   return (
-    <div className="flex flex-col gap-2 border-t pt-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex flex-col gap-3 border-t pt-3">
+      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
         <fieldset
           className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm"
           disabled={!adjustable}
-          aria-describedby="framing-help"
+          aria-describedby={help ? "framing-help" : undefined}
         >
-          <legend className="float-left font-medium">Cadrage du clip</legend>
+          <legend className="float-left font-medium">Cadrage</legend>
           {(Object.keys(framingModes) as FramingMode[]).map((value) => (
             <label key={value} className="flex items-center gap-2">
               <input
@@ -127,37 +135,29 @@ export function FramingControls({
             </label>
           ))}
         </fieldset>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!adjustable || framing.isCommonMode}
-          title="Chaque clip garde sa position manuelle"
-          onClick={() => void framing.applyModeToAll()}
-        >
-          Ce mode pour tous les clips
-        </Button>
+        {adjustable && !framing.isCommonMode && (
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Donner ce mode à tous les clips. Chacun garde sa position manuelle"
+            onClick={() => void framing.applyModeToAll()}
+          >
+            Appliquer à tous
+          </Button>
+        )}
       </div>
-      <p className="text-sm font-medium break-words">{clip?.title}</p>
-      {automatic ? (
-        <SplitScreenControl framing={framing} />
-      ) : (
-        <PositionControls framing={framing} />
+      {clip &&
+        wideEnough &&
+        (automatic ? (
+          <SplitScreenControl framing={framing} />
+        ) : (
+          <PositionControls framing={framing} />
+        ))}
+      {help && (
+        <p id="framing-help" className="text-sm text-muted-foreground">
+          {help}
+        </p>
       )}
-      <p id="framing-help" className="text-sm text-muted-foreground">
-        {!wideEnough
-          ? "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."
-          : !clip
-            ? "Ajoutez un clip pour régler son cadrage."
-            : automatic
-              ? preview.result
-                ? hasPreview
-                  ? "Le lecteur montre ce que gardera l'export, à l'arrêt comme en lecture, tant qu'il est dans ce clip."
-                  : "Ce cadrage sera celui de l'export."
-                : "Le cadrage sera calculé à la génération : la zone montrera la personne qui parle. Un plan sans visage utilisera la position du mode manuel. Analysez le clip pour voir le résultat avant."
-              : hasPreview
-                ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
-                : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
-      </p>
       {automatic &&
         clip &&
         !editing &&
@@ -181,25 +181,21 @@ export function FramingControls({
 /** The option of an automatic framing. */
 function SplitScreenControl({ framing }: { framing: Framing }) {
   return (
-    <div className="flex items-start gap-2">
+    <div
+      className="flex items-center gap-2"
+      title="L'une au-dessus de l'autre, celle de gauche en haut"
+    >
       <input
         id="split-screen"
         type="checkbox"
-        className="mt-0.5 size-4 shrink-0 accent-primary"
+        className="size-4 shrink-0 accent-primary"
         checked={framing.splitScreen}
         disabled={!framing.adjustable}
-        aria-describedby="split-screen-help"
         onChange={(event) => void framing.setSplitScreen(event.target.checked)}
       />
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="split-screen">
-          Écran partagé quand deux personnes sont à l'image
-        </Label>
-        <p id="split-screen-help" className="text-sm text-muted-foreground">
-          L'une au-dessus de l'autre, celle de gauche en haut. Le reste du clip
-          est en plein écran.
-        </p>
-      </div>
+      <Label htmlFor="split-screen">
+        Écran partagé quand deux personnes sont à l'image
+      </Label>
     </div>
   );
 }
@@ -208,15 +204,16 @@ function SplitScreenControl({ framing }: { framing: Framing }) {
 function PositionControls({ framing }: { framing: Framing }) {
   return (
     <PositionSlider id="framing" describedBy="framing-help" value={framing}>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!framing.adjustable || framing.isCommonPosition}
-        title="Tous les clips passent en manuel, à cette position"
-        onClick={() => void framing.applyPositionToAll()}
-      >
-        Cette position pour tous
-      </Button>
+      {!framing.isCommonPosition && (
+        <Button
+          variant="ghost"
+          size="sm"
+          title="Tous les clips passent en manuel, à cette position"
+          onClick={() => void framing.applyPositionToAll()}
+        >
+          Cette position pour tous
+        </Button>
+      )}
     </PositionSlider>
   );
 }

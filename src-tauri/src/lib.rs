@@ -31,6 +31,8 @@ pub fn run() {
             commands::last_project,
             commands::list_projects,
             commands::open_project,
+            commands::rename_project,
+            commands::delete_project,
             commands::check_project,
             commands::replace_source,
             commands::check_clip,

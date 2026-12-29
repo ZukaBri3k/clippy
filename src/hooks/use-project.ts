@@ -4,8 +4,10 @@ import {
   cancelImport,
   createProject,
   createProjectFromUrl,
+  deleteProject,
   lastProject,
   openProject,
+  renameProject,
   replaceSource,
   type ImportProgress,
   type Project,
@@ -71,7 +73,7 @@ export function useProject() {
   }, []);
 
   /** Runs an operation on the open project once the previous ones are over. */
-  const enqueue = useCallback((operation: () => Promise<Project>) => {
+  const enqueue = useCallback(<Result,>(operation: () => Promise<Result>) => {
     const response = lastChange.current.then(operation);
     lastChange.current = response.catch(() => {});
     return response;
@@ -146,6 +148,18 @@ export function useProject() {
     // The changes requested on the current project come first.
     open(() => enqueue(() => openProject(id)), "opening");
 
+  /** Renames a project of the list. Rejects with a `ProjectError`. */
+  const rename = async (id: string, title: string) => {
+    const renamed = await enqueue(() => renameProject(id, title));
+    setProject((current) => (current?.id === id ? renamed : current));
+  };
+
+  /** Deletes a project of the list. Rejects with a `ProjectError`. */
+  const remove = async (id: string) => {
+    await enqueue(() => deleteProject(id));
+    setProject((current) => (current?.id === id ? null : current));
+  };
+
   /** Creates a project from the address of a video. Returns whether it was created. */
   const createFromUrl = (address: string) =>
     open(async () => {
@@ -175,6 +189,8 @@ export function useProject() {
     create,
     createFromUrl,
     openExisting,
+    rename,
+    remove,
     replace,
     cancel,
     change,
