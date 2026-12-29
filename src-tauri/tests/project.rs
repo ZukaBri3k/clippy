@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use clippy_lib::engine::{
     Clip, ClipDraft, ClipField, ClipFieldError, ClipRule, Engine, Project, ProjectError,
-    SearchPaths,
+    RenderSettings, SearchPaths,
 };
 use common::{create_project, generate, generate_video, open_engine};
 use tempfile::TempDir;
@@ -290,9 +290,9 @@ fn a_project_created_by_version_0_1_0_is_still_restored() {
     assert_eq!(project.reference, None);
 }
 
-/// Projects saved before the framing could be adjusted only have a destination.
+/// The first projects that could be generated only have a destination.
 #[tokio::test]
-async fn a_project_saved_without_framing_is_centred() {
+async fn a_project_saved_with_only_a_destination_has_the_default_settings() {
     let dir = TempDir::new().unwrap();
     let app_data = dir.path().join("data");
     let video = generate_video(dir.path().join("video.mp4"));
@@ -305,9 +305,11 @@ async fn a_project_saved_without_framing_is_centred() {
 
     let project = open_engine(&app_data).last_project().unwrap().unwrap();
 
-    let settings = project.render_settings;
-    assert_eq!(settings.destination.as_deref(), Some(Path::new("/exports")));
-    assert_eq!(settings.framing, 0.5);
+    let expected = RenderSettings {
+        destination: Some("/exports".into()),
+        ..RenderSettings::default()
+    };
+    assert_eq!(project.render_settings, expected);
 }
 
 #[tokio::test]
@@ -536,6 +538,7 @@ async fn a_clip_keeps_its_identifier_when_it_is_modified_or_moves_in_the_list() 
         title: "La célébration".to_owned(),
         start: 0.25,
         end: 2.0,
+        framing: third.framing.clone(),
     };
     assert_eq!(modified.clips, [second.clone(), expected]);
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(modified)));

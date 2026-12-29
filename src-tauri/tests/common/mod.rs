@@ -3,11 +3,14 @@
 // No test file uses all of it.
 #![allow(dead_code)]
 
+pub mod faces;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clippy_lib::engine::{
-    ClipDraft, Engine, Export, GenerationError, Job, JobState, Project, SearchPaths,
+    ClipDraft, Engine, Export, Framing, FramingMode, GenerationError, Job, JobState, Project,
+    SearchPaths,
 };
 use tempfile::TempDir;
 
@@ -71,7 +74,7 @@ pub fn files(dir: &Path) -> Vec<String> {
     names
 }
 
-/// A project whose exports go to a new folder, with one clip.
+/// A project whose exports go to a new folder, with one clip in manual framing.
 pub struct Scene {
     pub engine: Engine,
     pub project: Project,
@@ -89,9 +92,7 @@ impl Scene {
         std::fs::create_dir(&exports).unwrap();
         let project = engine.create_project(&video).await.unwrap();
         engine.set_destination(&project.id, &exports).unwrap();
-        let project = engine
-            .add_clip(&project.id, draft("Le but", start, end))
-            .unwrap();
+        let project = add_manual_clip(&engine, &project.id, draft("Le but", start, end));
         Self {
             engine,
             project,
@@ -104,6 +105,16 @@ impl Scene {
     pub async fn generate(&self, index: usize) -> Result<Export, GenerationError> {
         generate_clip(&self.engine, &self.project, index).await
     }
+}
+
+/// Adds a clip whose framing is manual, for the tests about something else: a new clip is
+/// automatic, and its faces would be searched.
+pub fn add_manual_clip(engine: &Engine, project_id: &str, draft: ClipDraft) -> Project {
+    let project = engine.add_clip(project_id, draft).unwrap();
+    let clip = project.clips.last().unwrap().id.clone();
+    engine
+        .set_framing_mode(project_id, &[clip], FramingMode::Manual, false)
+        .unwrap()
 }
 
 /// Generates one clip and returns what became of it, launch included.
@@ -162,15 +173,27 @@ pub fn write_model(dir: &Path, vocabulary: i32) -> PathBuf {
 pub async fn three_clips() -> Scene {
     let scene = Scene::new(generate_video, 0.0, 0.5).await;
     let id = &scene.project.id;
+    add_manual_clip(&scene.engine, id, draft("Le but", 0.5, 1.0));
+    let project = add_manual_clip(&scene.engine, id, draft("Le but", 1.0, 1.5));
+    Scene { project, ..scene }
+}
+
+pub fn manual(position: f64) -> Framing {
+    Framing {
+        mode: FramingMode::Manual,
+        position,
+        split_screen: false,
+        corrections: vec![],
+    }
+}
+
+/// Moves the zone of the clip at this position of the list.
+pub fn set_position(scene: &Scene, index: usize, position: f64) -> Project {
+    let clip = std::slice::from_ref(&scene.project.clips[index].id);
     scene
         .engine
-        .add_clip(id, draft("Le but", 0.5, 1.0))
-        .unwrap();
-    let project = scene
-        .engine
-        .add_clip(id, draft("Le but", 1.0, 1.5))
-        .unwrap();
-    Scene { project, ..scene }
+        .set_framing(&scene.project.id, clip, manual(position))
+        .unwrap()
 }
 
 pub fn ids(scene: &Scene) -> Vec<String> {

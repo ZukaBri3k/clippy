@@ -89,7 +89,26 @@ Fermer l'application arrête FFmpeg. À la réouverture du projet, l'état de ch
 
 Pendant le rendu, le fichier est écrit dans un dossier caché `.clippy-…` de la destination, supprimé à la fin. Si l'application s'arrête brutalement, il l'est à la prochaine ouverture du projet. Les dossiers laissés par une version plus ancienne peuvent être supprimés à la main.
 
-Le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Cadrage », pour recentrer le sujet. Ce réglage est commun à tous les clips du projet et s'applique aux générations lancées ensuite. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+En cadrage manuel, le lecteur montre la zone 9:16 conservée. Faites-la glisser sur l'image, ou utilisez le curseur « Position », pour recentrer le sujet. Chaque clip a son propre cadrage : cliquez sur le titre d'un clip dans la liste pour voir et régler le sien. Le réglage s'applique aux générations lancées ensuite, et un export qui n'y correspond plus est signalé. Il est désactivé quand l'image n'est pas plus large que le format 9:16.
+
+Deux modes sont proposés pour chaque clip, et la liste indique lequel est choisi :
+
+- **Manuel** : la zone reste à la position choisie, au centre au départ. « Cette position pour tous » passe tous les clips en manuel, à cette position.
+- **Automatique**, par défaut pour un nouveau clip : à la génération, l'application cherche les visages avec Vision, le composant de macOS, sans rien installer ni envoyer sur Internet. La zone montre la personne qui parle, la suit en douceur et passe à une autre en coupe nette. Elle change aussi exactement sur les coupes de la vidéo. La personne qui parle est celle dont les lèvres bougent, surtout quand il y a du son ; entre deux cas proches, le plus grand visage l'emporte. Un cadrage dure au moins une seconde, sauf si le plan d'origine est plus court. Deux personnes assez proches pour tenir dans la zone sont montrées ensemble. La zone garde sa place quand le visage disparaît un instant. Les visages de moins de 9 % de la hauteur de l'image sont ignorés, et un plan sans visage utilise la position manuelle du clip. Un visage de profil ou flou, une bouche cachée ou un rire peuvent tromper ce choix.
+
+En automatique, l'option **« Écran partagé quand deux personnes sont à l'image »** coupe l'image en deux moitiés superposées, avec une personne dans chacune, celle de gauche en haut. Chacune garde sa moitié pendant tout le plan, et personne n'apparaît dans les deux à la fois. S'il y a plus de deux personnes, les deux plus actives sont retenues. Le plan reste en plein écran quand une seule personne est visible, ou quand deux personnes sont trop proches pour être séparées. Un écran partagé demande au moins une seconde et demie à deux, sauf si le plan est plus court. Pendant l'écran partagé, les sous-titres sont centrés sur la séparation ; un groupe de mots garde la place de son début. Quand quelqu'un sort de l'image, sa moitié peut rester vide un instant, moins d'une seconde.
+
+Pour voir le cadrage automatique avant de générer, cliquez sur « Analyser ce clip » sous le lecteur ; l'analyse peut être annulée. Le lecteur montre ensuite, à l'arrêt comme en lecture, la zone que gardera l'export, ou les deux moitiés d'un écran partagé, repérées « Haut » et « Bas ». La liste des passages donne le début, la fin et la disposition de chacun ; cliquez sur l'un d'eux pour y aller. L'aperçu disparaît si la vidéo, le début ou la fin du clip changent : il suffit de relancer l'analyse.
+
+Si l'automatique se trompe, corrigez seulement le passage concerné. « Éditer les passages », sur le clip ou sous le lecteur, remplace la liste des clips par celle des passages, à côté du lecteur : cliquez sur un passage, puis choisissez ce qu'il doit montrer. Chaque changement est enregistré aussitôt, et « Terminer » ramène la liste des clips.
+
+- **Choisir une personne** : les visages repérés sont encadrés dans le lecteur, qui va à l'image du passage où il y en a le plus. Cliquez sur la personne à montrer.
+- **Écran partagé** : possible quand deux personnes assez éloignées l'une de l'autre sont visibles ensemble dans le passage, même un instant.
+- **Position fixe** : faites glisser la zone dans le lecteur, ou utilisez le curseur.
+
+Le lecteur montre aussitôt le résultat, le reste du clip ne change pas, et un export plus ancien est signalé. « Annuler la correction » rend le cadrage automatique. Les corrections sont enregistrées avec le projet, dans le temps de la vidéo : elles restent après une nouvelle analyse, et la partie qui sort des limites du clip est gardée sans effet. Si, après un tel changement, il ne reste à côté d'une correction qu'un morceau de passage de moins d'une seconde, elle le recouvre, pour éviter un cadrage trop bref. En manuel, les corrections sont gardées sans effet.
+
+« Ce mode pour tous les clips » donne à tous le mode du clip sélectionné, avec son option, et chacun garde sa position manuelle et ses corrections. L'analyse est conservée avec les données de l'application : la génération réutilise celle de l'aperçu, et inversement, tant que la vidéo, le début et la fin n'ont pas changé.
 
 L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 
@@ -137,6 +156,12 @@ Un test du vrai modèle Whisper se lance aussi à la demande. Il utilise la voix
 
 ```bash
 pnpm test --test subtitles -- --ignored
+```
+
+Un test du vrai Vision se lance aussi à la demande, sur une vidéo locale et un extrait en secondes. Il affiche l'emplacement du clip produit, pour le regarder :
+
+```bash
+CLIPPY_FACES_VIDEO=video.mp4 CLIPPY_FACES_CLIP=12-20 pnpm test --test automatic_framing -- --ignored --nocapture
 ```
 
 Vérification des types et construction de l'interface :

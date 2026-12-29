@@ -9,8 +9,8 @@ use clippy_lib::engine::{
     SearchPaths,
 };
 use common::{
-    Scene, draft, export, files, find_tool, follow, generate, ids, jobs, launch, status,
-    three_clips,
+    Scene, draft, export, files, find_tool, follow, generate, ids, jobs, launch, manual,
+    set_position, status, three_clips,
 };
 
 #[tokio::test]
@@ -87,6 +87,7 @@ async fn the_progress_goes_through_each_step_to_the_end() {
             assert!(!files(&scene.exports).contains(&"001_le-but.mp4".to_owned()));
             match progress {
                 Progress::Preparation => assert!(ratios.is_empty()),
+                Progress::Analysis { .. } => panic!("the framing is manual"),
                 Progress::Transcription => panic!("no subtitles were requested"),
                 Progress::Rendering { ratio } => ratios.push(*ratio),
                 Progress::Verification => verified = true,
@@ -155,7 +156,7 @@ async fn a_clip_changed_during_the_batch_is_generated_as_it_was_launched() {
             scene.engine.update_clip(id, &second.id, draft).unwrap();
             let third = &scene.project.clips[2].id;
             scene.engine.delete_clip(id, third).unwrap();
-            scene.engine.set_framing(id, 0.0).unwrap();
+            set_position(&scene, 1, 0.0);
         }
     })
     .await;
@@ -168,10 +169,10 @@ async fn a_clip_changed_during_the_batch_is_generated_as_it_was_launched() {
     );
     // The job keeps the definition it used, so that the difference can be shown.
     assert_eq!(jobs[1].clip, *second);
-    assert_eq!(jobs[1].settings.framing, 0.5);
+    assert_eq!(jobs[1].clip.framing, manual(0.5));
     let project = scene.engine.last_project().unwrap().unwrap();
     assert_eq!(project.clips[1].title, "Autre titre");
-    assert_eq!(project.render_settings.framing, 0.0);
+    assert_eq!(project.clips[1].framing, manual(0.0));
 }
 
 /// Launches all the clips, and checks that none was.

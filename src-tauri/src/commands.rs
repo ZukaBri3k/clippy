@@ -8,8 +8,9 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, GenerationError, ImportMode, ImportProgress, Job, Measures,
-    Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
+    ClipDraft, Diagnostic, Engine, Framing, FramingCorrection, FramingMode, FramingPreview,
+    GenerationError, ImportMode, ImportProgress, Job, Measures, Project, ProjectCheck,
+    ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -194,9 +195,41 @@ pub async fn set_destination(
 pub async fn set_framing(
     engine: State<'_, Engine>,
     project_id: String,
-    framing: f64,
+    clip_ids: Vec<String>,
+    framing: Framing,
 ) -> Result<Project, ProjectError> {
-    engine.set_framing(&project_id, framing)
+    engine.set_framing(&project_id, &clip_ids, framing)
+}
+
+#[tauri::command]
+pub async fn set_framing_mode(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_ids: Vec<String>,
+    mode: FramingMode,
+    split_screen: bool,
+) -> Result<Project, ProjectError> {
+    engine.set_framing_mode(&project_id, &clip_ids, mode, split_screen)
+}
+
+#[tauri::command]
+pub async fn correct_framing(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    correction: FramingCorrection,
+) -> Result<Project, ProjectError> {
+    engine.correct_framing(&project_id, &clip_id, correction)
+}
+
+#[tauri::command]
+pub async fn cancel_correction(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    start: f64,
+) -> Result<Project, ProjectError> {
+    engine.cancel_correction(&project_id, &clip_id, start)
 }
 
 #[tauri::command]
@@ -231,6 +264,37 @@ pub async fn remove_transcript(
     project_id: String,
 ) -> Result<Project, ProjectError> {
     engine.remove_transcript(&project_id)
+}
+
+/// Answers when the analysis is over. It goes on if the interface is reloaded.
+#[tauri::command]
+pub async fn analyse_clip(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    on_progress: Channel<f64>,
+) -> Result<(), GenerationError> {
+    engine
+        .analyse_clip(&project_id, &clip_id, |ratio| {
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_progress.send(ratio);
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn cancel_analysis(engine: State<'_, Engine>, clip_id: String) -> Result<(), ()> {
+    engine.cancel_analysis(&clip_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn framing_preview(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+) -> Result<Option<FramingPreview>, ProjectError> {
+    engine.framing_preview(&project_id, &clip_id)
 }
 
 /// Answers when all the clips are over. The batch goes on if the interface is reloaded.

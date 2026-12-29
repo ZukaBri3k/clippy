@@ -72,9 +72,42 @@ export type Clip = {
   /** In seconds from the beginning of the source. */
   start: number;
   end: number;
+  framing: ClipFraming;
 };
 
-export type ClipDraft = Omit<Clip, "id">;
+/** How a clip is framed: the zone stays at the chosen position, or shows the person who
+ * speaks. */
+export type FramingMode = "manual" | "automatic";
+
+/** Which part of the image the export keeps. */
+export type ClipFraming = {
+  mode: FramingMode;
+  /** Where the 9:16 zone stands, from 0 (left) to 1 (right). */
+  position: number;
+  /** In automatic, two people are shown one above the other while they are both in the
+   * image. Kept in manual, without any effect. */
+  splitScreen: boolean;
+  /** Sorted, without any overlap. Kept in manual, without any effect. */
+  corrections: FramingCorrection[];
+};
+
+/** What the user chose to show during a part of a clip. The times are in seconds from the
+ * beginning of the source. What is outside the limits of the clip has no effect. */
+export type FramingCorrection = {
+  start: number;
+  end: number;
+  shown: CorrectedView;
+};
+
+export type CorrectedView =
+  /** The person whose face is the closest to this point at this time. The point is in
+   * fractions of the image, from its top left corner. */
+  | { kind: "person"; time: number; x: number; y: number }
+  | { kind: "split" }
+  /** From 0 (left) to 1 (right). */
+  | { kind: "position"; position: number };
+
+export type ClipDraft = Omit<Clip, "id" | "framing">;
 
 export type ClipField = "start" | "end";
 
@@ -152,8 +185,6 @@ export type Project = {
   renderSettings: {
     /** The folder that receives the exports. */
     destination: string | null;
-    /** Where the 9:16 zone that is kept stands, from 0 (left) to 1 (right). */
-    framing: number;
     subtitles: SubtitleSettings;
   };
   /** As they were when the project was read: `projectMeasures` gives the current ones. */
@@ -220,10 +251,59 @@ export type ProjectError =
 
 export type Progress =
   | { step: "preparation" }
+  /** The search for the faces and the cuts, unless it was already made. `ratio` goes from
+   * 0 to 1. */
+  | { step: "analysis"; ratio: number }
   | { step: "transcription" }
   /** `ratio` goes from 0 to 1. */
   | { step: "rendering"; ratio: number }
   | { step: "verification" };
+
+/** What the export of a clip will show. */
+export type FramingPreview = {
+  /** How many images of the export there are in a second. */
+  frameRate: number;
+  /** They follow each other and cover the whole clip. */
+  passages: FramingPassage[];
+  /** Those who can be chosen for a correction. Someone has another entry in each shot. */
+  people: VisiblePerson[];
+};
+
+export type VisiblePerson = {
+  /** In the export, from 0. */
+  firstImage: number;
+  /** Where the face is in each image from there, in fractions of the image of the source. */
+  faces: [left: number, top: number, width: number, height: number][];
+};
+
+/** `withoutFace`: the zone stands at the position chosen by the user. */
+export type FramingLayout = "withoutFace" | "full" | "split";
+
+/** A part of a clip that shows the same people. */
+export type FramingPassage = {
+  /** In seconds from the beginning of the source. */
+  start: number;
+  end: number;
+  layout: FramingLayout;
+  /** The parts of the source that are shown: a single one, or the top half then the bottom
+   * one in split screen. */
+  zones: MovingZone[];
+  /** The one that applies to this passage. Its limits may be wider. */
+  correction: FramingCorrection | null;
+  /** The passage shows what the correction asks for. When this is not possible, it shows the
+   * result of the analysis. */
+  corrected: boolean;
+  /** Whether a correction can show two people one above the other. */
+  canSplit: boolean;
+};
+
+/** A zone that moves but keeps its size, in fractions of the image of the source. */
+export type MovingZone = {
+  width: number;
+  height: number;
+  /** Its left and top sides in each image of the export. */
+  corners: [left: number, top: number][];
+};
 
 export type Export = {
   path: string;
@@ -254,6 +334,8 @@ export type GenerationError =
   | { kind: "destinationNotWritable"; path: string; reason: string }
   | { kind: "subtitlesUnavailable"; dependency: Dependency; problem: Problem }
   | { kind: "sourceWithoutSound" }
+  | { kind: "analysisFailed"; log: string }
+  | { kind: "analysisCancelled" }
   | { kind: "transcriptionFailed"; log: string }
   | { kind: "renderFailed"; log: string }
   | { kind: "interrupted" }
@@ -384,9 +466,43 @@ export const exportClips = (projectId: string, path: string) =>
 export const setDestination = (projectId: string, path: string) =>
   invoke<Project>("set_destination", { projectId, path });
 
-/** Rejects with a `ProjectError`. */
-export const setFraming = (projectId: string, framing: number) =>
-  invoke<Project>("set_framing", { projectId, framing });
+/** Changes all these clips, or none. Rejects with a `ProjectError`. */
+export const setFraming = (
+  projectId: string,
+  clipIds: string[],
+  framing: ClipFraming,
+) => invoke<Project>("set_framing", { projectId, clipIds, framing });
+
+/** Each clip keeps its position, and its choice of a split screen in manual. Changes all these clips, or none. Rejects with a
+ * `ProjectError`. */
+export const setFramingMode = (
+  projectId: string,
+  clipIds: string[],
+  mode: FramingMode,
+  splitScreen: boolean,
+) =>
+  invoke<Project>("set_framing_mode", {
+    projectId,
+    clipIds,
+    mode,
+    splitScreen,
+  });
+
+/** Takes the place of the previous corrections where they overlap. Rejects with a
+ * `ProjectError`. */
+export const correctFraming = (
+  projectId: string,
+  clipId: string,
+  correction: FramingCorrection,
+) => invoke<Project>("correct_framing", { projectId, clipId, correction });
+
+/** Goes back to the result of the analysis in place of the correction that begins at this
+ * time. Rejects with a `ProjectError`. */
+export const cancelCorrection = (
+  projectId: string,
+  clipId: string,
+  start: number,
+) => invoke<Project>("cancel_correction", { projectId, clipId, start });
 
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>
@@ -403,6 +519,29 @@ export const importTranscript = (projectId: string, text: string) =>
 /** Rejects with a `ProjectError`. */
 export const removeTranscript = (projectId: string) =>
   invoke<Project>("remove_transcript", { projectId });
+
+/** Searches what an automatic clip will show, without generating it: `framingPreview` then
+ * tells the result. `onProgress` receives a ratio from 0 to 1. Rejects with a
+ * `GenerationError`. */
+export const analyseClip = (
+  projectId: string,
+  clipId: string,
+  onProgress: (ratio: number) => void,
+) =>
+  invoke<void>("analyse_clip", {
+    projectId,
+    clipId,
+    onProgress: new Channel(onProgress),
+  });
+
+/** The analysis of this clip then rejects with `analysisCancelled`. */
+export const cancelAnalysis = (clipId: string) =>
+  invoke<void>("cancel_analysis", { clipId });
+
+/** `null` when the clip must be analysed first, or does not have to be. Rejects with a
+ * `ProjectError`. */
+export const framingPreview = (projectId: string, clipId: string) =>
+  invoke<FramingPreview | null>("framing_preview", { projectId, clipId });
 
 /** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
  * `GenerationError` when the batch is refused: no clip was launched. */

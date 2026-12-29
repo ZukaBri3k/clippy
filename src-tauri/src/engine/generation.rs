@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,11 +12,14 @@ use uuid::Uuid;
 
 use super::batch::Job;
 use super::clip::{Clip, ClipFieldError};
+use super::clip_analysis::ClipAnalyser;
 use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
+use super::framing_analysis::Passage;
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
+use super::split_screen::Half;
 use super::subtitles::{self, SubtitleFiles, SubtitleStyle};
 use super::transcription::{self, Transcriber, Word};
 
@@ -37,6 +41,11 @@ const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
 #[serde(tag = "step", rename_all = "camelCase")]
 pub enum Progress {
     Preparation,
+    /// The search for the faces and the cuts. Only for an automatic framing whose analysis is
+    /// not known yet. `ratio` goes from 0 to 1.
+    Analysis {
+        ratio: f64,
+    },
     /// Only for subtitles that do not come from a transcript. Its progress is unknown.
     Transcription,
     /// `ratio` goes from 0 to 1.
@@ -88,6 +97,12 @@ pub enum GenerationError {
     },
     /// The source has no sound to transcribe, and the transcript does not cover every clip.
     SourceWithoutSound,
+    /// The faces or the cuts of the clip could not be searched. `log` tells why.
+    AnalysisFailed {
+        log: String,
+    },
+    /// The user stopped an analysis launched on its own, or the application is being closed.
+    AnalysisCancelled,
     /// The speech could not be turned into text. `log` is what the tool reported.
     TranscriptionFailed {
         log: String,
@@ -123,13 +138,17 @@ impl From<ProjectError> for GenerationError {
 pub(super) struct Generator {
     pub ffmpeg: Tool,
     ffprobe: Tool,
+    analyser: Arc<ClipAnalyser>,
     /// `None` when the voice cannot be transcribed, or does not have to be.
     pub transcriber: Option<Arc<dyn Transcriber>>,
 }
 
 impl Generator {
     /// Fails when something that no clip can do without is missing.
-    pub(super) async fn new(tools: Tools) -> Result<Self, GenerationError> {
+    pub(super) async fn new(
+        tools: Tools,
+        analyser: Arc<ClipAnalyser>,
+    ) -> Result<Self, GenerationError> {
         let Tools {
             ffmpeg: Some(ffmpeg),
             ffprobe: Some(ffprobe),
@@ -149,6 +168,7 @@ impl Generator {
         Ok(Self {
             ffmpeg,
             ffprobe,
+            analyser,
             transcriber: None,
         })
     }
@@ -171,6 +191,23 @@ impl Generator {
 
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
+        let mut split_images = Vec::new();
+        let framing_filter = if clip.framing.needs_analysis(source) {
+            let dir = temporary_dir.path();
+            let on_ratio = |ratio| on_progress(Progress::Analysis { ratio });
+            let analysis = self
+                .analyser
+                .analyse(&self.ffmpeg.path, source, clip, dir, on_ratio)
+                .await?;
+            let plan = analysis.plan(clip, source.ratio());
+            let passages = plan.passages(clip.framing.position);
+            split_images = find_split_images(&passages);
+            variable_framing(source, &passages, dir)
+                .map_err(|error| not_writable(destination, &error))?
+        } else {
+            fixed_crop(clip.framing.position)
+        };
+
         let with_subtitles = project.render_settings.subtitles.enabled;
         let mut subtitles = None;
         let mut approximate = false;
@@ -192,16 +229,16 @@ impl Generator {
                 (None, None) => Vec::new(),
             };
             let style = project.render_settings.subtitles.style;
-            subtitles = subtitles::write(temporary_dir.path(), &words, duration, style)
-                .map_err(|error| not_writable(destination, &error))?;
+            subtitles =
+                subtitles::write(temporary_dir.path(), &words, duration, style, &split_images)
+                    .map_err(|error| not_writable(destination, &error))?;
         }
 
         on_progress(Progress::Rendering { ratio: 0.0 });
-        let framing = project.render_settings.framing;
         let subtitles_filter = subtitles.as_ref().map(SubtitleFiles::filter);
         let arguments = render_arguments(
             source,
-            framing,
+            framing_filter,
             clip.start,
             frames,
             duration,
@@ -259,6 +296,7 @@ impl Generator {
         let tool = |tool: &Tool| format!("{} ({})", tool.path.display(), tool.version);
         let destination = project.render_settings.destination.as_deref();
         let (step, detail) = match error {
+            GenerationError::AnalysisFailed { log } => ("analyse du cadrage", log.clone()),
             GenerationError::TranscriptionFailed { log } => ("transcription", log.clone()),
             GenerationError::RenderFailed { log } => ("rendu", log.clone()),
             GenerationError::InvalidExport { log } => ("vérification", log.clone()),
@@ -305,6 +343,12 @@ pub(super) fn given_words(project: &Project, clip: &Clip) -> Option<GivenWords> 
 
 /// Checks everything a launch can check in advance about these clips and their files.
 pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
+    check_clips(project, positions)?;
+    prepare(project, Uuid::new_v4()).map(drop)
+}
+
+/// Checks the definitions of these clips.
+pub(super) fn check_clips(project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
     let clips: Vec<RefusedClip> = positions
         .iter()
         .filter_map(|&position| {
@@ -317,10 +361,11 @@ pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), Genera
             })
         })
         .collect();
-    if !clips.is_empty() {
-        return Err(GenerationError::InvalidClips { clips });
+    if clips.is_empty() {
+        Ok(())
+    } else {
+        Err(GenerationError::InvalidClips { clips })
     }
-    prepare(project, Uuid::new_v4()).map(drop)
 }
 
 fn temporary_dir_name(job: Uuid) -> String {
@@ -357,7 +402,7 @@ fn prepare(project: &Project, job: Uuid) -> Result<(&Path, TempDir), GenerationE
     Ok((destination, temporary_dir))
 }
 
-fn check_source(source: &Source) -> Result<(), GenerationError> {
+pub(super) fn check_source(source: &Source) -> Result<(), GenerationError> {
     if source.is_found() {
         return Ok(());
     }
@@ -374,13 +419,14 @@ fn not_writable(destination: &Path, error: &io::Error) -> GenerationError {
 }
 
 /// The number of images closest to the requested duration.
-fn frame_count(clip: &Clip) -> u32 {
+pub(super) fn frame_count(clip: &Clip) -> u32 {
     let frames = (clip.end - clip.start) * f64::from(FRAME_RATE);
     (frames.round() as u32).max(1)
 }
 
 /// Keeps the sound of the clip, in seconds from the position FFmpeg was sent to. The
-/// transcription uses it too, so that the words have the times of the image.
+/// transcription and the analysis use it too, so that what they hear has the times of the
+/// image.
 pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
     // A sound that starts late or stops early is completed with silence.
     format!(
@@ -389,11 +435,141 @@ pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
     )
 }
 
+/// Keeps the zone at this position, from 0 to 1, in the size of the exports.
+fn fixed_crop(position: f64) -> String {
+    // The largest 9:16 zone of the displayed image, whose pixels may not be square.
+    // FFmpeg has already applied the rotation. It usually cuts at even positions
+    // only: with an even width, the zone reaches the right edge of an even image.
+    format!(
+        "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
+         :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{position}',\
+         scale={WIDTH}:{HEIGHT}:out_range=tv,setsar=1,format=yuv420p"
+    )
+}
+
+/// The images of an export that show a split screen.
+fn find_split_images(passages: &[Passage]) -> Vec<Range<usize>> {
+    let mut end = 0;
+    let mut split = Vec::new();
+    for passage in passages {
+        let start = end;
+        end += passage.images();
+        if matches!(passage, Passage::Split(_)) {
+            split.push(start..end);
+        }
+    }
+    split
+}
+
+/// Draws the passages of an export, one after the other. The files they need are written in
+/// `dir`. The image must be wider than the zone.
+fn variable_framing(source: &Source, passages: &[Passage], dir: &Path) -> io::Result<String> {
+    if let [Passage::Full(positions)] = passages {
+        return moving_zone(source, positions, &dir.join("framing.txt"));
+    }
+    // Each passage has its own copy of the video, of which it only keeps its images.
+    let copies: String = (0..passages.len()).map(|i| format!("[in{i}]")).collect();
+    let results: String = (0..passages.len()).map(|i| format!("[out{i}]")).collect();
+    let mut graph = format!("split={}{copies};", passages.len());
+    let mut start = 0;
+    for (index, passage) in passages.iter().enumerate() {
+        let end = start + passage.images();
+        let file = |name: &str| dir.join(format!("framing-{index}{name}.txt"));
+        let drawing = match passage {
+            Passage::Full(positions) => moving_zone(source, positions, &file(""))?,
+            Passage::Split([top, bottom]) => {
+                let top = moving_half(source, top, &file("-top"))?;
+                let bottom = moving_half(source, bottom, &file("-bottom"))?;
+                format!(
+                    "split[in{index}a][in{index}b];[in{index}a]{top}[top{index}];\
+                     [in{index}b]{bottom}[bottom{index}];[top{index}][bottom{index}]vstack"
+                )
+            }
+        };
+        graph += &format!(
+            "[in{index}]trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS,\
+             {drawing}[out{index}];"
+        );
+        start = end;
+    }
+    // The times are counted again, so that they are exactly the ones of the images.
+    graph += &format!(
+        "{results}concat=n={},settb=1/{FRAME_RATE},setpts=N,fps={FRAME_RATE}",
+        passages.len()
+    );
+    Ok(graph)
+}
+
+/// Shows the 9:16 zone at one position for each image, from 0 to 1.
+fn moving_zone(source: &Source, positions: &[f64], commands: &Path) -> io::Result<String> {
+    let corners = positions.iter().map(|position| (*position, 0.0));
+    let width = even(f64::from(HEIGHT) * source.ratio());
+    let travel = f64::from(width - WIDTH);
+    let corners = corners.map(|(position, top)| (travel * position, top));
+    moving_crop((width, HEIGHT), (WIDTH, HEIGHT), corners, commands)
+}
+
+/// Shows the zone of a half of a split screen.
+fn moving_half(source: &Source, half: &Half, commands: &Path) -> io::Result<String> {
+    let height = f64::from(HEIGHT / 2) / half.height;
+    let size = (
+        even(height * source.ratio()).max(WIDTH),
+        even(height).max(HEIGHT / 2),
+    );
+    let corners = half.corners.iter();
+    let corners = corners.map(|(left, top)| (left * f64::from(size.0), top * f64::from(size.1)));
+    moving_crop(size, (WIDTH, HEIGHT / 2), corners, commands)
+}
+
+fn even(size: f64) -> u32 {
+    2 * (size / 2.0).round() as u32
+}
+
+/// Enlarges the image to this size, then only shows a part of it, whose top left corner is
+/// given in pixels for each image. The moves are written in the file `commands`.
+fn moving_crop(
+    enlarged: (u32, u32),
+    shown: (u32, u32),
+    corners: impl Iterator<Item = (f64, f64)>,
+    commands: &Path,
+) -> io::Result<String> {
+    // The image is enlarged first: the zone then moves by one pixel of the export at least,
+    // instead of one pixel of the source, which would be seen as a tremor.
+    let (width, height) = enlarged;
+    let last = (width - shown.0, height - shown.1);
+    // The commands are meant for this filter only, and not for those of the other passages.
+    let name = commands.file_stem().unwrap_or_default().to_string_lossy();
+    let mut current = None;
+    let mut list = String::new();
+    for (index, (left, top)) in corners.enumerate() {
+        let corner = (
+            (left.round() as u32).min(last.0),
+            (top.round() as u32).min(last.1),
+        );
+        if current != Some(corner) {
+            // Half an image early, whatever the rounding of the times is.
+            let time = ((index as f64 - 0.5) / f64::from(FRAME_RATE)).max(0.0);
+            let (x, y) = corner;
+            list += &format!("{time:.4} crop@{name} x {x}, crop@{name} y {y};\n");
+            current = Some(corner);
+        }
+    }
+    fs::write(commands, list)?;
+    // With `exact`, the zone does not only stand at even positions.
+    Ok(format!(
+        "scale={width}:{height}:out_range=tv,setsar=1,format=yuv420p,sendcmd=f={},\
+         crop@{name}={}:{}:0:0:exact=1",
+        media_tools::filter_value(commands),
+        shown.0,
+        shown.1
+    ))
+}
+
 /// Everything FFmpeg needs except the output file. The arguments never go through a shell.
 /// `duration` is the one of these `frames`, in seconds.
 fn render_arguments(
     source: &Source,
-    framing: f64,
+    framing_filter: String,
     start: f64,
     frames: u32,
     duration: f64,
@@ -405,17 +581,8 @@ fn render_arguments(
     let mut video_filter = vec![
         format!("fps={FRAME_RATE}:start_time=0"),
         "tpad=stop_mode=clone:stop=-1".to_owned(),
-        // The largest 9:16 zone of the displayed image, whose pixels may not be square.
-        // FFmpeg has already applied the rotation. It usually cuts at even positions
-        // only: with an even width, the zone reaches the right edge of an even image.
-        format!(
-            "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
-             :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{framing}'"
-        ),
-        format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
-        "setsar=1".to_owned(),
-        "format=yuv420p".to_owned(),
     ];
+    video_filter.push(framing_filter);
     video_filter.extend(subtitles_filter);
     let video_filter = video_filter.join(",");
     let audio_filter = audio_filter(SAMPLE_RATE, duration);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   Ban,
@@ -11,12 +11,12 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { isActive, isSameDefinition } from "@/hooks/use-generation";
-import type { Clip, Export, Job, Project } from "@/lib/engine";
+import type { Clip, Export, Job, Progress, Project } from "@/lib/engine";
 import {
   describeGenerationError,
   describeProgress,
 } from "@/lib/generation-texts";
-import { fileName } from "@/lib/project-texts";
+import { fileName, type ErrorText } from "@/lib/project-texts";
 
 /** What happened to the last generation of a clip. `clip` is its current definition,
  * absent when it was removed from the project. */
@@ -47,6 +47,55 @@ export function GenerationStatus({
   );
 }
 
+/** How far a step is, with an optional button at its end. */
+export function StepProgress({
+  progress,
+  children,
+}: {
+  progress: Progress;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+      <span className="w-28 tabular-nums">{describeProgress(progress)}</span>
+      <progress
+        className="h-1.5 flex-1 accent-primary"
+        aria-label="Progression de l'étape"
+        // Without a value, the bar shows that the duration of the step is unknown.
+        value={"ratio" in progress ? progress.ratio : undefined}
+      />
+      {children}
+    </div>
+  );
+}
+
+/** `log` holds the technical details, if any. */
+export function FailureAlert({
+  error,
+  log,
+}: {
+  error: ErrorText;
+  log: string | null;
+}) {
+  return (
+    <Alert variant="destructive">
+      <CircleAlert />
+      <AlertTitle>{error.title}</AlertTitle>
+      <AlertDescription className="min-w-0 break-words">
+        {error.text}
+        {log && (
+          <details className="mt-1 w-full">
+            <summary className="cursor-pointer">Journal technique</summary>
+            <pre className="mt-1 max-h-60 overflow-auto rounded-md border p-2 font-mono text-xs break-words whitespace-pre-wrap select-text">
+              {log}
+            </pre>
+          </details>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function JobStatus({ state }: { state: Job["state"] }) {
   switch (state.status) {
     case "waiting":
@@ -59,34 +108,12 @@ function JobStatus({ state }: { state: Job["state"] }) {
     case "running": {
       const { progress } = state;
       return (
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
-          <span className="w-28 tabular-nums">{describeProgress(progress)}</span>
-          <progress
-            className="h-1.5 flex-1 accent-primary"
-            aria-label="Progression du rendu"
-            // Without a value, the bar shows that the duration of the step is unknown.
-            value={progress.step === "rendering" ? progress.ratio : undefined}
-          />
-        </div>
+        <StepProgress progress={progress} />
       );
     }
     case "failed": {
       const error = describeGenerationError(state.error);
-      return (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{error.title}</AlertTitle>
-          <AlertDescription className="min-w-0 break-words">
-            {error.text}
-            <details className="mt-1 w-full">
-              <summary className="cursor-pointer">Journal technique</summary>
-              <pre className="mt-1 max-h-60 overflow-auto rounded-md border p-2 font-mono text-xs break-words whitespace-pre-wrap select-text">
-                {state.log}
-              </pre>
-            </details>
-          </AlertDescription>
-        </Alert>
-      );
+      return <FailureAlert error={error} log={state.log} />;
     }
     case "cancelled":
       return (

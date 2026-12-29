@@ -7,6 +7,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::batch::Job;
 use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
+use super::framing::{self, Framing, FramingMode};
+use super::framing_correction::{self, FramingCorrection};
 use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
 use super::storage;
@@ -57,24 +59,12 @@ pub struct InvalidClip {
 }
 
 /// What applies to every clip generated from the project.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RenderSettings {
     /// The folder that receives the exports. `None` until the user chooses it.
     pub destination: Option<PathBuf>,
-    /// Where the 9:16 zone that is kept stands in the image, from 0 (left) to 1 (right).
-    pub framing: f64,
     pub subtitles: SubtitleSettings,
-}
-
-impl Default for RenderSettings {
-    fn default() -> Self {
-        Self {
-            destination: None,
-            framing: 0.5,
-            subtitles: SubtitleSettings::default(),
-        }
-    }
 }
 
 /// Why a project could not be created, restored or changed.
@@ -182,7 +172,8 @@ impl Project {
         self.check(&draft)?;
         let id = uuid::Uuid::new_v4().to_string();
         let title = self.default_title(self.clips.len());
-        self.clips.push(draft.into_clip(id, title));
+        let framing = Framing::new(&self.source);
+        self.clips.push(draft.into_clip(id, title, framing));
         Ok(())
     }
 
@@ -190,7 +181,69 @@ impl Project {
         let index = self.clip_index(id)?;
         self.check(&draft)?;
         let title = self.default_title(index);
-        self.clips[index] = draft.into_clip(id.to_owned(), title);
+        let framing = self.clips[index].framing.clone();
+        self.clips[index] = draft.into_clip(id.to_owned(), title, framing);
+        Ok(())
+    }
+
+    /// Each clip keeps its corrections, and its choice of a split screen in manual.
+    pub(super) fn set_framing(
+        &mut self,
+        clip_ids: &[String],
+        framing: Framing,
+    ) -> Result<(), ProjectError> {
+        for id in clip_ids {
+            let index = self.clip_index(id)?;
+            let current = &mut self.clips[index].framing;
+            let split_screen = match framing.mode {
+                FramingMode::Manual => current.split_screen,
+                FramingMode::Automatic => framing.split_screen,
+            };
+            *current = Framing {
+                split_screen,
+                corrections: std::mem::take(&mut current.corrections),
+                ..framing.clone().within_image()
+            };
+        }
+        Ok(())
+    }
+
+    /// Each clip keeps its position, and its choice of a split screen in manual.
+    pub(super) fn set_framing_mode(
+        &mut self,
+        clip_ids: &[String],
+        mode: FramingMode,
+        split_screen: bool,
+    ) -> Result<(), ProjectError> {
+        for id in clip_ids {
+            let index = self.clip_index(id)?;
+            let framing = &mut self.clips[index].framing;
+            framing.mode = mode;
+            if mode == FramingMode::Automatic {
+                framing.split_screen = split_screen;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn correct_framing(
+        &mut self,
+        clip_id: &str,
+        correction: FramingCorrection,
+    ) -> Result<(), ProjectError> {
+        let index = self.clip_index(clip_id)?;
+        framing_correction::add(&mut self.clips[index].framing.corrections, correction);
+        Ok(())
+    }
+
+    pub(super) fn cancel_correction(
+        &mut self,
+        clip_id: &str,
+        start: f64,
+    ) -> Result<(), ProjectError> {
+        let index = self.clip_index(clip_id)?;
+        let corrections = &mut self.clips[index].framing.corrections;
+        corrections.retain(|correction| correction.start != start);
         Ok(())
     }
 
@@ -222,9 +275,11 @@ impl Project {
             self.measures.clips.clear();
         }
         let first = self.clips.len();
+        let framing = Framing::new(&self.source);
         self.clips.extend(drafts.into_iter().map(|draft| {
             // Named below, once the titles of all the clips are known.
-            draft.into_clip(uuid::Uuid::new_v4().to_string(), String::new())
+            let id = uuid::Uuid::new_v4().to_string();
+            draft.into_clip(id, String::new(), framing.clone())
         }));
         for index in first..self.clips.len() {
             if self.clips[index].title.is_empty() {
@@ -319,6 +374,11 @@ impl ProjectFile {
                 Err(ProjectError::NewerProject { path })
             }
             _ => serde_json::from_slice(&bytes)
+                .and_then(|mut content| {
+                    framing::migrate_project_framing(&mut content);
+                    framing::migrate_split_mode(&mut content);
+                    serde_json::from_value(content)
+                })
                 .map(Some)
                 .map_err(|_| ProjectError::UnreadableProject { path }),
         }

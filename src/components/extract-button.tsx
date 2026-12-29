@@ -10,12 +10,14 @@ export function ExtractButton({
   start,
   end,
   clipTitle,
+  onPlay,
 }: {
   player: Player;
   start: number | null;
   end: number | null;
   /** Names the button when it is reduced to its icon. */
   clipTitle?: string;
+  onPlay?: () => void;
 }) {
   const id = useId();
   const playing = playingExtractId === id;
@@ -40,8 +42,12 @@ export function ExtractButton({
       title={action}
       aria-label={clipTitle ? `${action} « ${clipTitle} »` : action}
       onClick={() => {
-        if (playing) controls.toggle();
-        else controls.playExtract(id, start ?? 0, end ?? 0);
+        if (playing) {
+          controls.toggle();
+        } else {
+          onPlay?.();
+          controls.playExtract(id, start ?? 0, end ?? 0);
+        }
       }}
     >
       {playing ? <Pause /> : <Play />}
