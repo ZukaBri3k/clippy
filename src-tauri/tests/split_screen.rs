@@ -9,8 +9,8 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use clippy_lib::engine::{
-    Clip, CorrectedView, Face, FramingCorrection, FramingLayout, FramingMode, Image, Language,
-    SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
+    Clip, CorrectedView, Face, FramingCorrection, FramingLayout, FramingMode, Image, IntroSettings,
+    Language, SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
 };
 use common::faces::{face, set_mode, set_split, speaker, with_faces};
 use common::{Scene, draft, export, find_tool, generate, ids, jobs, launch};
@@ -516,6 +516,7 @@ async fn the_subtitles_are_centred_between_the_halves_and_do_not_move_elsewhere(
             enabled: true,
             language: Language::French,
             style,
+            ..SubtitleSettings::default()
         };
         let id = &scene.project.id;
         scene.engine.set_subtitles(id, subtitles).unwrap();
@@ -616,4 +617,39 @@ async fn a_passage_is_split_by_a_correction_in_a_clip_in_full_screen() {
     assert!(top.contains(0.2) && !top.contains(0.75), "{top:?}");
     assert!(bottom.contains(0.75) && !bottom.contains(0.2), "{bottom:?}");
     assert_full(&halves[120], 0.75);
+}
+
+#[tokio::test]
+async fn an_intro_does_not_change_what_comes_after_it() {
+    let scene = split(4.0, |image| {
+        let mut faces = vec![speaker(0.75, 0.3, image.time, true)];
+        if image.time >= 2.0 {
+            faces.push(face(0.1 + 0.05 * image.time, 0.3));
+        }
+        faces
+    })
+    .await;
+    let without = halves(&scene.generate(0).await.unwrap().path);
+    let intro = IntroSettings {
+        enabled: true,
+        seconds: 1,
+        ..IntroSettings::default()
+    };
+    scene.engine.set_intro(&scene.project.id, intro).unwrap();
+
+    let with = halves(&scene.generate(0).await.unwrap().path);
+
+    assert_eq!(with.len(), without.len());
+    for (with, without) in with.iter().zip(&without).skip(30) {
+        for (with, without) in with.iter().zip(without) {
+            assert!(
+                (with.left - without.left).abs() < 0.01,
+                "{with:?} {without:?}"
+            );
+            assert!(
+                (with.right - without.right).abs() < 0.01,
+                "{with:?} {without:?}"
+            );
+        }
+    }
 }

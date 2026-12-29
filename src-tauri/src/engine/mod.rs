@@ -4,16 +4,19 @@
 mod batch;
 mod clip;
 mod clip_analysis;
+mod color;
 mod diagnostic;
 mod download;
 mod exchange;
 mod export;
 mod faces;
+mod fonts;
 mod framing;
 mod framing_analysis;
 mod framing_correction;
 mod framing_preview;
 mod generation;
+mod intro;
 mod measures;
 mod media_tools;
 mod project;
@@ -40,6 +43,7 @@ use batch::Queue;
 pub use batch::{Job, JobState};
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 use clip_analysis::ClipAnalyser;
+pub use color::Color;
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 pub use download::ImportProgress;
 use download::{Address, Download};
@@ -48,6 +52,7 @@ pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
 use faces::Vision;
 pub use faces::{Face, FaceDetector, Image};
+pub use fonts::FontChoice;
 pub use framing::{Framing, FramingMode};
 use framing_analysis::SavedAnalyses;
 pub use framing_correction::{CorrectedView, FramingCorrection};
@@ -56,6 +61,7 @@ pub use framing_preview::{
 };
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
+pub use intro::IntroSettings;
 pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
 pub use media_tools::SearchPaths;
 use media_tools::Tools;
@@ -469,6 +475,28 @@ impl Engine {
         })
     }
 
+    /// Chooses whether the clips begin with their title, and how it looks.
+    pub fn set_intro(
+        &self,
+        project_id: &str,
+        intro: IntroSettings,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.render_settings.intro = intro;
+            Ok(())
+        })
+    }
+
+    /// Lists the fonts that every project can use.
+    pub fn fonts(&self) -> Vec<FontChoice> {
+        fonts::list(&self.data_dir)
+    }
+
+    /// Adds a font to the list, for all the projects. Its file is copied.
+    pub fn import_font(&self, path: &Path) -> Result<FontChoice, ProjectError> {
+        fonts::import(&self.data_dir, path)
+    }
+
     /// Gives a transcript to the project, in place of the previous one if any: the content of
     /// an SRT file, or a text with its times. Nothing changes when no line is understood.
     pub fn import_transcript(&self, project_id: &str, text: &str) -> Result<Project, ProjectError> {
@@ -597,7 +625,16 @@ impl Engine {
         }
         generation::check(&project, &positions)?;
         let mut generator = Generator::new(self.find_tools().await, self.analyser.clone()).await?;
-        if project.render_settings.subtitles.enabled {
+        let settings = &project.render_settings;
+        let font = |id| fonts::load(&self.data_dir, id).ok_or(GenerationError::FontNotFound);
+        if settings.intro.enabled {
+            diagnostic::require_ass_filter(&generator.ffmpeg.path)
+                .await
+                .map_err(|_| GenerationError::IntroUnavailable)?;
+            generator.intro_font = Some(font(&settings.intro.font)?);
+        }
+        if settings.subtitles.enabled {
+            generator.subtitle_font = Some(font(&settings.subtitles.font)?);
             generator.transcriber = self
                 .transcriber(&generator.ffmpeg.path, &project, &positions)
                 .await?;

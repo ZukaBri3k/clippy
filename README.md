@@ -114,11 +114,20 @@ Le lecteur montre aussitôt le résultat, le reste du clip ne change pas, et un 
 
 L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 
+## Commencer par le titre
+
+Sur la ligne « Intro » du projet, cochez la case pour que chaque clip commence par son titre. Pendant deux à cinq secondes, trois par défaut, l'image entière est affichée au centre, sur un fond flou, avec le titre du clip au-dessus dans une étiquette inclinée. Le clip passe ensuite à son cadrage. La police et la couleur de l'étiquette se choisissent sur la même ligne.
+
+- Le titre passe à la ligne et rétrécit s'il est long. Au-delà de quatre lignes, la fin est remplacée par « … ».
+- Pendant l'intro, les sous-titres sont en bas de l'image centrale. L'aperçu du cadrage ne montre pas l'intro.
+- Un clip plus court que l'intro est affiché entièrement ainsi. Une vidéo déjà verticale remplit l'écran, sans fond flou.
+
 ## Sous-titrer les clips
 
 Activez les sous-titres du projet et choisissez la langue parlée, français ou anglais. À la génération, le son du clip est transcrit sur le Mac par Whisper, puis le texte est incrusté par groupes de quatre mots au plus, sur deux lignes au maximum. Rien n'est envoyé sur Internet et rien n'est traduit.
 
-- Deux styles sont proposés. « Groupes de mots », par défaut, fait apparaître les mots ensemble. « Mot surligné » affiche les mêmes groupes et met en jaune le mot prononcé.
+- Deux styles sont proposés. « Groupes de mots », par défaut, fait apparaître les mots ensemble. « Mot surligné » affiche les mêmes groupes et change la couleur du mot prononcé, jaune par défaut : cliquez sur la pastille pour en choisir une autre.
+- La police se choisit dans un menu. « Importer une police… » y ajoute un fichier TTF ou OTF, qui reste ensuite disponible dans tous les projets, même si le fichier d'origine est supprimé. Une police variable est refusée : importez le fichier d'une seule graisse.
 - La voix est transcrite par [whisper.cpp](https://github.com/ggml-org/whisper.cpp), qui aligne chaque mot sur le son (option `--dtw`). Le surlignage demande un modèle qu'il sait aligner : `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3` ou `large-v3-turbo`, compressé ou non. Avec un autre modèle, l'application le signale et les groupes de mots restent possibles.
 - Le texte est écrit en Montserrat ExtraBold, fournie avec l'application sous [licence OFL](src-tauri/fonts/OFL.txt).
 - Un clip où personne ne parle est exporté sans texte, avec un avertissement.
