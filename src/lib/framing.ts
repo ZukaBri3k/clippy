@@ -1,8 +1,10 @@
 import type {
   Clip,
   ClipFraming,
+  CorrectedView,
   FramingLayout,
   FramingMode,
+  FramingPassage,
   FramingPreview,
   Source,
 } from "@/lib/engine";
@@ -24,6 +26,24 @@ export const framingLayouts: Record<FramingLayout, string> = {
   split: "Écran partagé",
   withoutFace: "Sans visage, position du mode manuel",
 };
+
+const correctedViews: Record<CorrectedView["kind"], string> = {
+  person: "personne choisie",
+  split: "écran partagé",
+  position: "position fixe",
+};
+
+export function describePassage({
+  layout,
+  correction,
+  corrected,
+}: FramingPassage) {
+  if (!correction) return framingLayouts[layout];
+  const chosen = correctedViews[correction.shown.kind];
+  return corrected
+    ? `Corrigé : ${chosen}`
+    : `${framingLayouts[layout]} (correction impossible : ${chosen})`;
+}
 
 /** The zone kept by the export, in fractions of the displayed image. The engine applies the
  * same rule: the largest 9:16 zone, centred vertically when the image is narrower. */
@@ -49,8 +69,12 @@ export const isSameMode = (a: ClipFraming, b: ClipFraming) =>
   a.mode === b.mode &&
   (a.mode === "manual" || a.splitScreen === b.splitScreen);
 
+/** Same for the corrections. */
 export const isSameFraming = (a: ClipFraming, b: ClipFraming) =>
-  isSameMode(a, b) && a.position === b.position;
+  isSameMode(a, b) &&
+  a.position === b.position &&
+  (a.mode === "manual" ||
+    JSON.stringify(a.corrections) === JSON.stringify(b.corrections));
 
 /** Some vertical videos are a fraction of a pixel wider than 9:16: nothing can move. */
 export const canMoveZone = ({ width, height }: Source) =>
@@ -97,9 +121,47 @@ export function findPassage({ passages }: FramingPreview, image: number) {
   return null;
 }
 
-/** Where to send the player to see the beginning of a passage. Its first image in the source can
- * be up to half an image of the export later: a bit less keeps the same image. */
+/** The faces of the people who are in this image of the export, from left to right. */
+export const visibleFaces = ({ people }: FramingPreview, image: number) =>
+  people
+    .flatMap(({ firstImage, faces }) => {
+      const face = faces[image - firstImage];
+      return face ? [face] : [];
+    })
+    .sort(([a], [b]) => a - b);
+
+/** Returns the image of a passage where the most people can be chosen, the closest to `image`,
+ * or `null` when there is nobody. The images are those of the export. */
+export function bestImageToChoose(
+  preview: FramingPreview,
+  index: number,
+  image: number,
+) {
+  const lengths = preview.passages.map(({ zones }) => zones[0].corners.length);
+  const first = lengths.slice(0, index).reduce((a, b) => a + b, 0);
+  let best: { image: number; count: number } | null = null;
+  for (let other = first; other < first + lengths[index]; other++) {
+    const count = visibleFaces(preview, other).length;
+    if (count === 0 || count < (best?.count ?? 0)) continue;
+    const isCloser =
+      !best || Math.abs(other - image) < Math.abs(best.image - image);
+    if (count > (best?.count ?? 0) || isCloser) best = { image: other, count };
+  }
+  return best?.image ?? null;
+}
+
+/** Where to send the player to see what begins at this time of the export. The first image in
+ * the source can be up to half an image of the export later: a bit less keeps the same image. */
+const visibleFrom = (preview: FramingPreview, time: number) =>
+  time + 0.49 / preview.frameRate;
+
 export const passageStart = (preview: FramingPreview, index: number) => {
   const { start, end } = preview.passages[index];
-  return Math.min(start + 0.49 / preview.frameRate, end);
+  return Math.min(visibleFrom(preview, start), end);
 };
+
+export const imageTime = (
+  preview: FramingPreview,
+  { start, end }: Clip,
+  image: number,
+) => Math.min(visibleFrom(preview, start + image / preview.frameRate), end);

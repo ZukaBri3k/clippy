@@ -9,10 +9,12 @@ import {
 } from "lucide-react";
 
 import { FramingControls, FramingZone } from "@/components/framing";
+import { PersonPicker } from "@/components/framing-correction";
 import { PreviewZones } from "@/components/framing-preview";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Correction } from "@/hooks/use-correction";
 import type { Framing } from "@/hooks/use-framing";
 import type { Preview } from "@/hooks/use-framing-preview";
 import { usePosition, type Player } from "@/hooks/use-player";
@@ -25,13 +27,27 @@ export function PlayerCard({
   player,
   framing,
   preview,
+  correction,
+  editing,
+  onEdit,
 }: {
   source: Source;
   found: boolean;
   player: Player;
   framing: Framing;
   preview: Preview;
+  correction: Correction;
+  /** The passages of the clip are being corrected next to the player. */
+  editing: boolean;
+  onEdit: () => void;
 }) {
+  const shown = framing.clip &&
+    preview.result && {
+      source,
+      clip: framing.clip,
+      preview: preview.result,
+      player,
+    };
   const ratio = source.width / source.height;
   return (
     <Card>
@@ -77,13 +93,20 @@ export function PlayerCard({
                     onClick={player.controls.toggle}
                   />
                 )}
-                {player.playable && framing.clip && preview.result && (
-                  <PreviewZones
-                    source={source}
-                    clip={framing.clip}
-                    preview={preview.result}
-                    player={player}
-                  />
+                {player.playable &&
+                  shown &&
+                  (correction.zone ? (
+                    <FramingZone
+                      key={correction.zone.key}
+                      source={source}
+                      framing={correction.zone}
+                      onClick={player.controls.toggle}
+                    />
+                  ) : (
+                    <PreviewZones {...shown} />
+                  ))}
+                {player.playable && shown && correction.picking && (
+                  <PersonPicker {...shown} correction={correction} />
                 )}
               </div>
             </div>
@@ -91,10 +114,10 @@ export function PlayerCard({
           </>
         )}
         <FramingControls
-          source={source}
           framing={framing}
           preview={preview}
-          player={player}
+          editing={editing}
+          onEdit={onEdit}
           hasPreview={found && player.status !== "unplayable"}
         />
       </CardContent>

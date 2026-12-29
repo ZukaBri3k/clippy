@@ -1,42 +1,29 @@
 import { useId } from "react";
-import { ScanFace, X } from "lucide-react";
+import { Check, ScanFace, X } from "lucide-react";
 
+import { CorrectionPanel } from "@/components/framing-correction";
 import { FailureAlert, StepProgress } from "@/components/generation-status";
 import { Button } from "@/components/ui/button";
-import type { Preview } from "@/hooks/use-framing-preview";
-import { useImage, type Player } from "@/hooks/use-player";
-import type { Clip, FramingPreview, Source } from "@/lib/engine";
 import {
-  exportedImage,
-  findPassage,
-  framingLayouts,
-  passageStart,
-} from "@/lib/framing";
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import type { Preview } from "@/hooks/use-framing-preview";
+import type { Correction } from "@/hooks/use-correction";
+import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
+import { describePassage, findPassage } from "@/lib/framing";
 import { formatPosition } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
-
-type Shown = {
-  source: Source;
-  clip: Clip;
-  preview: FramingPreview;
-  player: Player;
-};
 
 /** The two halves of a split screen, in the order of the zones. */
 const halves = [
   { name: "Haut", border: "border-sky-400", label: "bg-sky-400" },
   { name: "Bas", border: "border-amber-400", label: "bg-amber-400" },
 ];
-
-/** Follows what `select` returns for the image of the export on screen, `null` when the player
- * is outside the clip. */
-const useExportedImage = (
-  { source, clip, preview, player }: Shown,
-  select: (image: number | null) => number | null,
-) =>
-  useImage(player, (frameTime, position) =>
-    select(exportedImage(preview, clip, source, frameTime, position)),
-  );
 
 /** Shows what the export keeps of the image on screen, which it must cover exactly. Nothing
  * is shown when the player is outside the clip. */
@@ -99,23 +86,16 @@ export function PreviewZones(shown: Shown) {
   );
 }
 
-/** Launches the analysis of an automatic clip, then lists its passages. */
+/** Launches the analysis of an automatic clip that is not analysed yet. */
 export function AnalysisPanel({
-  source,
-  clip,
-  preview,
-  player,
-}: Omit<Shown, "preview"> & { preview: Preview }) {
-  const { result, analysis } = preview;
-  if (result) {
-    return (
-      <Passages source={source} clip={clip} preview={result} player={player} />
-    );
-  }
+  preview: { result, analysis, canLaunch, launch, cancel },
+}: {
+  preview: Preview;
+}) {
   if (analysis?.status === "running") {
     return (
       <StepProgress progress={{ step: "analysis", ratio: analysis.ratio }}>
-        <Button variant="outline" size="sm" onClick={preview.cancel}>
+        <Button variant="outline" size="sm" onClick={cancel}>
           <X />
           Annuler
         </Button>
@@ -130,8 +110,8 @@ export function AnalysisPanel({
         size="sm"
         className="self-start"
         // Not known yet: the clip may already be analysed.
-        disabled={result === undefined || !preview.canLaunch}
-        onClick={preview.launch}
+        disabled={result === undefined || !canLaunch}
+        onClick={launch}
       >
         <ScanFace />
         Analyser ce clip
@@ -140,13 +120,68 @@ export function AnalysisPanel({
   );
 }
 
-/** Each passage of the clip, to go to it. */
-function Passages(shown: Shown) {
-  const { preview, player } = shown;
-  const { passages } = preview;
-  const current = useExportedImage(shown, (image) =>
-    image === null ? null : (findPassage(preview, image)?.index ?? null),
+/** Takes the place of the list of clips, next to the player, to correct the passages of one of
+ * them. Each change is saved at once. */
+export function PassageEditor({
+  source,
+  clip,
+  preview,
+  player,
+  correction,
+  onClose,
+}: Omit<Shown, "preview"> & {
+  preview: Preview;
+  correction: Correction;
+  onClose: () => void;
+}) {
+  const { result } = preview;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Édition des passages</CardTitle>
+        <CardDescription className="break-words">{clip.title}</CardDescription>
+        <CardAction>
+          <Button size="sm" title="Revenir à la liste des clips" onClick={onClose}>
+            <Check />
+            Terminer
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {result ? (
+          <>
+            {/* First, and with a steady height: the buttons stay at the same place. */}
+            <div className="min-h-36">
+              <CorrectionPanel
+                source={source}
+                clip={clip}
+                preview={result}
+                player={player}
+                correction={correction}
+              />
+            </div>
+            <Passages preview={result} correction={correction} />
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              L'analyse trouve les passages du clip, que vous pourrez ensuite
+              corriger un par un.
+            </p>
+            <AnalysisPanel preview={preview} />
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
+}
+
+/** Each passage of the clip, to go to it. */
+function Passages({
+  preview,
+  correction: { current, select },
+}: Pick<Shown, "preview"> & { correction: Correction }) {
+  const { passages } = preview;
   return (
     <div className="flex flex-col gap-1">
       <p className="text-sm font-medium">
@@ -154,25 +189,24 @@ function Passages(shown: Shown) {
           ? "Un seul passage"
           : `${passages.length} passages`}
       </p>
-      <ol className="max-h-56 divide-y overflow-y-auto rounded-lg border text-sm">
-        {passages.map(({ start, end, layout }, index) => (
+      <ol className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border text-sm">
+        {passages.map((passage, index) => (
           <li key={index}>
             <button
               type="button"
               className={cn(
-                "flex w-full cursor-pointer flex-wrap justify-between gap-x-3 px-3 py-1.5 text-left hover:bg-muted disabled:pointer-events-none disabled:opacity-50",
+                "flex w-full cursor-pointer flex-wrap justify-between gap-x-3 px-3 py-1.5 text-left hover:bg-muted",
                 index === current && "bg-muted font-medium",
               )}
               aria-current={index === current ? "true" : undefined}
               title="Aller à ce passage"
-              disabled={!player.playable}
-              onClick={() => player.controls.goTo(passageStart(preview, index))}
+              onClick={() => select(index)}
             >
               <span className="tabular-nums">
-                {formatPosition(start)} à {formatPosition(end)}
+                {formatPosition(passage.start)} à {formatPosition(passage.end)}
               </span>
               <span className="text-muted-foreground">
-                {framingLayouts[layout]}
+                {describePassage(passage)}
               </span>
             </button>
           </li>

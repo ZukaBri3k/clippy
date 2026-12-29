@@ -199,7 +199,8 @@ impl Generator {
                 .analyser
                 .analyse(&self.ffmpeg.path, source, clip, dir, on_ratio)
                 .await?;
-            let passages = analysis.passages(clip.framing.split_screen, clip.framing.position);
+            let plan = analysis.plan(clip, source.ratio());
+            let passages = plan.passages(clip.framing.position);
             split_images = find_split_images(&passages);
             variable_framing(source, &passages, dir)
                 .map_err(|error| not_writable(destination, &error))?

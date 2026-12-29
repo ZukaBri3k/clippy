@@ -41,16 +41,21 @@ async fn a_new_clip_is_automatic_when_the_zone_can_move_and_leaves_the_others_al
             mode,
             position: 0.5,
             split_screen: false,
+            corrections: vec![],
         };
 
         scene.engine.add_clip(id, draft("", 0.0, 1.0)).unwrap();
         let import = |mode| scene.engine.import_clips(id, json, mode).unwrap();
         let framings = |project: Project| -> Vec<Framing> {
-            project.clips.iter().map(|clip| clip.framing).collect()
+            project
+                .clips
+                .iter()
+                .map(|clip| clip.framing.clone())
+                .collect()
         };
         assert_eq!(
             framings(import(ImportMode::Append)),
-            [manual(0.1), new, new]
+            [manual(0.1), new.clone(), new.clone()]
         );
         assert_eq!(framings(import(ImportMode::Replace)), [new]);
     }
@@ -144,6 +149,7 @@ async fn a_project_from_the_trial_of_the_split_screen_is_still_read() {
         mode: FramingMode::Automatic,
         position: 0.7,
         split_screen: true,
+        corrections: vec![],
     };
     assert_eq!(project.clips[0].framing, expected);
     assert_eq!(project.clips[1].framing, manual(0.5));

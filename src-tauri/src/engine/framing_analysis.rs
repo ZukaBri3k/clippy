@@ -1,6 +1,6 @@
 //! Decides what each image of a clip shows when its framing is not manual: the zone follows the
 //! person who speaks, or the image is split between two people. It changes on the cuts of the
-//! source.
+//! source. The corrections of the user come last.
 
 use std::fs;
 use std::ops::Range;
@@ -17,14 +17,16 @@ use tokio::sync::mpsc;
 use super::clip::Clip;
 use super::faces::{BYTES_PER_PIXEL, Face, FaceDetector, Image};
 use super::framing::ZONE_RATIO;
+use super::framing_correction::{self, CorrectedView, FramingCorrection};
 use super::generation::{FRAME_RATE, audio_filter};
 use super::media_tools;
 use super::source::Source;
-use super::split_screen::{self, Half};
+use super::split_screen::{self, Duo, Half};
 use super::storage;
 
-/// To be increased when the rules below change: the saved analyses are then made again.
-const VERSION: u32 = 4;
+/// To be increased when what is found in the images changes: the saved analyses are then made
+/// again. The choices are not saved.
+const VERSION: u32 = 5;
 
 /// The faces are searched in smaller images, which is faster.
 const ANALYSIS_HEIGHT: u32 = 720;
@@ -95,34 +97,60 @@ const CHANGE_COST: f64 = 0.3 * FRAME_RATE as f64;
 /// How much the movements are smoothed: the standard deviation of a Gaussian, in images.
 const SMOOTHING: f64 = 0.4 * FRAME_RATE as f64;
 
-/// What the clip shows with and without split screen: both come from the same faces, and the user may compare
-/// them. The segments of each one follow each other and cover the whole clip.
+/// What was found in the images of a clip. It takes a long time, unlike the choices that
+/// [`FramingAnalysis::plan`] makes from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct FramingAnalysis {
-    full: Vec<FramingSegment>,
-    split: Vec<FramingSegment>,
+    /// Those of each image, without the smallest ones.
+    faces: Vec<Vec<Face>>,
+    /// The one of the sound during each image, from 0 to 1.
+    loudness: Vec<f64>,
+    /// The images that begin a shot, except the first one of the clip.
+    cuts: Vec<usize>,
 }
 
-/// Some images in a row of the export that show the same people.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What the export of a clip shows.
+pub(super) struct FramingPlan {
+    shots: Vec<Shot>,
+    /// They follow each other and cover the whole clip.
+    pub segments: Vec<FramingSegment>,
+}
+
+/// Some images in a row of the export that show the same people, in a single shot.
+#[derive(Debug)]
 pub(super) struct FramingSegment {
-    pub images: usize,
+    pub images: Range<usize>,
     pub layout: Layout,
+    /// The one that applies to these images.
+    pub correction: Option<FramingCorrection>,
+    /// Whether the layout is the one of the correction, and not the result of the analysis.
+    pub corrected: bool,
+    /// Whether two people can be shown one above the other.
+    pub can_split: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub(super) enum Layout {
     /// There is no face to follow.
     Still,
     /// Where the zone stands in each image, from 0 (left) to 1 (right).
-    Full {
-        positions: Vec<f64>,
-    },
-    Split {
-        top: Half,
-        bottom: Half,
-    },
+    Full(Vec<f64>),
+    /// The top half, then the bottom one.
+    Split([Half; 2]),
+}
+
+impl Layout {
+    /// Only keeps these images, counted from the first one of the layout.
+    fn part(&self, images: Range<usize>) -> Self {
+        match self {
+            Self::Still => Self::Still,
+            Self::Full(positions) => Self::Full(positions[images].to_vec()),
+            Self::Split(halves) => Self::Split(halves.each_ref().map(|half| Half {
+                height: half.height,
+                corners: half.corners[images.clone()].to_vec(),
+            })),
+        }
+    }
 }
 
 /// Images in a row of the export that are drawn in the same way.
@@ -131,7 +159,7 @@ pub(super) enum Passage<'a> {
     /// The position of the zone in each image, from 0 (left) to 1 (right).
     Full(Vec<f64>),
     /// What the top half shows, then the bottom one.
-    Split([&'a Half; 2]),
+    Split(&'a [Half; 2]),
 }
 
 impl Passage<'_> {
@@ -144,24 +172,106 @@ impl Passage<'_> {
 }
 
 impl FramingAnalysis {
-    pub(super) fn segments(&self, split_screen: bool) -> &[FramingSegment] {
-        if split_screen {
-            &self.split
-        } else {
-            &self.full
+    /// Chooses what each image of the clip shows. `ratio` is the width of the source compared
+    /// with its height.
+    pub(super) fn plan(&self, clip: &Clip, ratio: f64) -> FramingPlan {
+        let mut shots = Vec::new();
+        let mut start = 0;
+        for end in self.cuts.iter().copied().chain([self.faces.len()]) {
+            // A cut on the first image changes nothing.
+            if end > start {
+                shots.push(Shot::new(
+                    start,
+                    &self.faces[start..end],
+                    &self.loudness[start..end],
+                    ratio,
+                ));
+                start = end;
+            }
         }
-    }
+        // For each segment, its shot and its images in the clip.
+        let mut automatic: Vec<(&Shot, Range<usize>, Layout)> = Vec::new();
+        for shot in &shots {
+            let segments = if clip.framing.split_screen {
+                shot.split()
+            } else {
+                shot.follow_speaker(0..shot.images)
+            };
+            let segments = segments.into_iter();
+            automatic.extend(segments.map(|(images, layout)| (shot, shot.in_clip(images), layout)));
+        }
 
+        let ranges: Vec<_> = automatic
+            .iter()
+            .map(|(_, images, _)| images.clone())
+            .collect();
+        let corrections = framing_correction::find_images(clip, &ranges, &self.cuts);
+        // The result of the analysis in these images.
+        let part_of = |images: Range<usize>| {
+            automatic.iter().filter_map(move |(shot, segment, layout)| {
+                let part = common_part(segment, &images);
+                if part.is_empty() {
+                    return None;
+                }
+                let kept = part.start - segment.start..part.end - segment.start;
+                Some((*shot, part, layout.part(kept)))
+            })
+        };
+        // What each image shows, with the correction that applies to it and whether it is possible.
+        let mut shown = Vec::new();
+        let mut end = 0;
+        for (images, correction) in corrections {
+            shown.extend(part_of(end..images.start).map(|part| (part, None, false)));
+            end = images.end;
+            // A new analysis may have found another cut inside.
+            for shot in &shots {
+                let part = common_part(&shot.in_clip(0..shot.images), &images);
+                if part.is_empty() {
+                    continue;
+                }
+                let chosen =
+                    shot.correct(&correction.shown, clip.start, shot.in_shot(part.clone()));
+                let corrected = chosen.is_some();
+                let parts = match chosen {
+                    Some(layout) => vec![(shot, part, layout)],
+                    None => part_of(part).collect(),
+                };
+                let parts = parts.into_iter();
+                shown.extend(parts.map(|part| (part, Some(correction.clone()), corrected)));
+            }
+        }
+        shown.extend(part_of(end..self.faces.len()).map(|part| (part, None, false)));
+        let segments = shown
+            .into_iter()
+            .map(
+                |((shot, images, layout), correction, corrected)| FramingSegment {
+                    can_split: shot.force_split(shot.in_shot(images.clone())).is_some(),
+                    images,
+                    layout,
+                    correction,
+                    corrected,
+                },
+            )
+            .collect();
+        FramingPlan { shots, segments }
+    }
+}
+
+fn common_part(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
+    a.start.max(b.start)..a.end.min(b.end)
+}
+
+impl FramingPlan {
     /// Returns what the export shows, from its first image to its last one. `without_face` is
     /// the position of the zone in the shots where there is no face.
-    pub(super) fn passages(&self, split_screen: bool, without_face: f64) -> Vec<Passage<'_>> {
+    pub(super) fn passages(&self, without_face: f64) -> Vec<Passage<'_>> {
         let mut passages = Vec::new();
-        for segment in self.segments(split_screen) {
+        for segment in &self.segments {
             let positions = match &segment.layout {
-                Layout::Still => vec![without_face; segment.images],
-                Layout::Full { positions } => positions.clone(),
-                Layout::Split { top, bottom } => {
-                    passages.push(Passage::Split([top, bottom]));
+                Layout::Still => vec![without_face; segment.images.len()],
+                Layout::Full(positions) => positions.clone(),
+                Layout::Split(halves) => {
+                    passages.push(Passage::Split(halves));
                     continue;
                 }
             };
@@ -171,6 +281,18 @@ impl FramingAnalysis {
             }
         }
         passages
+    }
+
+    /// Returns the people of each shot, with the images of the clip where each one is, and
+    /// their face in each of these images.
+    pub(super) fn people(&self) -> impl Iterator<Item = (Range<usize>, Vec<Face>)> {
+        self.shots.iter().flat_map(|shot| {
+            shot.people.iter().map(|person| {
+                let presence = person.presence();
+                let faces = presence.clone().map(|image| person.last_seen(image).1);
+                (shot.in_clip(presence), faces.collect())
+            })
+        })
     }
 }
 
@@ -240,7 +362,9 @@ pub(super) async fn analyse(
                     time,
                 })
             });
-            faces.push(found.await.map_err(|error| error.to_string())??);
+            let mut found = found.await.map_err(|error| error.to_string())??;
+            found.retain(|face| face.height >= SMALLEST_FACE);
+            faces.push(found);
             on_progress(faces.len() as f64 / f64::from(images));
         }
         Ok::<_, String>(faces)
@@ -263,7 +387,11 @@ pub(super) async fn analyse(
     } else {
         vec![1.0; faces.len()]
     };
-    Ok(follow(&faces, &loudness, &cuts, ratio))
+    Ok(FramingAnalysis {
+        faces,
+        loudness,
+        cuts,
+    })
 }
 
 /// Returns the loudness of the sound during each image, from 0 for the quietest ones of the
@@ -350,41 +478,28 @@ fn read_cuts(report: &str) -> Vec<usize> {
     cuts.into_iter().map(|(image, _)| image).collect()
 }
 
-/// `faces` and `loudness` hold those of each image, and `ratio` is the width of the image
-/// compared with its height.
-fn follow(faces: &[Vec<Face>], loudness: &[f64], cuts: &[usize], ratio: f64) -> FramingAnalysis {
-    let mut analysis = FramingAnalysis {
-        full: Vec::new(),
-        split: Vec::new(),
-    };
-    let mut start = 0;
-    for end in cuts.iter().copied().chain([faces.len()]) {
-        // A cut on the first image changes nothing.
-        if end > start {
-            let shot = Shot::new(&faces[start..end], &loudness[start..end], ratio);
-            analysis.full.extend(shot.follow_speaker(0..end - start));
-            analysis.split.extend(shot.split());
-            start = end;
-        }
-    }
-    analysis
-}
-
-/// The people of a shot and what the zone can show of them.
+/// The people of a shot and what the zone can show of them. Its images are counted from its
+/// first one.
 struct Shot {
+    /// Its first image in the clip.
+    start: usize,
+    images: usize,
     people: Vec<Person>,
     /// The one of each person, in the same order, then those of two people together.
     views: Vec<View>,
     /// How active each person is in each image, compared with the others.
     activities: Vec<Vec<f64>>,
+    /// Those who are in the image together.
+    pairs: Vec<Duo>,
     ratio: f64,
     /// Width of the zone, in fraction of the one of the image.
     zone: f64,
-    images: usize,
 }
 
 impl Shot {
-    fn new(faces: &[Vec<Face>], loudness: &[f64], ratio: f64) -> Self {
+    /// `faces` and `loudness` hold those of each image, and `ratio` is the width of the image
+    /// compared with its height.
+    fn new(start: usize, faces: &[Vec<Face>], loudness: &[f64], ratio: f64) -> Self {
         let people = find_people(faces, ratio);
         let zone = ZONE_RATIO / ratio;
         let mut views: Vec<View> = people.iter().map(|person| person.view(loudness)).collect();
@@ -399,55 +514,112 @@ impl Shot {
             }
         }
         Self {
+            start,
+            images: faces.len(),
+            pairs: split_screen::find_pairs(&people, ratio, faces.len()),
             people,
             views,
             activities,
             ratio,
             zone,
-            images: faces.len(),
         }
+    }
+
+    fn in_clip(&self, images: Range<usize>) -> Range<usize> {
+        self.start + images.start..self.start + images.end
+    }
+
+    fn in_shot(&self, images: Range<usize>) -> Range<usize> {
+        images.start - self.start..images.end - self.start
     }
 
     /// Shows the person who speaks during these images.
-    fn follow_speaker(&self, images: Range<usize>) -> Vec<FramingSegment> {
+    fn follow_speaker(&self, images: Range<usize>) -> Vec<(Range<usize>, Layout)> {
         if self.people.is_empty() {
-            return vec![FramingSegment {
-                images: images.len(),
-                layout: Layout::Still,
-            }];
+            return vec![(images, Layout::Still)];
         }
         choose(&self.views, images)
             .into_iter()
-            .map(|(view, images)| FramingSegment {
-                images: images.len(),
-                layout: Layout::Full {
-                    positions: positions(&self.views[view].centres[images], self.zone),
-                },
-            })
+            .map(|(view, images)| (images.clone(), self.follow(view, images)))
             .collect()
     }
 
+    fn follow(&self, view: usize, images: Range<usize>) -> Layout {
+        Layout::Full(positions(&self.views[view].centres[images], self.zone))
+    }
+
     /// Shows two people as long as it is possible, and the person who speaks otherwise.
-    fn split(&self) -> Vec<FramingSegment> {
+    fn split(&self) -> Vec<(Range<usize>, Layout)> {
         let mut segments = Vec::new();
         let mut end = 0;
-        for passage in split_screen::find_passages(&self.people, &self.activities, self.ratio) {
+        let passages =
+            split_screen::find_passages(&self.people, &self.pairs, &self.activities, self.ratio);
+        for passage in passages {
             if passage.images.start > end {
                 segments.extend(self.follow_speaker(end..passage.images.start));
             }
             end = passage.images.end;
-            segments.push(FramingSegment {
-                images: passage.images.len(),
-                layout: Layout::Split {
-                    top: passage.top,
-                    bottom: passage.bottom,
-                },
-            });
+            segments.push((passage.images, Layout::Split(passage.halves)));
         }
         if end < self.images {
             segments.extend(self.follow_speaker(end..self.images));
         }
         segments
+    }
+
+    /// Shows what the user chose during these images. Returns `None` when it is not possible.
+    /// `clip_start` is in seconds from the beginning of the source.
+    fn correct(
+        &self,
+        shown: &CorrectedView,
+        clip_start: f64,
+        images: Range<usize>,
+    ) -> Option<Layout> {
+        match *shown {
+            CorrectedView::Position { position } => {
+                Some(Layout::Full(vec![position; images.len()]))
+            }
+            CorrectedView::Split => self.force_split(images).map(Layout::Split),
+            CorrectedView::Person { time, x, y } => {
+                let image = framing_correction::image_at(time, clip_start);
+                // The time may be in another shot, or outside the clip.
+                let image = image.saturating_sub(self.start).min(self.images - 1);
+                let person = self.closest_person(image, x, y)?;
+                Some(self.follow(person, images))
+            }
+        }
+    }
+
+    fn force_split(&self, images: Range<usize>) -> Option<[Half; 2]> {
+        split_screen::force(
+            &self.people,
+            &self.pairs,
+            &self.activities,
+            self.ratio,
+            images,
+        )
+    }
+
+    /// The person whose face is the closest to this point of an image. Those who are there come
+    /// first.
+    fn closest_person(&self, image: usize, x: f64, y: f64) -> Option<usize> {
+        let point = Face {
+            left: x,
+            top: y,
+            width: 0.0,
+            height: 0.0,
+            mouth: None,
+        };
+        let key = |person: &usize| {
+            let person = &self.people[*person];
+            let absent = !person.presence().contains(&image);
+            let (_, face) = person.last_seen(image);
+            (absent, distance(&point, face, self.ratio))
+        };
+        (0..self.people.len()).min_by(|a, b| {
+            let (a, b) = (key(a), key(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        })
     }
 }
 
@@ -605,12 +777,11 @@ impl Person {
 }
 
 /// Puts together the faces that are close from an image to the next one. There is nobody when
-/// they are all too small, or seen too briefly.
+/// they are all seen too briefly.
 fn find_people(faces: &[Vec<Face>], ratio: f64) -> Vec<Person> {
     let mut people: Vec<Person> = Vec::new();
     for (image, faces) in faces.iter().enumerate() {
         let mut faces: Vec<Face> = faces.clone();
-        faces.retain(|face| face.height >= SMALLEST_FACE);
         faces.sort_by(|a, b| b.height.total_cmp(&a.height));
         for face in faces {
             let closest = people

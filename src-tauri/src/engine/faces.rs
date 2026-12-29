@@ -16,6 +16,7 @@ use objc2_foundation::{NSArray, NSDictionary};
 use objc2_vision::{
     VNDetectFaceLandmarksRequest, VNFaceObservation, VNImageOption, VNImageRequestHandler,
 };
+use serde::{Deserialize, Serialize};
 
 /// How many bytes describe a pixel: blue, green, red, then one that means nothing.
 pub(super) const BYTES_PER_PIXEL: usize = 4;
@@ -31,7 +32,7 @@ pub struct Image<'a> {
 }
 
 /// Where a face is, in fractions of the image from its top left corner, and its mouth.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Face {
     pub left: f64,
     pub top: f64,

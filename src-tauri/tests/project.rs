@@ -538,7 +538,7 @@ async fn a_clip_keeps_its_identifier_when_it_is_modified_or_moves_in_the_list() 
         title: "La célébration".to_owned(),
         start: 0.25,
         end: 2.0,
-        framing: third.framing,
+        framing: third.framing.clone(),
     };
     assert_eq!(modified.clips, [second.clone(), expected]);
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(modified)));

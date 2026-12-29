@@ -5,6 +5,7 @@ use serde::Serialize;
 use super::clip::Clip;
 use super::framing::ZONE_RATIO;
 use super::framing_analysis::{FramingAnalysis, Layout};
+use super::framing_correction::FramingCorrection;
 use super::generation::FRAME_RATE;
 use super::source::Source;
 use super::split_screen::Half;
@@ -16,10 +17,13 @@ pub struct FramingPreview {
     pub frame_rate: u32,
     /// They follow each other and cover the whole clip.
     pub passages: Vec<FramingPassage>,
+    /// Those who can be chosen for a correction. Someone has another entry in each shot.
+    pub people: Vec<VisiblePerson>,
 }
 
 /// A part of the clip that shows the same people.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FramingPassage {
     /// In seconds from the beginning of the source.
     pub start: f64,
@@ -28,6 +32,23 @@ pub struct FramingPassage {
     /// The parts of the source that are shown: a single one, or the top half then the bottom
     /// one in split screen.
     pub zones: Vec<MovingZone>,
+    /// The one that applies to this passage. Its limits may be wider.
+    pub correction: Option<FramingCorrection>,
+    /// Whether the passage shows what the correction asks for. When this is not possible, it
+    /// shows the result of the analysis.
+    pub corrected: bool,
+    /// Whether a correction can show two people one above the other.
+    pub can_split: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisiblePerson {
+    /// In the export, from 0.
+    pub first_image: usize,
+    /// Where the face is in each image from there: its left and top sides, its width and its
+    /// height, in fractions of the image of the source.
+    pub faces: Vec<[f64; 4]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -52,33 +73,42 @@ impl FramingPreview {
     /// The image must be wider than the zone.
     pub(super) fn new(analysis: &FramingAnalysis, source: &Source, clip: &Clip) -> Self {
         let ratio = source.ratio();
-        let mut images = 0;
+        let plan = analysis.plan(clip, ratio);
         let time = |images: usize| clip.start + images as f64 / f64::from(FRAME_RATE);
-        let segments = analysis.segments(clip.framing.split_screen).iter();
+        let people = plan.people().map(|(images, faces)| VisiblePerson {
+            first_image: images.start,
+            faces: faces
+                .iter()
+                .map(|face| [face.left, face.top, face.width, face.height])
+                .collect(),
+        });
+        let people = people.collect();
+        let segments = plan.segments.into_iter();
         let mut passages: Vec<FramingPassage> = segments
             .map(|segment| {
-                let start = time(images);
-                images += segment.images;
                 let (layout, zones) = match &segment.layout {
                     Layout::Still => {
-                        let positions = vec![clip.framing.position; segment.images];
+                        let positions = vec![clip.framing.position; segment.images.len()];
                         let zone = MovingZone::full(&positions, ratio);
                         (FramingLayout::WithoutFace, vec![zone])
                     }
-                    Layout::Full { positions } => {
+                    Layout::Full(positions) => {
                         let zone = MovingZone::full(positions, ratio);
                         (FramingLayout::Full, vec![zone])
                     }
-                    Layout::Split { top, bottom } => {
-                        let zones = [top, bottom].map(|half| MovingZone::half(half, ratio));
+                    Layout::Split(halves) => {
+                        let zones = halves.each_ref().map(|half| MovingZone::half(half, ratio));
                         (FramingLayout::Split, zones.into())
                     }
                 };
                 FramingPassage {
-                    start,
-                    end: time(images),
+                    start: time(segment.images.start),
+                    end: time(segment.images.end),
                     layout,
                     zones,
+                    correction: segment.correction,
+                    corrected: segment.corrected,
+                    can_split: segment.can_split,
                 }
             })
             .collect();
@@ -89,6 +119,7 @@ impl FramingPreview {
         Self {
             frame_rate: FRAME_RATE,
             passages,
+            people,
         }
     }
 }

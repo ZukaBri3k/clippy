@@ -1,17 +1,24 @@
-import { useRef, type PointerEvent } from "react";
+import { useRef, type PointerEvent, type ReactNode } from "react";
+
+import { Scissors } from "lucide-react";
 
 import { AnalysisPanel } from "@/components/framing-preview";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { Framing } from "@/hooks/use-framing";
 import type { Preview } from "@/hooks/use-framing-preview";
-import type { Player } from "@/hooks/use-player";
 import type { FramingMode, Source } from "@/lib/engine";
 import { CENTRED, framingModes, keptZone } from "@/lib/framing";
 import { cn } from "@/lib/utils";
 
 /** In screen pixels. A shorter gesture is a click. */
 const DRAG_THRESHOLD = 3;
+
+/** A position that follows a gesture, and is saved at its end. */
+type AdjustedPosition = Pick<
+  Framing,
+  "position" | "adjustable" | "move" | "save"
+>;
 
 /** Shows the zone kept by the export over the image, which it must cover exactly. */
 export function FramingZone({
@@ -20,7 +27,7 @@ export function FramingZone({
   onClick,
 }: {
   source: Source;
-  framing: Framing;
+  framing: AdjustedPosition;
   onClick: () => void;
 }) {
   const drag = useRef<{ x: number; position: number; moved: boolean } | null>(
@@ -82,16 +89,17 @@ export function FramingZone({
 }
 
 export function FramingControls({
-  source,
   framing,
   preview,
-  player,
+  editing,
+  onEdit,
   hasPreview,
 }: {
-  source: Source;
   framing: Framing;
   preview: Preview;
-  player: Player;
+  /** The passages of the clip are being corrected next to the player. */
+  editing: boolean;
+  onEdit: () => void;
   /** The zone is shown over the image. */
   hasPreview: boolean;
 }) {
@@ -150,14 +158,22 @@ export function FramingControls({
                 ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
                 : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
-      {automatic && clip && (
-        <AnalysisPanel
-          source={source}
-          clip={clip}
-          preview={preview}
-          player={player}
-        />
-      )}
+      {automatic &&
+        clip &&
+        !editing &&
+        (preview.result ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={onEdit}
+          >
+            <Scissors />
+            Éditer les passages
+          </Button>
+        ) : (
+          <AnalysisPanel preview={preview} />
+        ))}
     </div>
   );
 }
@@ -190,17 +206,44 @@ function SplitScreenControl({ framing }: { framing: Framing }) {
 
 /** The place of the zone in a manual framing. */
 function PositionControls({ framing }: { framing: Framing }) {
-  const { position, adjustable, move, save } = framing;
+  return (
+    <PositionSlider id="framing" describedBy="framing-help" value={framing}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!framing.adjustable || framing.isCommonPosition}
+        title="Tous les clips passent en manuel, à cette position"
+        onClick={() => void framing.applyPositionToAll()}
+      >
+        Cette position pour tous
+      </Button>
+    </PositionSlider>
+  );
+}
+
+/** `children` are other buttons. */
+export function PositionSlider({
+  id,
+  describedBy,
+  value: { position, adjustable, move, save },
+  children,
+}: {
+  id: string;
+  /** The identifier of the text that explains it. */
+  describedBy: string;
+  value: AdjustedPosition;
+  children?: ReactNode;
+}) {
   const percentage = Math.round(position * 100);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <Label htmlFor="framing" className="shrink-0">
+      <Label htmlFor={id} className="shrink-0">
         Position
       </Label>
       <input
-        id="framing"
+        id={id}
         type="range"
-        aria-describedby="framing-help"
+        aria-describedby={describedBy}
         aria-valuetext={`${percentage} % depuis la gauche`}
         className="min-w-24 flex-1 accent-primary"
         min={0}
@@ -224,15 +267,7 @@ function PositionControls({ framing }: { framing: Framing }) {
       >
         Recentrer
       </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!adjustable || framing.isCommonPosition}
-        title="Tous les clips passent en manuel, à cette position"
-        onClick={() => void framing.applyPositionToAll()}
-      >
-        Cette position pour tous
-      </Button>
+      {children}
     </div>
   );
 }

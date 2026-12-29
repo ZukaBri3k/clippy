@@ -8,9 +8,9 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, Framing, FramingMode, FramingPreview, GenerationError,
-    ImportMode, ImportProgress, Job, Measures, Project, ProjectCheck, ProjectError, ProjectList,
-    SubtitleSettings,
+    ClipDraft, Diagnostic, Engine, Framing, FramingCorrection, FramingMode, FramingPreview,
+    GenerationError, ImportMode, ImportProgress, Job, Measures, Project, ProjectCheck,
+    ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -210,6 +210,26 @@ pub async fn set_framing_mode(
     split_screen: bool,
 ) -> Result<Project, ProjectError> {
     engine.set_framing_mode(&project_id, &clip_ids, mode, split_screen)
+}
+
+#[tauri::command]
+pub async fn correct_framing(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    correction: FramingCorrection,
+) -> Result<Project, ProjectError> {
+    engine.correct_framing(&project_id, &clip_id, correction)
+}
+
+#[tauri::command]
+pub async fn cancel_correction(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    start: f64,
+) -> Result<Project, ProjectError> {
+    engine.cancel_correction(&project_id, &clip_id, start)
 }
 
 #[tauri::command]

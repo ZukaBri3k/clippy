@@ -1,12 +1,13 @@
 //! Des visages simulés, et des vidéos dont la luminosité indique la position dans l'image.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use clippy_lib::engine::{Engine, Face, FaceDetector, FramingMode, Image, Project, Step};
 
-use super::{Scene, generate, ids};
+use super::{Scene, find_tool, generate, ids};
 
 /// Finds the faces that a function gives for each image, and counts the images.
 struct Simulated<F> {
@@ -58,6 +59,35 @@ pub fn generate_ramp(seconds: f64, output: PathBuf) -> PathBuf {
         ),
         output,
     )
+}
+
+/// The middle of the zone shown by each image of an export, from 0 to 1 in the source.
+pub fn centres(export: &Path) -> Vec<f64> {
+    let output = Command::new(find_tool("ffmpeg"))
+        .args(["-v", "error", "-i"])
+        .arg(export)
+        .args([
+            "-vf",
+            "scale=1:1:flags=area,format=yuv420p",
+            "-f",
+            "rawvideo",
+        ])
+        .arg("-")
+        .output()
+        .unwrap();
+    // One byte of brightness, from 16 to 235, then two of colour.
+    let images = output.stdout.chunks(3);
+    images
+        .map(|image| (f64::from(image[0]) - 16.0) / 219.0)
+        .collect()
+}
+
+#[track_caller]
+pub fn assert_close(centre: f64, expected: f64) {
+    assert!(
+        (centre - expected).abs() < 0.015,
+        "{centre} au lieu de {expected}"
+    );
 }
 
 /// Makes these clips automatic, in split screen.

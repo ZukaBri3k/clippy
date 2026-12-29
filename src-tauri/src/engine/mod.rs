@@ -11,6 +11,7 @@ mod export;
 mod faces;
 mod framing;
 mod framing_analysis;
+mod framing_correction;
 mod framing_preview;
 mod generation;
 mod measures;
@@ -49,7 +50,10 @@ use faces::Vision;
 pub use faces::{Face, FaceDetector, Image};
 pub use framing::{Framing, FramingMode};
 use framing_analysis::SavedAnalyses;
-pub use framing_preview::{FramingLayout, FramingPassage, FramingPreview, MovingZone};
+pub use framing_correction::{CorrectedView, FramingCorrection};
+pub use framing_preview::{
+    FramingLayout, FramingPassage, FramingPreview, MovingZone, VisiblePerson,
+};
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
@@ -348,8 +352,9 @@ impl Engine {
     }
 
     /// Chooses which part of the image is kept by the exports of these clips. The position
-    /// goes from 0 (left) to 1 (right): beyond, the zone stops at the edge of the image.
-    /// Nothing changes when one of the clips does not exist.
+    /// goes from 0 (left) to 1 (right): beyond, the zone stops at the edge of the image. Each
+    /// clip keeps its corrections: those of `framing` are ignored. Nothing changes when one of
+    /// the clips does not exist.
     pub fn set_framing(
         &self,
         project_id: &str,
@@ -372,6 +377,34 @@ impl Engine {
     ) -> Result<Project, ProjectError> {
         self.update_project(project_id, |project| {
             project.set_framing_mode(clip_ids, mode, split_screen)
+        })
+    }
+
+    /// Chooses what a clip shows during a part of it, whatever its analysis finds. The rest of the
+    /// clip does not change. The correction takes the place of the previous ones where they
+    /// overlap, and an empty one changes nothing. It only has an effect in automatic, and within
+    /// the limits of the clip. A person or a split screen that is not possible has none either.
+    pub fn correct_framing(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        correction: FramingCorrection,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.correct_framing(clip_id, correction)
+        })
+    }
+
+    /// Goes back to the result of the analysis in place of the correction that begins at this
+    /// time, in seconds from the beginning of the source. Nothing changes when there is none.
+    pub fn cancel_correction(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        start: f64,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            project.cancel_correction(clip_id, start)
         })
     }
 
