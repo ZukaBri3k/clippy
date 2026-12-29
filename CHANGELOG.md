@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0](https://github.com/ZukaBri3k/clippy/compare/v0.1.1...v0.2.0) (2026-12-29)
+
+
+### Nouveautés
+
+* éditer les plans d'un clip sur la barre de lecture ([952581b](https://github.com/ZukaBri3k/clippy/commit/952581b5c4fb68f8e89ca3612499ca0ab562549b))
+* refaire le menu d'édition d'un plan ([6491014](https://github.com/ZukaBri3k/clippy/commit/649101448ef8ae316691990b36104ceb9d7e64e6))
+* régler les changements de plan sur la barre de lecture ([b48423d](https://github.com/ZukaBri3k/clippy/commit/b48423d438945e1f4454c947d0a63c59a7e4b5a7))
+
 ## [0.1.1](https://github.com/ZukaBri3k/clippy/compare/v0.1.0...v0.1.1) (2026-12-29)
 
 
