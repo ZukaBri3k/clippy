@@ -28,6 +28,8 @@ export function PlayerCard({
   framing,
   preview,
   correction,
+  editing,
+  onEdit,
 }: {
   source: Source;
   found: boolean;
@@ -35,6 +37,9 @@ export function PlayerCard({
   framing: Framing;
   preview: Preview;
   correction: Correction;
+  /** The passages of the clip are being corrected next to the player. */
+  editing: boolean;
+  onEdit: () => void;
 }) {
   const shown = framing.clip &&
     preview.result && {
@@ -109,11 +114,10 @@ export function PlayerCard({
           </>
         )}
         <FramingControls
-          source={source}
           framing={framing}
           preview={preview}
-          correction={correction}
-          player={player}
+          editing={editing}
+          onEdit={onEdit}
           hasPreview={found && player.status !== "unplayable"}
         />
       </CardContent>

@@ -45,7 +45,7 @@ import {
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
-import { describeFraming } from "@/lib/framing";
+import { canMoveZone, describeFraming } from "@/lib/framing";
 import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
@@ -70,6 +70,7 @@ export function ClipsCard({
   generation,
   framedClipId,
   onFrame,
+  onEditPassages,
 }: {
   project: Project;
   projectCheck: ProjectCheck;
@@ -80,6 +81,8 @@ export function ClipsCard({
   /** The clip whose framing is shown by the player. */
   framedClipId: string | undefined;
   onFrame: (clipId: string) => void;
+  /** Opens the passages of an automatic clip, in place of this list. */
+  onEditPassages: (clip: Clip) => void;
 }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -171,6 +174,7 @@ export function ClipsCard({
                 generation={generation}
                 framed={clip.id === framedClipId}
                 onFrame={() => onFrame(clip.id)}
+                  onEditPassages={() => onEditPassages(clip)}
                 measure={measures.clips.find(
                   ({ clipId }) => clipId === clip.id,
                 )}
@@ -360,6 +364,7 @@ function ClipRow({
   generation,
   framed,
   onFrame,
+  onEditPassages,
   measure,
 }: {
   clip: Clip;
@@ -373,6 +378,7 @@ function ClipRow({
   /** The player shows the framing of this clip. */
   framed: boolean;
   onFrame: () => void;
+  onEditPassages: () => void;
   /** Absent when the clip was never generated. */
   measure: ClipMeasure | undefined;
 }) {
@@ -467,6 +473,18 @@ function ClipRow({
             </Button>
             <span>· Durée : {formatSeconds(clip.end - clip.start)}</span>
             <span>· Cadrage : {describeFraming(clip.framing)}</span>
+            {clip.framing.mode === "automatic" &&
+              canMoveZone(project.source) && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="px-0"
+                  aria-label={`Éditer les passages de « ${clip.title} »`}
+                  onClick={onEditPassages}
+                >
+                  Éditer les passages
+                </Button>
+              )}
           </div>
         </div>
         <div className="flex gap-1">

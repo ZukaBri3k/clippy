@@ -1,12 +1,12 @@
 import { useRef, type PointerEvent, type ReactNode } from "react";
 
+import { Scissors } from "lucide-react";
+
 import { AnalysisPanel } from "@/components/framing-preview";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import type { Correction } from "@/hooks/use-correction";
 import type { Framing } from "@/hooks/use-framing";
 import type { Preview } from "@/hooks/use-framing-preview";
-import type { Player } from "@/hooks/use-player";
 import type { FramingMode, Source } from "@/lib/engine";
 import { CENTRED, framingModes, keptZone } from "@/lib/framing";
 import { cn } from "@/lib/utils";
@@ -89,18 +89,17 @@ export function FramingZone({
 }
 
 export function FramingControls({
-  source,
   framing,
   preview,
-  correction,
-  player,
+  editing,
+  onEdit,
   hasPreview,
 }: {
-  source: Source;
   framing: Framing;
   preview: Preview;
-  correction: Correction;
-  player: Player;
+  /** The passages of the clip are being corrected next to the player. */
+  editing: boolean;
+  onEdit: () => void;
   /** The zone is shown over the image. */
   hasPreview: boolean;
 }) {
@@ -159,15 +158,22 @@ export function FramingControls({
                 ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
                 : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
-      {automatic && clip && (
-        <AnalysisPanel
-          source={source}
-          clip={clip}
-          preview={preview}
-          player={player}
-          correction={correction}
-        />
-      )}
+      {automatic &&
+        clip &&
+        !editing &&
+        (preview.result ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={onEdit}
+          >
+            <Scissors />
+            Éditer les passages
+          </Button>
+        ) : (
+          <AnalysisPanel preview={preview} />
+        ))}
     </div>
   );
 }

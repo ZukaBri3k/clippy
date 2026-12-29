@@ -1,9 +1,17 @@
 import { useId } from "react";
-import { ScanFace, X } from "lucide-react";
+import { Check, ScanFace, X } from "lucide-react";
 
 import { CorrectionPanel } from "@/components/framing-correction";
 import { FailureAlert, StepProgress } from "@/components/generation-status";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import type { Preview } from "@/hooks/use-framing-preview";
 import type { Correction } from "@/hooks/use-correction";
 import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
@@ -78,36 +86,16 @@ export function PreviewZones(shown: Shown) {
   );
 }
 
-/** Launches the analysis of an automatic clip, then lists its passages. */
+/** Launches the analysis of an automatic clip that is not analysed yet. */
 export function AnalysisPanel({
-  source,
-  clip,
-  preview,
-  player,
-  correction,
-}: Omit<Shown, "preview"> & { preview: Preview; correction: Correction }) {
-  const { result, analysis } = preview;
-  if (result) {
-    return (
-      <>
-        <Passages
-          preview={result}
-          correction={correction}
-        />
-        <CorrectionPanel
-          source={source}
-          clip={clip}
-          preview={result}
-          player={player}
-          correction={correction}
-        />
-      </>
-    );
-  }
+  preview: { result, analysis, canLaunch, launch, cancel },
+}: {
+  preview: Preview;
+}) {
   if (analysis?.status === "running") {
     return (
       <StepProgress progress={{ step: "analysis", ratio: analysis.ratio }}>
-        <Button variant="outline" size="sm" onClick={preview.cancel}>
+        <Button variant="outline" size="sm" onClick={cancel}>
           <X />
           Annuler
         </Button>
@@ -122,13 +110,69 @@ export function AnalysisPanel({
         size="sm"
         className="self-start"
         // Not known yet: the clip may already be analysed.
-        disabled={result === undefined || !preview.canLaunch}
-        onClick={preview.launch}
+        disabled={result === undefined || !canLaunch}
+        onClick={launch}
       >
         <ScanFace />
         Analyser ce clip
       </Button>
     </>
+  );
+}
+
+/** Takes the place of the list of clips, next to the player, to correct the passages of one of
+ * them. Each change is saved at once. */
+export function PassageEditor({
+  source,
+  clip,
+  preview,
+  player,
+  correction,
+  onClose,
+}: Omit<Shown, "preview"> & {
+  preview: Preview;
+  correction: Correction;
+  onClose: () => void;
+}) {
+  const { result } = preview;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Édition des passages</CardTitle>
+        <CardDescription className="break-words">{clip.title}</CardDescription>
+        <CardAction>
+          <Button size="sm" title="Revenir à la liste des clips" onClick={onClose}>
+            <Check />
+            Terminer
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {result ? (
+          <>
+            {/* First, and with a steady height: the buttons stay at the same place. */}
+            <div className="min-h-36">
+              <CorrectionPanel
+                source={source}
+                clip={clip}
+                preview={result}
+                player={player}
+                correction={correction}
+              />
+            </div>
+            <Passages preview={result} correction={correction} />
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              L'analyse trouve les passages du clip, que vous pourrez ensuite
+              corriger un par un.
+            </p>
+            <AnalysisPanel preview={preview} />
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -145,7 +189,7 @@ function Passages({
           ? "Un seul passage"
           : `${passages.length} passages`}
       </p>
-      <ol className="max-h-56 divide-y overflow-y-auto rounded-lg border text-sm">
+      <ol className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border text-sm">
         {passages.map((passage, index) => (
           <li key={index}>
             <button

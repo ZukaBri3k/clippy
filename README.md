@@ -100,7 +100,7 @@ En automatique, l'option **« Écran partagé quand deux personnes sont à l'ima
 
 Pour voir le cadrage automatique avant de générer, cliquez sur « Analyser ce clip » sous le lecteur ; l'analyse peut être annulée. Le lecteur montre ensuite, à l'arrêt comme en lecture, la zone que gardera l'export, ou les deux moitiés d'un écran partagé, repérées « Haut » et « Bas ». La liste des passages donne le début, la fin et la disposition de chacun ; cliquez sur l'un d'eux pour y aller. L'aperçu disparaît si la vidéo, le début ou la fin du clip changent : il suffit de relancer l'analyse.
 
-Si l'automatique se trompe, corrigez seulement le passage concerné : cliquez dessus dans la liste, puis choisissez ce qu'il doit montrer.
+Si l'automatique se trompe, corrigez seulement le passage concerné. « Éditer les passages », sur le clip ou sous le lecteur, remplace la liste des clips par celle des passages, à côté du lecteur : cliquez sur un passage, puis choisissez ce qu'il doit montrer. Chaque changement est enregistré aussitôt, et « Terminer » ramène la liste des clips.
 
 - **Choisir une personne** : les visages repérés sont encadrés dans le lecteur, qui va à l'image du passage où il y en a le plus. Cliquez sur la personne à montrer.
 - **Écran partagé** : possible quand deux personnes assez éloignées l'une de l'autre sont visibles ensemble dans le passage, même un instant.

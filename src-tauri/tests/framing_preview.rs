@@ -4,9 +4,9 @@
 
 mod common;
 
-use std::sync::Mutex;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use clippy_lib::engine::{
     Face, FramingLayout, FramingMode, GenerationError, Image, ProjectError, Step,
@@ -234,8 +234,15 @@ async fn a_clip_removed_during_its_analysis_leaves_nothing() {
 
 #[tokio::test]
 async fn an_analysis_stops_when_the_limits_or_the_source_change_but_not_the_title() {
-    let faces = |_: &Image| {
+    // Set while the source is replaced, which can take longer than the whole analysis.
+    let replacing = Arc::new(AtomicBool::new(false));
+    let held = replacing.clone();
+    let faces = move |_: &Image| {
         std::thread::sleep(Duration::from_millis(20));
+        let since = Instant::now();
+        while held.load(Ordering::SeqCst) && since.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         Ok(vec![face(0.5, 0.3)])
     };
     let video = |output| generate_ramp(2.0, output);
@@ -269,12 +276,15 @@ async fn an_analysis_stops_when_the_limits_or_the_source_change_but_not_the_titl
     let started = tokio::sync::Notify::new();
     let analysis = engine.analyse_clip(project, clip, |ratio| {
         if ratio > 0.0 {
+            replacing.store(true, Ordering::SeqCst);
             started.notify_one();
         }
     });
     let replace = async {
         started.notified().await;
-        engine.replace_source(project, &other).await.unwrap();
+        let replaced = engine.replace_source(project, &other).await;
+        replacing.store(false, Ordering::SeqCst);
+        replaced.unwrap();
     };
     let (result, ()) = tokio::join!(analysis, replace);
     assert_eq!(result, Err(GenerationError::AnalysisCancelled));
