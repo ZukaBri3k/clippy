@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/ZukaBri3k/clippy/compare/v0.2.0...v0.3.0) (2026-12-29)
+
+
+### Nouveautés
+
+* mettre à jour l'application depuis un bouton ([5b79a72](https://github.com/ZukaBri3k/clippy/commit/5b79a728641f027e057348517f71cb84318b8edf))
+* mettre à jour l'application depuis un bouton ([7163305](https://github.com/ZukaBri3k/clippy/commit/716330508e10fe658cf4b1d2673a06bb795a4766))
+
 ## [0.2.0](https://github.com/ZukaBri3k/clippy/compare/v0.1.1...v0.2.0) (2026-12-29)
 
 
