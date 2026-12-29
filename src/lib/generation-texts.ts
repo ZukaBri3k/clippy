@@ -124,6 +124,11 @@ export function describeGenerationError(reason: unknown): ErrorText {
         title: "Le cadrage automatique n'a pas pu être calculé",
         text: "Aucun fichier n'a été créé. Réessayez, ou choisissez le cadrage manuel pour ce clip.",
       };
+    case "analysisCancelled":
+      return {
+        title: "L'analyse a été annulée",
+        text: "Relancez-la pour voir le cadrage de ce clip.",
+      };
     case "transcriptionFailed":
       return {
         title: "La voix n'a pas pu être transcrite",

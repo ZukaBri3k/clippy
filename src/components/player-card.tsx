@@ -9,10 +9,12 @@ import {
 } from "lucide-react";
 
 import { FramingControls, FramingZone } from "@/components/framing";
+import { PreviewZones } from "@/components/framing-preview";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Framing } from "@/hooks/use-framing";
+import type { Preview } from "@/hooks/use-framing-preview";
 import { usePosition, type Player } from "@/hooks/use-player";
 import type { Source } from "@/lib/engine";
 import { formatDuration, formatPosition } from "@/lib/project-texts";
@@ -22,11 +24,13 @@ export function PlayerCard({
   found,
   player,
   framing,
+  preview,
 }: {
   source: Source;
   found: boolean;
   player: Player;
   framing: Framing;
+  preview: Preview;
 }) {
   const ratio = source.width / source.height;
   return (
@@ -73,13 +77,24 @@ export function PlayerCard({
                     onClick={player.controls.toggle}
                   />
                 )}
+                {player.playable && framing.clip && preview.result && (
+                  <PreviewZones
+                    source={source}
+                    clip={framing.clip}
+                    preview={preview.result}
+                    player={player}
+                  />
+                )}
               </div>
             </div>
             <PlayerControls source={source} player={player} />
           </>
         )}
         <FramingControls
+          source={source}
           framing={framing}
+          preview={preview}
+          player={player}
           hasPreview={found && player.status !== "unplayable"}
         />
       </CardContent>

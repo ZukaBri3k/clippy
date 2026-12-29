@@ -40,6 +40,13 @@ pub(super) struct Half {
     pub corners: Vec<(f64, f64)>,
 }
 
+impl Half {
+    /// In fraction of the width of the image, whose ratio is given.
+    pub(super) fn width(&self, ratio: f64) -> f64 {
+        self.height * HALF_RATIO / ratio
+    }
+}
+
 /// Images in a row that show the same two people, one above the other.
 pub(super) struct SplitPassage {
     pub images: Range<usize>,

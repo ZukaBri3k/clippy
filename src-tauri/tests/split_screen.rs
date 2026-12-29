@@ -9,8 +9,8 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use clippy_lib::engine::{
-    Clip, Face, FramingMode, Image, Language, SubtitleSettings, SubtitleStyle, Transcriber,
-    Transcription, Word,
+    Clip, Face, FramingLayout, FramingMode, Image, Language, SubtitleSettings, SubtitleStyle,
+    Transcriber, Transcription, Word,
 };
 use common::faces::{face, set_mode, set_split, speaker, with_faces};
 use common::{Scene, draft, export, find_tool, generate, ids, jobs, launch};
@@ -536,4 +536,58 @@ async fn the_subtitles_are_centred_between_the_halves_and_do_not_move_elsewhere(
         assert_eq!(split[100], manual[100]);
         assert!(split[100].unwrap().0 > 1300);
     }
+}
+
+#[tokio::test]
+async fn the_preview_shows_the_two_halves_of_each_image_of_the_export() {
+    // The second person arrives later, and moves.
+    let scene = split(4.0, |image| {
+        let mut faces = vec![speaker(0.75, 0.3, image.time, true)];
+        if image.time >= 1.5 {
+            faces.push(face(0.1 + 0.05 * image.time, 0.3));
+        }
+        faces
+    })
+    .await;
+    let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    scene.engine.analyse_clip(id, clip, |_| {}).await.unwrap();
+
+    let preview = scene.engine.framing_preview(id, clip).unwrap().unwrap();
+
+    let [first, second] = &preview.passages[..] else {
+        panic!("{:?}", preview.passages);
+    };
+    assert_eq!(first.layout, FramingLayout::Full);
+    assert_eq!(second.layout, FramingLayout::Split);
+    assert!((first.end - 1.5).abs() < 0.04, "{}", first.end);
+    let exported = halves(&scene.generate(0).await.unwrap().path);
+    assert_passages(&exported, &[(false, 45), (true, 120)], 1);
+    let start = first.zones[0].corners.len();
+    let [top, bottom] = &second.zones[..] else {
+        panic!("{second:?}");
+    };
+    assert_eq!(start + top.corners.len(), exported.len());
+    for (index, halves) in exported[start..].iter().enumerate() {
+        for (zone, shown) in [top, bottom].into_iter().zip(halves) {
+            let (left, above) = zone.corners[index];
+            let expected = [left, left + zone.width, above, above + zone.height];
+            let found = [shown.left, shown.right, shown.top, shown.bottom];
+            for (found, expected) in found.iter().zip(expected) {
+                assert!(
+                    (found - expected).abs() < 0.03,
+                    "{shown:?} au lieu de {expected:?}"
+                );
+            }
+        }
+    }
+
+    // Without the option, the same analysis shows a single zone.
+    set_mode(&scene, &ids(&scene), FramingMode::Automatic);
+    let preview = scene.engine.framing_preview(id, clip).unwrap().unwrap();
+    assert!(
+        preview
+            .passages
+            .iter()
+            .all(|passage| passage.zones.len() == 1)
+    );
 }

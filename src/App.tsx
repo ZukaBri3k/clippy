@@ -11,6 +11,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useAnalyses } from "@/hooks/use-analyses";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
 import { useGeneration } from "@/hooks/use-generation";
 import { useProject } from "@/hooks/use-project";
@@ -30,6 +31,7 @@ function App() {
   const dependencies = useDiagnostic();
   const project = useProject();
   const generation = useGeneration();
+  const analyses = useAnalyses();
   const { check, refresh } = useProjectCheck(
     project.project,
     generation.running,
@@ -109,6 +111,7 @@ function App() {
               projectCheck={check}
               recheck={refresh}
               generation={generation}
+              analyses={analyses}
               capabilities={dependencies.diagnostic?.capabilities ?? null}
               dragging={dragging}
             />

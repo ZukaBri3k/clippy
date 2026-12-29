@@ -3,6 +3,7 @@
 
 mod batch;
 mod clip;
+mod clip_analysis;
 mod diagnostic;
 mod download;
 mod exchange;
@@ -10,6 +11,7 @@ mod export;
 mod faces;
 mod framing;
 mod framing_analysis;
+mod framing_preview;
 mod generation;
 mod measures;
 mod media_tools;
@@ -36,6 +38,7 @@ use tokio::sync::{oneshot, watch};
 use batch::Queue;
 pub use batch::{Job, JobState};
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
+use clip_analysis::ClipAnalyser;
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 pub use download::ImportProgress;
 use download::{Address, Download};
@@ -46,6 +49,7 @@ use faces::Vision;
 pub use faces::{Face, FaceDetector, Image};
 pub use framing::{Framing, FramingMode};
 use framing_analysis::SavedAnalyses;
+pub use framing_preview::{FramingLayout, FramingPassage, FramingPreview, MovingZone};
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use measures::{BatchMeasure, ClipMeasure, Measures, Step, StepMeasure};
@@ -72,7 +76,9 @@ pub struct Engine {
     queue: Queue,
     /// Used instead of whisper.cpp.
     transcriber: Option<Arc<dyn Transcriber>>,
-    face_detector: Arc<dyn FaceDetector>,
+    analyser: Arc<ClipAnalyser>,
+    /// By clip. Stops an analysis launched on its own as soon as it is dropped.
+    analyses: Mutex<HashMap<String, oneshot::Sender<()>>>,
 }
 
 impl Engine {
@@ -82,13 +88,14 @@ impl Engine {
         download::delete_unfinished(&data_dir);
         Self {
             settings: Mutex::new(Settings::load(&data_dir)),
+            analyser: analyser(Arc::new(Vision), &data_dir),
             data_dir,
             search,
             project_changes: Mutex::new(()),
             current_import: Mutex::new(None),
             queue: Queue::new(),
             transcriber: None,
-            face_detector: Arc::new(Vision),
+            analyses: Mutex::new(HashMap::new()),
         }
     }
 
@@ -100,7 +107,7 @@ impl Engine {
 
     /// Replaces the Vision framework of macOS, which is used by default.
     pub fn with_face_detector(mut self, detector: impl FaceDetector + 'static) -> Self {
-        self.face_detector = Arc::new(detector);
+        self.analyser = analyser(Arc::new(detector), &self.data_dir);
         self
     }
 
@@ -405,6 +412,88 @@ impl Engine {
         transcript::decode(&bytes).ok_or(ProjectError::UnreadableTranscriptFile)
     }
 
+    /// Searches what the export of an automatic clip will show, without generating it.
+    /// [`Engine::framing_preview`] then tells the result, which the generation uses too.
+    /// `on_progress` receives a ratio from 0 to 1. A framing that does not depend on the faces
+    /// has nothing to analyse. A previous analysis of the same clip is cancelled.
+    pub async fn analyse_clip(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        on_progress: impl Fn(f64),
+    ) -> Result<(), GenerationError> {
+        let (current, cancelled) = oneshot::channel();
+        {
+            let mut analyses = self.analyses.lock().unwrap();
+            // Those that are over.
+            analyses.retain(|_, analysis| !analysis.is_closed());
+            analyses.insert(clip_id.to_owned(), current);
+        }
+        tokio::select! {
+            biased;
+            // Dropping an analysis stops its tools, then deletes its files.
+            _ = cancelled => Err(GenerationError::AnalysisCancelled),
+            result = self.analyse_framing(project_id, clip_id, on_progress) => result,
+        }
+    }
+
+    async fn analyse_framing(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        on_progress: impl Fn(f64),
+    ) -> Result<(), GenerationError> {
+        let project = self.load_project(project_id)?;
+        let position = project.clip_index(clip_id)?;
+        let clip = &project.clips[position];
+        if !clip.framing.needs_analysis(&project.source) {
+            return Ok(());
+        }
+        generation::check_source(&project.source)?;
+        generation::check_clips(&project, &[position])?;
+        let ffmpeg = self.find_tools().await.ffmpeg;
+        let ffmpeg = ffmpeg
+            .filter(|ffmpeg| ffmpeg.supported)
+            .ok_or(GenerationError::FfmpegUnavailable)?;
+        // Deleted with its content when this function ends, whatever the result.
+        let dir = tempfile::tempdir().map_err(|error| GenerationError::AnalysisFailed {
+            log: error.to_string(),
+        })?;
+        self.analyser
+            .analyse(&ffmpeg.path, &project.source, clip, dir.path(), on_progress)
+            .await?;
+        // Its analysis may have been saved just after the clip was removed.
+        if self.load_project(project_id)?.clip_index(clip_id).is_err() {
+            self.analyser.forget(clip_id);
+            return Err(GenerationError::AnalysisCancelled);
+        }
+        Ok(())
+    }
+
+    /// Stops the analysis of this clip launched by [`Engine::analyse_clip`], if any, which then
+    /// fails with [`GenerationError::AnalysisCancelled`]. Its generation goes on. Removing the
+    /// clip, or changing its limits or the source, does the same.
+    pub fn cancel_analysis(&self, clip_id: &str) {
+        self.analyses.lock().unwrap().remove(clip_id);
+    }
+
+    /// Returns what the export of an automatic clip would show now, or `None` when it is not
+    /// known: the clip was not analysed, or the source or the limits have changed since.
+    /// There is nothing to tell either about a framing that does not depend on the faces.
+    pub fn framing_preview(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+    ) -> Result<Option<FramingPreview>, ProjectError> {
+        let project = self.load_project(project_id)?;
+        let clip = &project.clips[project.clip_index(clip_id)?];
+        if !clip.framing.needs_analysis(&project.source) {
+            return Ok(None);
+        }
+        let analysis = self.analyser.find(&project.source, clip);
+        Ok(analysis.map(|analysis| FramingPreview::new(&analysis, &project.source, clip)))
+    }
+
     /// Generates the vertical videos of these clips in the destination of the project, one
     /// after the other in the order of the list, and returns when all of them are over.
     /// What becomes of each clip is told by [`Engine::jobs`].
@@ -426,12 +515,7 @@ impl Engine {
             return Err(GenerationError::NothingToGenerate);
         }
         generation::check(&project, &positions)?;
-        let mut generator = Generator::new(
-            self.find_tools().await,
-            self.face_detector.clone(),
-            self.saved_analyses(),
-        )
-        .await?;
+        let mut generator = Generator::new(self.find_tools().await, self.analyser.clone()).await?;
         if project.render_settings.subtitles.enabled {
             generator.transcriber = self
                 .transcriber(&generator.ffmpeg.path, &project, &positions)
@@ -476,10 +560,12 @@ impl Engine {
 
     /// To be called before the application is closed: nothing can be generated afterwards.
     /// Every generation that is not over is stopped, and fails with
-    /// [`GenerationError::Interrupted`]. Returns once the tools are stopped and their files
-    /// deleted.
+    /// [`GenerationError::Interrupted`]. The analyses are cancelled. Returns once the tools are
+    /// stopped and their files deleted.
     pub async fn interrupt_generation(&self) {
+        self.analyses.lock().unwrap().clear();
         self.queue.interrupt(|jobs| self.record(jobs)).await;
+        self.analyser.until_idle().await;
     }
 
     /// Saves the state of these jobs in the files of their projects.
@@ -571,22 +657,35 @@ impl Engine {
         change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
     ) -> Result<Project, ProjectError> {
         let mut removed = Vec::new();
+        let mut outdated = Vec::new();
         let file = self.update_file(id, |file| {
+            let source = file.project.source.clone();
             let before = file.project.clips.clone();
             change(&mut file.project)?;
-            removed = before;
-            removed.retain(|clip| file.project.clip_index(&clip.id).is_err());
+            let project = &file.project;
+            for clip in before {
+                match project.clip_index(&clip.id) {
+                    Err(_) => removed.push(clip),
+                    Ok(index) => {
+                        let current = &project.clips[index];
+                        let limits = (current.start, current.end);
+                        if limits != (clip.start, clip.end) || project.source != source {
+                            outdated.push(clip);
+                        }
+                    }
+                }
+            }
             Ok(())
         })?;
+        for clip in outdated {
+            self.cancel_analysis(&clip.id);
+        }
         // Several changes can remove clips: their analyses are never used again.
         for clip in removed {
-            self.saved_analyses().forget(&clip.id);
+            self.cancel_analysis(&clip.id);
+            self.analyser.forget(&clip.id);
         }
         Ok(file.project)
-    }
-
-    fn saved_analyses(&self) -> SavedAnalyses {
-        SavedAnalyses::new(&self.data_dir)
     }
 
     fn update_file(
@@ -609,6 +708,10 @@ impl Engine {
         *current = updated;
         Ok(())
     }
+}
+
+fn analyser(detector: Arc<dyn FaceDetector>, data_dir: &Path) -> Arc<ClipAnalyser> {
+    Arc::new(ClipAnalyser::new(detector, SavedAnalyses::new(data_dir)))
 }
 
 fn not_saved(error: io::Error) -> ProjectError {

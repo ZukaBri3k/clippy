@@ -48,6 +48,11 @@ impl Framing {
         }
     }
 
+    /// Whether the zone depends on the faces found in this source.
+    pub(super) fn needs_analysis(&self, source: &Source) -> bool {
+        self.mode == FramingMode::Automatic && source.is_wider_than_zone()
+    }
+
     /// Beyond its limits, the zone stops at the edge of the image.
     pub(super) fn within_image(self) -> Self {
         Self {
