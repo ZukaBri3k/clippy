@@ -1,0 +1,98 @@
+# Lancé à chaque fusion dans `main` : les tests, puis, s'ils passent, les versions macOS et
+# Linux de l'application, à télécharger sur la page de l'exécution.
+name: Tests et versions
+
+on:
+  push:
+    branches: [main]
+  # Pour relancer à la main, depuis l'onglet Actions.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une nouvelle fusion remplace l'exécution en cours : seule la dernière version sert.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PNPM_VERSION: 12.16.1
+  NODE_VERSION: 26
+
+jobs:
+  tests:
+    name: Tests
+    # Les tests utilisent Vision et les polices de macOS.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Installer FFmpeg
+        run: brew install ffmpeg-full
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      - run: pnpm install --frozen-lockfile
+      - name: Vérifier les types et construire l'interface
+        run: pnpm build
+      - name: Lancer les tests
+        run: pnpm test --locked
+
+  versions:
+    name: Version ${{ matrix.name }}
+    needs: tests
+    strategy:
+      # Un échec sur un système n'empêche pas de construire l'autre.
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            runner: macos-26
+            files: src-tauri/target/release/bundle/dmg/*.dmg
+          # Pas `ubuntu-latest` : l'application ne se lance pas sur un système plus ancien
+          # que celui qui l'a construite.
+          - name: Linux
+            runner: ubuntu-24.04
+            files: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/appimage/*.AppImage
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Installer les bibliothèques de Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev xdg-utils
+      - run: pnpm install --frozen-lockfile
+      - name: Construire l'application
+        run: pnpm tauri build -- --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clippy-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 30
