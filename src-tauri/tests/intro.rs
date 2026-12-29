@@ -270,8 +270,8 @@ async fn the_subtitles_are_drawn_with_the_chosen_font() {
         "impact".to_owned(),
         // Its regular font has the same family name.
         import("Georgia Bold.ttf").unwrap().id,
-        // The other kind of outlines.
-        import("STIXGeneralBol.otf").unwrap().id,
+        // The other kind of outlines, which is found by another name than the one shown.
+        import("STIXTwoMath.otf").unwrap().id,
     ];
     for font in fonts {
         let settings = SubtitleSettings {
@@ -290,7 +290,7 @@ async fn the_subtitles_are_drawn_with_the_chosen_font() {
         (Path::new("fonts").join("Montserrat-ExtraBold.ttf")),
         Path::new(SYSTEM_FONTS).join("Impact.ttf"),
         Path::new(SYSTEM_FONTS).join("Georgia Bold.ttf"),
-        Path::new(SYSTEM_FONTS).join("STIXGeneralBol.otf"),
+        Path::new(SYSTEM_FONTS).join("STIXTwoMath.otf"),
     ]
     .map(|path| {
         let bytes = std::fs::read(path).unwrap();
