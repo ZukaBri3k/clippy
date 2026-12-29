@@ -31,6 +31,10 @@ Partez d'un fichier MP4 ou collez un lien YouTube. Vous indiquez les passages à
 
 ## En images
 
+**L'import** : déposez un MP4, ou collez un lien YouTube.
+
+![La fenêtre « Nouveau projet », avec une zone de dépôt et un champ pour un lien YouTube](docs/images/import.webp)
+
 **Le projet** : les réglages en haut, le lecteur et son cadrage à gauche, les clips à droite.
 
 ![Un projet de podcast, avec trois clips en cours de génération](docs/images/projet.webp)
@@ -92,8 +96,10 @@ Les prérequis, les tests, l'organisation du code et la publication d'une versio
 
 ## Licence
 
-clippy est distribué sous [licence MIT](LICENSE). La police Montserrat, fournie avec l'application, est sous [licence OFL](src-tauri/fonts/OFL.txt).
+Le code de clippy est distribué sous [licence MIT](LICENSE). La police Montserrat, fournie avec l'application, est sous [licence OFL](src-tauri/fonts/OFL.txt).
 
 ---
 
-N'importez que des vidéos que vous avez le droit d'utiliser. Les images de cette page montrent une vidéo de démonstration dessinée pour l'occasion.
+N'importez que des vidéos que vous avez le droit d'utiliser.
+
+Les captures montrent une démonstration : les dialogues du podcast sont fictifs et lus par une voix de synthèse, sans lien avec les personnes filmées. Vidéos du podcast et du joueur : [Mixkit](https://mixkit.co/license/). Partie de SuperTuxKart : extrait recadré de [« SuperTuxKart 2.x GP »](https://www.youtube.com/watch?v=D1infmwrJhc), par kimden STK, sous [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Ces images ne sont pas couvertes par la licence MIT.
