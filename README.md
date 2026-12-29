@@ -16,17 +16,18 @@
 
 </div>
 
-Vous indiquez les passages à garder, clippy les découpe, les recadre en 9:16, les sous-titre et les exporte en MP4 de 1080 × 1920. Le montage se fait entièrement sur votre ordinateur : aucune vidéo n'est envoyée en ligne.
+Partez d'un fichier MP4 ou collez un lien YouTube. Vous indiquez les passages à garder, clippy les découpe, les recadre en 9:16, les sous-titre et les exporte en MP4 de 1080 × 1920. Le montage se fait entièrement sur votre ordinateur : aucune vidéo n'est envoyée en ligne.
 
 ## Fonctionnalités
 
+- **Import direct** : déposez un MP4 dans la fenêtre, ou collez un lien YouTube et clippy télécharge la vidéo, en 1080p au maximum. Les fichiers MOV, MKV et WebM et l'adresse directe d'une vidéo fonctionnent aussi.
 - **Cadrage automatique** : la zone suit la personne qui parle et change sur les coupes de la vidéo.
 - **Écran partagé** : deux personnes à l'image, l'une au-dessus de l'autre.
 - **Mode gaming** : la webcam est repérée et placée au-dessus du jeu.
 - **Sous-titres** en français ou en anglais, transcrits sur place par Whisper, avec le mot prononcé surligné.
 - **Titre au début du clip**, avec la police et la couleur de votre choix.
 - **Génération par lot** : tous les clips en un clic, pendant que vous continuez à travailler.
-- **Import** d'un fichier, d'une adresse ou d'un lien YouTube ; liste de clips en JSON, par exemple préparée avec un LLM.
+- **Liste de clips en JSON**, à importer ou à exporter, par exemple préparée avec un LLM.
 
 ## En images
 
@@ -71,7 +72,7 @@ Un paquet `.deb` et une AppImage accompagnent chaque version. FFmpeg 8 ou plus, 
 
 ## Utilisation
 
-1. Créez un projet à partir d'une vidéo, en la déposant dans la fenêtre.
+1. Créez un projet : déposez un MP4 dans la fenêtre, ou collez un lien YouTube.
 2. Ajoutez vos clips, avec un titre, un début et une fin, ou importez-les en JSON.
 3. Vérifiez le cadrage dans le lecteur.
 4. Choisissez le dossier de destination, puis cliquez sur « Générer ».
@@ -88,6 +89,10 @@ pnpm tauri dev
 ```
 
 Les prérequis, les tests, l'organisation du code et la publication d'une version sont décrits dans [Développement](docs/developpement.md).
+
+## Licence
+
+clippy est distribué sous [licence MIT](LICENSE). La police Montserrat, fournie avec l'application, est sous [licence OFL](src-tauri/fonts/OFL.txt).
 
 ---
 
