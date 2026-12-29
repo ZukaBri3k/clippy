@@ -10,13 +10,14 @@ import {
 
 import { FramingControls, FramingZone } from "@/components/framing";
 import { PersonPicker } from "@/components/framing-correction";
-import { PreviewZones } from "@/components/framing-preview";
+import { GamingZones } from "@/components/gaming";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Correction } from "@/hooks/use-correction";
 import type { Framing } from "@/hooks/use-framing";
 import type { Preview } from "@/hooks/use-framing-preview";
+import type { Gaming } from "@/hooks/use-gaming";
 import { usePosition, type Player } from "@/hooks/use-player";
 import type { Source } from "@/lib/engine";
 import { formatDuration, formatPosition } from "@/lib/project-texts";
@@ -28,6 +29,7 @@ export function PlayerCard({
   framing,
   preview,
   correction,
+  gaming,
   editing,
   onEdit,
 }: {
@@ -37,6 +39,7 @@ export function PlayerCard({
   framing: Framing;
   preview: Preview;
   correction: Correction;
+  gaming: Gaming;
   /** The passages of the clip are being corrected next to the player. */
   editing: boolean;
   onEdit: () => void;
@@ -105,7 +108,7 @@ export function PlayerCard({
                       onClick={player.controls.toggle}
                     />
                   ) : (
-                    <PreviewZones {...shown} />
+                    <GamingZones {...shown} gaming={gaming} />
                   ))}
                 {player.playable && shown && correction.picking && (
                   <PersonPicker {...shown} correction={correction} />
@@ -118,6 +121,7 @@ export function PlayerCard({
         <FramingControls
           framing={framing}
           preview={preview}
+          gaming={gaming}
           editing={editing}
           onEdit={onEdit}
           hasPreview={found && player.status !== "unplayable"}

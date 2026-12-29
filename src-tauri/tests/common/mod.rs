@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clippy_lib::engine::{
-    ClipDraft, Engine, Export, Framing, FramingMode, GenerationError, Job, JobState, Project,
-    SearchPaths,
+    ClipDraft, Engine, Export, Framing, FramingMode, GamingSettings, GenerationError, Job,
+    JobState, Project, SearchPaths,
 };
 use tempfile::TempDir;
 
@@ -184,6 +184,7 @@ pub fn manual(position: f64) -> Framing {
         position,
         split_screen: false,
         corrections: vec![],
+        gaming: GamingSettings::default(),
     }
 }
 

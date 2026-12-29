@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::framing_correction::FramingCorrection;
+use super::gaming::GamingSettings;
 use super::source::Source;
 
 const CENTRED: f64 = 0.5;
@@ -26,6 +27,10 @@ pub struct Framing {
     /// framing keeps them without using them.
     #[serde(default)]
     pub corrections: Vec<FramingCorrection>,
+    /// In automatic, whether a player is shown above the game. A manual framing keeps this
+    /// choice without using it.
+    #[serde(default)]
+    pub gaming: GamingSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +56,7 @@ impl Framing {
             position: CENTRED,
             split_screen: false,
             corrections: Vec::new(),
+            gaming: GamingSettings::default(),
         }
     }
 

@@ -3,10 +3,12 @@ import { useRef, type PointerEvent, type ReactNode } from "react";
 import { Scissors } from "lucide-react";
 
 import { AnalysisPanel } from "@/components/framing-preview";
+import { GamingControl } from "@/components/gaming";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { Framing } from "@/hooks/use-framing";
 import type { Preview } from "@/hooks/use-framing-preview";
+import type { Gaming } from "@/hooks/use-gaming";
 import type { FramingMode, Source } from "@/lib/engine";
 import { CENTRED, framingModes, keptZone } from "@/lib/framing";
 import { cn } from "@/lib/utils";
@@ -91,12 +93,14 @@ export function FramingZone({
 export function FramingControls({
   framing,
   preview,
+  gaming,
   editing,
   onEdit,
   hasPreview,
 }: {
   framing: Framing;
   preview: Preview;
+  gaming: Gaming;
   /** The passages of the clip are being corrected next to the player. */
   editing: boolean;
   onEdit: () => void;
@@ -149,7 +153,10 @@ export function FramingControls({
       {clip &&
         wideEnough &&
         (automatic ? (
-          <SplitScreenControl framing={framing} />
+          <div className="flex flex-col gap-2">
+            <GamingControl gaming={gaming} canDrag={hasPreview} />
+            {!gaming.enabled && <SplitScreenControl framing={framing} />}
+          </div>
         ) : (
           <PositionControls framing={framing} />
         ))}

@@ -108,8 +108,9 @@ struct Group {
 
 /// What the image shows under the subtitles, which move accordingly.
 pub(super) struct Background<'a> {
-    /// The images split in two halves: the text is centred between them, away from the faces.
-    pub split: &'a [Range<usize>],
+    /// The images split in two halves, and the height of the top one in pixels: the text is
+    /// centred between them, away from the faces.
+    pub split: &'a [(Range<usize>, u32)],
     pub intro: Option<&'a Intro>,
 }
 
@@ -437,12 +438,12 @@ fn document(
         let place = if let Some(intro) = intro {
             let bottom = intro.subtitles_bottom().min(HEIGHT - MARGIN_BOTTOM);
             format!("\\an2\\pos({},{bottom})", WIDTH / 2)
-        } else if background
+        } else if let Some((_, height)) = background
             .split
             .iter()
-            .any(|images| images.contains(&first_image))
+            .find(|(images, _)| images.contains(&first_image))
         {
-            format!("\\an5\\pos({},{})", WIDTH / 2, HEIGHT / 2)
+            format!("\\an5\\pos({},{height})", WIDTH / 2)
         } else {
             String::new()
         };

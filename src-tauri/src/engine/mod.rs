@@ -15,6 +15,7 @@ mod framing;
 mod framing_analysis;
 mod framing_correction;
 mod framing_preview;
+mod gaming;
 mod generation;
 mod intro;
 mod measures;
@@ -28,6 +29,7 @@ mod storage;
 mod subtitles;
 mod transcript;
 mod transcription;
+mod webcam;
 mod whisper_model;
 mod youtube;
 
@@ -59,6 +61,7 @@ pub use framing_correction::{CorrectedView, FramingCorrection};
 pub use framing_preview::{
     FramingLayout, FramingPassage, FramingPreview, MovingZone, VisiblePerson,
 };
+pub use gaming::{GamingSettings, GamingZone};
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use intro::IntroSettings;
@@ -432,6 +435,17 @@ impl Engine {
         self.update_project(project_id, |project| {
             project.set_framing_mode(clip_ids, mode, split_screen)
         })
+    }
+
+    /// Chooses whether these clips show a player above the game, and which parts of the image.
+    /// It only has an effect in automatic. Nothing changes when one of the clips does not exist.
+    pub fn set_gaming(
+        &self,
+        project_id: &str,
+        clip_ids: &[String],
+        gaming: GamingSettings,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.set_gaming(clip_ids, gaming))
     }
 
     /// Chooses what a clip shows during a part of it, whatever its analysis finds. The rest of the

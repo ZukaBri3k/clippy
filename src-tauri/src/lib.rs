@@ -45,6 +45,7 @@ pub fn run() {
             commands::set_destination,
             commands::set_framing,
             commands::set_framing_mode,
+            commands::set_gaming,
             commands::correct_framing,
             commands::cancel_correction,
             commands::set_subtitles,

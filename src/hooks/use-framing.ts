@@ -4,6 +4,7 @@ import type { useProject } from "@/hooks/use-project";
 import {
   setFraming,
   setFramingMode,
+  setGaming,
   type Clip,
   type ClipFraming,
   type FramingMode,
@@ -26,6 +27,7 @@ const manual = (position: number): ClipFraming => ({
   // The engine leaves the choice and the corrections of each clip as they are.
   splitScreen: false,
   corrections: [],
+  gaming: { enabled: null, webcam: null, game: null },
 });
 
 /** The framing of the selected clip, `null` when the project has none. It follows the
@@ -110,12 +112,13 @@ export function useFraming(
       if (clipId !== undefined) await applyMode(mode, chosen, [clipId]);
     },
     /** Gives this mode to every clip of the project, without changing their positions. */
-    applyModeToAll: () =>
-      applyMode(
-        mode,
-        splitScreen,
-        project.clips.map(({ id }) => id),
-      ),
+    applyModeToAll: async () => {
+      const clipIds = project.clips.map(({ id }) => id);
+      await applyMode(mode, splitScreen, clipIds);
+      if (mode === "automatic") {
+        await change(() => setGaming(project.id, clipIds, framing.gaming));
+      }
+    },
     /** Every clip of the project is already manual, at this position. */
     isCommonPosition: project.clips.every((other) =>
       isSameFraming(other.framing, manual(position)),
