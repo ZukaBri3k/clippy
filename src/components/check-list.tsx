@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
 
+import { ModelDownloadButton } from "@/components/model-download";
 import { StatusIcon } from "@/components/status-icon";
 import { Button } from "@/components/ui/button";
+import type { ModelDownload } from "@/hooks/use-model-download";
 import {
   dependencyTexts,
   describeProblem,
@@ -13,20 +16,36 @@ import type { Check, Impact, Problem } from "@/lib/engine";
 const isAvailable = ({ status }: Check) => status.state === "available";
 
 /** What is missing comes first. */
-export function CheckList({ checks }: { checks: Check[] }) {
+export function CheckList({
+  checks,
+  modelDownload,
+}: {
+  checks: Check[];
+  modelDownload: ModelDownload;
+}) {
   const sorted = [...checks].sort(
     (a, b) => Number(isAvailable(a)) - Number(isAvailable(b)),
   );
   return (
     <ul className="divide-y">
       {sorted.map((check) => (
-        <CheckItem key={check.dependency} check={check} />
+        <CheckItem
+          key={check.dependency}
+          check={check}
+          modelDownload={modelDownload}
+        />
       ))}
     </ul>
   );
 }
 
-function CheckItem({ check: { dependency, impact, status } }: { check: Check }) {
+function CheckItem({
+  check: { dependency, impact, status },
+  modelDownload,
+}: {
+  check: Check;
+  modelDownload: ModelDownload;
+}) {
   const { name, role } = dependencyTexts[dependency];
   const available = status.state === "available";
 
@@ -47,7 +66,11 @@ function CheckItem({ check: { dependency, impact, status } }: { check: Check }) 
         </div>
         <p className="text-muted-foreground">{role}</p>
         {!available && (
-          <ProblemDetails problem={status.problem} impact={impact} />
+          <ProblemDetails problem={status.problem} impact={impact}>
+            {dependency === "whisperModel" && (
+              <ModelDownloadButton {...modelDownload} />
+            )}
+          </ProblemDetails>
         )}
       </div>
     </li>
@@ -57,9 +80,12 @@ function CheckItem({ check: { dependency, impact, status } }: { check: Check }) 
 function ProblemDetails({
   problem,
   impact,
+  children,
 }: {
   problem: Problem;
   impact: Impact;
+  /** What repairs it from here. */
+  children: ReactNode;
 }) {
   const { title, remedy } = describeProblem(problem);
   const { link } = remedy;
@@ -76,6 +102,7 @@ function ProblemDetails({
           {remedy.command}
         </code>
       )}
+      {children}
       {link && (
         <Button
           variant="outline"

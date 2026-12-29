@@ -16,6 +16,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { useDiagnostic } from "@/hooks/use-diagnostic";
+import type { ModelDownload } from "@/hooks/use-model-download";
 import { diagnose, setFfmpegPath, setWhisperModelPath } from "@/lib/engine";
 import type { Diagnostic } from "@/lib/engine";
 
@@ -24,7 +25,8 @@ export function SettingsView({
   error,
   checking,
   run,
-}: ReturnType<typeof useDiagnostic>) {
+  modelDownload,
+}: ReturnType<typeof useDiagnostic> & { modelDownload: ModelDownload }) {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const shownError = error ?? dialogError;
 
@@ -75,7 +77,12 @@ export function SettingsView({
               <AlertDescription>{shownError}</AlertDescription>
             </Alert>
           )}
-          {diagnostic && <CheckList checks={diagnostic.checks} />}
+          {diagnostic && (
+            <CheckList
+              checks={diagnostic.checks}
+              modelDownload={modelDownload}
+            />
+          )}
         </CardContent>
       </Card>
 
@@ -128,7 +135,7 @@ export function SettingsView({
                     modelFound ? "Modèle du projet" : "Aucun modèle choisi"
                   }
                   resetLabel="Retirer mon choix"
-                  disabled={checking}
+                  disabled={checking || modelDownload.running}
                   onChoose={() =>
                     void choose(
                       "Choisir le modèle Whisper",

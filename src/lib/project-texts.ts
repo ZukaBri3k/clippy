@@ -86,6 +86,11 @@ export function describeProjectError(reason: unknown): ErrorText {
         title: "Le téléchargement a échoué",
         text: `Aucun fichier n'a été conservé. Vérifiez votre connexion et l'adresse, puis réessayez. Détail : ${error.reason}`,
       };
+    case "invalidModel":
+      return {
+        title: "Le fichier reçu n'est pas un modèle Whisper complet",
+        text: "Aucun fichier n'a été conservé. Vérifiez votre connexion, puis réessayez.",
+      };
     case "notSaved":
       return {
         title: "Le projet n'a pas pu être enregistré",

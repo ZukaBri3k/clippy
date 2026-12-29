@@ -295,6 +295,7 @@ export type ProjectError =
   | { kind: "unprotectedRedirect" }
   | { kind: "importCancelled" }
   | { kind: "downloadFailed"; reason: string }
+  | { kind: "invalidModel" }
   | { kind: "notSaved"; reason: string }
   | { kind: "notDeleted"; reason: string }
   | { kind: "invalidClip"; errors: ClipFieldError[] }
@@ -461,6 +462,17 @@ export const setFfmpegPath = (path: string | null) =>
 
 export const setWhisperModelPath = (path: string | null) =>
   invoke<Diagnostic>("set_whisper_model_path", { path });
+
+/** Downloads the recommended model, then uses it. Rejects with a `ProjectError`. */
+export const downloadWhisperModel = (
+  onProgress: (progress: ImportProgress) => void,
+) =>
+  invoke<Diagnostic>("download_whisper_model", {
+    onProgress: new Channel(onProgress),
+  });
+
+/** The download in progress then rejects with `importCancelled`. */
+export const cancelModelDownload = () => invoke<void>("cancel_model_download");
 
 /** Rejects with a `ProjectError`. */
 export const createProject = (path: string) =>

@@ -110,6 +110,8 @@ pub enum ProjectError {
     ImportCancelled,
     /// The server could not be reached, or stopped before the end of the file.
     DownloadFailed { reason: String },
+    /// The downloaded file is not a complete Whisper model.
+    InvalidModel,
     /// The project, or its downloaded video, could not be written to the data directory.
     NotSaved { reason: String },
     /// The project file could not be deleted.

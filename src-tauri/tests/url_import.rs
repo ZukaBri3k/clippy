@@ -3,47 +3,20 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clippy_lib::engine::{Engine, ImportProgress, ProjectError, SearchPaths};
+use common::server::{send, serve};
 use common::{find_tool, generate, generate_video, open_engine};
 use tempfile::TempDir;
 
-/// Serves every request with `respond`, which receives the request without its body, and returns the
-/// address of the server.
-fn serve(respond: impl Fn(&str, &mut TcpStream) + Send + 'static) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
-            let head: Vec<String> = lines
-                .by_ref()
-                .map_while(Result::ok)
-                .take_while(|line| !line.is_empty())
-                .collect();
-            if !head.is_empty() {
-                respond(&head.join("\n"), &mut stream);
-            }
-        }
-    });
-    address
-}
-
 fn path_of(request: &str) -> &str {
     request.split(' ').nth(1).unwrap()
-}
-
-/// The client may have left before the end: that is not a failure of the server.
-fn send(stream: &mut TcpStream, head: &str, body: &[u8]) {
-    let _ = write!(stream, "HTTP/1.1 {head}\r\nConnection: close\r\n\r\n");
-    let _ = stream.write_all(body);
 }
 
 fn send_video(stream: &mut TcpStream, video: &[u8]) {

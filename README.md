@@ -12,7 +12,7 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
   brew install ffmpeg-full
   ```
 
-- Pour transcrire la voix, un [modèle Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/main) multilingue, par exemple `ggml-large-v3-turbo-q5_0.bin`. Placé dans le dossier `models/` du projet, ce fichier est utilisé par défaut ; un autre modèle se choisit dans l'application. Ce dossier n'est pas versionné, car GitHub refuse les fichiers de plus de 100 Mo.
+- Pour transcrire la voix, un modèle Whisper multilingue. S'il manque, le bouton « Télécharger le modèle » des réglages installe `ggml-large-v3-turbo-q5_0.bin` (574 Mo), pris sur [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp/tree/main), dans les données de l'application. Placé dans le dossier `models/` du projet, le même fichier est utilisé par défaut, sans téléchargement ; un autre modèle se choisit dans l'application. Ce dossier n'est pas versionné, car GitHub refuse les fichiers de plus de 100 Mo.
 
 - Pour télécharger des vidéos YouTube, yt-dlp :
 
@@ -171,6 +171,12 @@ Un test du vrai modèle Whisper se lance aussi à la demande. Il utilise la voix
 
 ```bash
 pnpm test --test subtitles -- --ignored
+```
+
+Le vrai téléchargement du modèle, de 574 Mo, se lance de même :
+
+```bash
+pnpm test --test model_download -- --ignored
 ```
 
 Un test du vrai Vision se lance aussi à la demande, sur une vidéo locale et un extrait en secondes. Il affiche l'emplacement du clip produit, pour le regarder :

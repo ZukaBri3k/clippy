@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { FileVideo, LoaderCircle } from "lucide-react";
 
+import { DownloadProgress } from "@/components/download-progress";
 import { ErrorAlert } from "@/components/error-alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { useProject } from "@/hooks/use-project";
 import { chooseVideo } from "@/lib/dialogs";
-import type { ImportProgress } from "@/lib/engine";
-import { describeProjectError, formatSize } from "@/lib/project-texts";
+import { describeProjectError } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
 type ProjectState = ReturnType<typeof useProject>;
@@ -136,7 +136,7 @@ export function ImportStatus({
       <LoaderCircle className="size-5 shrink-0 animate-spin text-muted-foreground" />
       <div className="min-w-0 flex-1">
         {progress?.step === "downloading" ? (
-          <Download {...progress} />
+          <DownloadProgress label="Téléchargement de la vidéo" {...progress} />
         ) : (
           "Analyse de la vidéo…"
         )}
@@ -146,29 +146,6 @@ export function ImportStatus({
           Annuler
         </Button>
       )}
-    </div>
-  );
-}
-
-function Download({
-  received,
-  total,
-}: Extract<ImportProgress, { step: "downloading" }>) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex justify-between gap-3">
-        <span>Téléchargement…</span>
-        <span className="text-muted-foreground tabular-nums">
-          {total === null
-            ? formatSize(received)
-            : `${formatSize(received)} sur ${formatSize(total)}`}
-        </span>
-      </div>
-      <progress
-        className="h-1.5 w-full accent-primary"
-        aria-label="Téléchargement de la vidéo"
-        value={total ? received / total : undefined}
-      />
     </div>
   );
 }
