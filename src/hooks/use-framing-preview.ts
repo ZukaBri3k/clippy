@@ -51,16 +51,19 @@ export function useFramingPreview(
     framingPreview(projectId, clipId).then(receive, () => receive(null));
   }, [projectId, clipId, key, step, check, analyses.overCount]);
 
+  const analysis = clipId ? analyses.stateOf(clipId) : undefined;
+  const outdated = analysis?.status === "failed" && analysis.key !== key;
+
   return {
     /** `null` when the clip must be analysed, and `undefined` until it is known. */
     result: known?.key === key ? known.result : undefined,
-    analysis: clipId ? analyses.stateOf(clipId) : undefined,
+    analysis: outdated ? undefined : analysis,
     /** The video is there, and the clip suits it. */
     canLaunch:
       check.sourceFound &&
       !check.invalidClips.some((invalid) => invalid.clipId === clipId),
     launch: () => {
-      if (clipId) void analyses.launch(projectId, clipId);
+      if (clipId) void analyses.launch(projectId, clipId, key);
     },
     cancel: () => {
       if (clipId) analyses.cancel(clipId);

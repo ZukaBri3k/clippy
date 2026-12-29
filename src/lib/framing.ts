@@ -56,8 +56,9 @@ export const isSameFraming = (a: ClipFraming, b: ClipFraming) =>
 export const canMoveZone = ({ width, height }: Source) =>
   width - height * RATIO >= 1;
 
-/** Returns which image of the export shows this image of the source, from 0, or -1 when the
- * clip does not show it. All the times are in seconds. */
+/** Returns which image of the export shows this image of the source, from 0, or `null` when
+ * the clip does not show it. All the times are in seconds. The engine applies the same rule with
+ * the `fps` filter of FFmpeg: each image of the source goes to the closest one of the export. */
 export function exportedImage(
   { passages, frameRate }: FramingPreview,
   { start, end }: Clip,
@@ -65,14 +66,17 @@ export function exportedImage(
   frameTime: number,
   position: number,
 ) {
-  const image = (time: number) => Math.round((time - start) * frameRate);
-  // An image of the source may be shown several times in a row. As in the export, it is shown
-  // until the next one.
-  const first = image(frameTime);
-  const last = Math.max(image(frameTime + 1 / source.frameRate) - 1, first);
+  // Halfway between two images, the later one is chosen, whatever the rounding of the times is.
+  const image = (time: number) =>
+    Math.round((time - start + TIME_TOLERANCE / 10) * frameRate);
+  // An image of the source may be shown several times in a row, until the next one. The export
+  // may also leave it out: it then goes with the previous one, which is in the same shot.
+  const last = image(frameTime + 1 / source.frameRate) - 1;
+  const first = Math.min(image(frameTime), last);
   // The clip may begin in the middle of an image that lasts for long.
   const started = last >= 0 || (position >= start && position <= end);
-  if (!started || frameTime > end + TIME_TOLERANCE) return -1;
+  // The player stops on the image that follows the clip: the last zone stays on it.
+  if (!started || frameTime > end + TIME_TOLERANCE) return null;
   const count = passages.reduce(
     (total, { zones }) => total + zones[0].corners.length,
     0,
@@ -93,9 +97,9 @@ export function findPassage({ passages }: FramingPreview, image: number) {
   return null;
 }
 
-/** Where to send the player to see the beginning of a passage. A cut of the source can be up
- * to half an image after the one of the export: a bit less keeps the same image. */
+/** Where to send the player to see the beginning of a passage. Its first image in the source can
+ * be up to half an image of the export later: a bit less keeps the same image. */
 export const passageStart = (preview: FramingPreview, index: number) => {
   const { start, end } = preview.passages[index];
-  return index === 0 ? start : Math.min(start + 0.49 / preview.frameRate, end);
+  return Math.min(start + 0.49 / preview.frameRate, end);
 };

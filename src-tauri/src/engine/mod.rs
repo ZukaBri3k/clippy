@@ -472,7 +472,7 @@ impl Engine {
 
     /// Stops the analysis of this clip launched by [`Engine::analyse_clip`], if any, which then
     /// fails with [`GenerationError::AnalysisCancelled`]. Its generation goes on. Removing the
-    /// clip does the same.
+    /// clip, or changing its limits or the source, does the same.
     pub fn cancel_analysis(&self, clip_id: &str) {
         self.analyses.lock().unwrap().remove(clip_id);
     }
@@ -560,8 +560,8 @@ impl Engine {
 
     /// To be called before the application is closed: nothing can be generated afterwards.
     /// Every generation that is not over is stopped, and fails with
-    /// [`GenerationError::Interrupted`]. The analyses are cancelled. Returns once the tools are stopped and their files
-    /// deleted.
+    /// [`GenerationError::Interrupted`]. The analyses are cancelled. Returns once the tools are
+    /// stopped and their files deleted.
     pub async fn interrupt_generation(&self) {
         self.analyses.lock().unwrap().clear();
         self.queue.interrupt(|jobs| self.record(jobs)).await;
@@ -657,13 +657,29 @@ impl Engine {
         change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
     ) -> Result<Project, ProjectError> {
         let mut removed = Vec::new();
+        let mut outdated = Vec::new();
         let file = self.update_file(id, |file| {
+            let source = file.project.source.clone();
             let before = file.project.clips.clone();
             change(&mut file.project)?;
-            removed = before;
-            removed.retain(|clip| file.project.clip_index(&clip.id).is_err());
+            let project = &file.project;
+            for clip in before {
+                match project.clip_index(&clip.id) {
+                    Err(_) => removed.push(clip),
+                    Ok(index) => {
+                        let current = &project.clips[index];
+                        let limits = (current.start, current.end);
+                        if limits != (clip.start, clip.end) || project.source != source {
+                            outdated.push(clip);
+                        }
+                    }
+                }
+            }
             Ok(())
         })?;
+        for clip in outdated {
+            self.cancel_analysis(&clip.id);
+        }
         // Several changes can remove clips: their analyses are never used again.
         for clip in removed {
             self.cancel_analysis(&clip.id);

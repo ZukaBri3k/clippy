@@ -243,7 +243,7 @@ export const usePosition = ({ positionStore }: Player) =>
  * seconds. The component is only drawn again when the result changes. */
 export function useImage(
   { frameStore, positionStore }: Player,
-  select: (frameTime: number, position: number) => number,
+  select: (frameTime: number, position: number) => number | null,
 ) {
   const subscribe = useCallback(
     (listener: () => void) => {

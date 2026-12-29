@@ -11,7 +11,13 @@ import type { ErrorText } from "@/lib/project-texts";
 /** `log` holds the technical details, if any. */
 export type AnalysisState =
   | { status: "running"; ratio: number }
-  | { status: "failed"; error: ErrorText; log: string | null };
+  | {
+      status: "failed";
+      /** What was analysed: the failure means nothing once it has changed. */
+      key: string;
+      error: ErrorText;
+      log: string | null;
+    };
 
 /** The analyses launched without any generation, by clip. They belong to the whole
  * application, so that changing view does not lose them. */
@@ -25,7 +31,7 @@ export function useAnalyses() {
       state ? { ...others, [clipId]: state } : others,
     );
 
-  const launch = async (projectId: string, clipId: string) => {
+  const launch = async (projectId: string, clipId: string, key: string) => {
     let over = false;
     set(clipId, { status: "running", ratio: 0 });
     try {
@@ -40,11 +46,12 @@ export function useAnalyses() {
       const error = reason as GenerationError;
       set(
         clipId,
-        // The user knows about it: this is what they asked for.
+        // The user asked for it, or changed the clip.
         error?.kind === "analysisCancelled"
           ? null
           : {
               status: "failed",
+              key,
               error: describeGenerationError(reason),
               log: error?.kind === "analysisFailed" ? error.log : null,
             },

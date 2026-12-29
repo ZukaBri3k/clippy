@@ -1,7 +1,7 @@
 import { useId } from "react";
-import { CircleAlert, ScanFace, X } from "lucide-react";
+import { ScanFace, X } from "lucide-react";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { FailureAlert, StepProgress } from "@/components/generation-status";
 import { Button } from "@/components/ui/button";
 import type { Preview } from "@/hooks/use-framing-preview";
 import { useImage, type Player } from "@/hooks/use-player";
@@ -12,7 +12,6 @@ import {
   framingLayouts,
   passageStart,
 } from "@/lib/framing";
-import { describeProgress } from "@/lib/generation-texts";
 import { formatPosition } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -29,14 +28,23 @@ const halves = [
   { name: "Bas", border: "border-amber-400", label: "bg-amber-400" },
 ];
 
+/** Follows what `select` returns for the image of the export on screen, `null` when the player
+ * is outside the clip. */
+const useExportedImage = (
+  { source, clip, preview, player }: Shown,
+  select: (image: number | null) => number | null,
+) =>
+  useImage(player, (frameTime, position) =>
+    select(exportedImage(preview, clip, source, frameTime, position)),
+  );
+
 /** Shows what the export keeps of the image on screen, which it must cover exactly. Nothing
  * is shown when the player is outside the clip. */
-export function PreviewZones({ source, clip, preview, player }: Shown) {
+export function PreviewZones(shown: Shown) {
+  const { preview } = shown;
   const maskId = useId();
-  const image = useImage(player, (frameTime, position) =>
-    exportedImage(preview, clip, source, frameTime, position),
-  );
-  const found = image < 0 ? null : findPassage(preview, image);
+  const image = useExportedImage(shown, (image) => image);
+  const found = image === null ? null : findPassage(preview, image);
   if (!found) return null;
   const zones = preview.passages[found.index].zones.map((zone) => {
     const [left, top] = zone.corners[found.offset];
@@ -92,7 +100,7 @@ export function PreviewZones({ source, clip, preview, player }: Shown) {
 }
 
 /** Launches the analysis of an automatic clip, then lists its passages. */
-export function FramingAnalysis({
+export function AnalysisPanel({
   source,
   clip,
   preview,
@@ -105,43 +113,18 @@ export function FramingAnalysis({
     );
   }
   if (analysis?.status === "running") {
-    const { ratio } = analysis;
     return (
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        <span className="w-28 tabular-nums">
-          {describeProgress({ step: "analysis", ratio })}
-        </span>
-        <progress
-          className="h-1.5 flex-1 accent-primary"
-          aria-label="Progression de l'analyse"
-          value={ratio}
-        />
+      <StepProgress progress={{ step: "analysis", ratio: analysis.ratio }}>
         <Button variant="outline" size="sm" onClick={preview.cancel}>
           <X />
           Annuler
         </Button>
-      </div>
+      </StepProgress>
     );
   }
   return (
     <>
-      {analysis && (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{analysis.error.title}</AlertTitle>
-          <AlertDescription className="min-w-0 break-words whitespace-pre-line">
-            {analysis.error.text}
-            {analysis.log && (
-              <details className="mt-1 w-full">
-                <summary className="cursor-pointer">Journal technique</summary>
-                <pre className="mt-1 max-h-60 overflow-auto rounded-md border p-2 font-mono text-xs break-words whitespace-pre-wrap select-text">
-                  {analysis.log}
-                </pre>
-              </details>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      {analysis && <FailureAlert error={analysis.error} log={analysis.log} />}
       <Button
         variant="outline"
         size="sm"
@@ -158,12 +141,12 @@ export function FramingAnalysis({
 }
 
 /** Each passage of the clip, to go to it. */
-function Passages({ source, clip, preview, player }: Shown) {
+function Passages(shown: Shown) {
+  const { preview, player } = shown;
   const { passages } = preview;
-  const current = useImage(player, (frameTime, position) => {
-    const image = exportedImage(preview, clip, source, frameTime, position);
-    return image < 0 ? -1 : (findPassage(preview, image)?.index ?? -1);
-  });
+  const current = useExportedImage(shown, (image) =>
+    image === null ? null : (findPassage(preview, image)?.index ?? null),
+  );
   return (
     <div className="flex flex-col gap-1">
       <p className="text-sm font-medium">

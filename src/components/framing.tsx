@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent } from "react";
 
-import { FramingAnalysis } from "@/components/framing-preview";
+import { AnalysisPanel } from "@/components/framing-preview";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { Framing } from "@/hooks/use-framing";
@@ -151,7 +151,7 @@ export function FramingControls({
                 : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
       {automatic && clip && (
-        <FramingAnalysis
+        <AnalysisPanel
           source={source}
           clip={clip}
           preview={preview}

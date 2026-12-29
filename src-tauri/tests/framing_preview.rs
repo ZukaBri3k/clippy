@@ -231,3 +231,51 @@ async fn a_clip_removed_during_its_analysis_leaves_nothing() {
     let analyses = data_dir(&scene).join("analyses");
     assert!(!analyses.exists() || files(&analyses).is_empty());
 }
+
+#[tokio::test]
+async fn an_analysis_stops_when_the_limits_or_the_source_change_but_not_the_title() {
+    let faces = |_: &Image| {
+        std::thread::sleep(Duration::from_millis(20));
+        Ok(vec![face(0.5, 0.3)])
+    };
+    let video = |output| generate_ramp(2.0, output);
+    let (scene, images) = with_faces(false, video, (0.0, 0.5), faces).await;
+    let (project, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let engine = &scene.engine;
+    let other = generate_ramp(2.0, scene.exports.with_file_name("other.mp4"));
+    // Launches an analysis, and applies a change once it has begun.
+    let analyse_during = async |change: &dyn Fn()| {
+        let changed = std::cell::Cell::new(false);
+        let on_progress = |ratio| {
+            if ratio > 0.0 && !changed.replace(true) {
+                change();
+            }
+        };
+        engine.analyse_clip(project, clip, on_progress).await
+    };
+    let update = |title: &str, end: f64| {
+        let draft = draft(title, 0.0, end);
+        engine.update_clip(project, clip, draft).unwrap();
+    };
+
+    let result = analyse_during(&|| update("Autre", 0.5)).await;
+    assert_eq!(result, Ok(()));
+    update("Autre", 1.0);
+    images.store(0, Ordering::SeqCst);
+    let result = analyse_during(&|| update("Autre", 1.5)).await;
+    assert_eq!(result, Err(GenerationError::AnalysisCancelled));
+    assert!(images.load(Ordering::SeqCst) < 30);
+
+    let started = tokio::sync::Notify::new();
+    let analysis = engine.analyse_clip(project, clip, |ratio| {
+        if ratio > 0.0 {
+            started.notify_one();
+        }
+    });
+    let replace = async {
+        started.notified().await;
+        engine.replace_source(project, &other).await.unwrap();
+    };
+    let (result, ()) = tokio::join!(analysis, replace);
+    assert_eq!(result, Err(GenerationError::AnalysisCancelled));
+}
