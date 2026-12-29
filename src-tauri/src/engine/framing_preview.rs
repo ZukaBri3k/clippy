@@ -19,6 +19,11 @@ pub struct FramingPreview {
     pub passages: Vec<FramingPassage>,
     /// Those who can be chosen for a correction. Someone has another entry in each shot.
     pub people: Vec<VisiblePerson>,
+    /// Whether the clip shows a player above the game.
+    pub gaming: bool,
+    /// Where the webcam of the player was found in each image of the export, if any: its left
+    /// and top sides, its width and its height, in fractions of the image of the source.
+    pub webcams: Vec<Option<[f64; 4]>>,
 }
 
 /// A part of the clip that shows the same people.
@@ -58,6 +63,8 @@ pub enum FramingLayout {
     WithoutFace,
     Full,
     Split,
+    /// The player above the game.
+    Gaming,
 }
 
 /// A zone that moves but keeps its size, in fractions of the image of the source.
@@ -100,6 +107,10 @@ impl FramingPreview {
                         let zones = halves.each_ref().map(|half| MovingZone::half(half, ratio));
                         (FramingLayout::Split, zones.into())
                     }
+                    Layout::Gaming(halves) => {
+                        let zones = halves.each_ref().map(|half| MovingZone::half(half, ratio));
+                        (FramingLayout::Gaming, zones.into())
+                    }
                 };
                 FramingPassage {
                     start: time(segment.images.start),
@@ -120,6 +131,8 @@ impl FramingPreview {
             frame_rate: FRAME_RATE,
             passages,
             people,
+            gaming: plan.gaming,
+            webcams: analysis.webcams(),
         }
     }
 }

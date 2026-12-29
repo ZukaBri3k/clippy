@@ -18,15 +18,17 @@ use super::clip::Clip;
 use super::faces::{BYTES_PER_PIXEL, Face, FaceDetector, Image};
 use super::framing::ZONE_RATIO;
 use super::framing_correction::{self, CorrectedView, FramingCorrection};
+use super::gaming::Gaming;
 use super::generation::{FRAME_RATE, audio_filter};
 use super::media_tools;
 use super::source::Source;
 use super::split_screen::{self, Duo, Half};
 use super::storage;
+use super::webcam::{self, Edges, Rectangle};
 
 /// To be increased when what is found in the images changes: the saved analyses are then made
 /// again. The choices are not saved.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// The faces are searched in smaller images, which is faster.
 const ANALYSIS_HEIGHT: u32 = 720;
@@ -45,6 +47,8 @@ const LEAST_VARIATION: f64 = 3.0;
 
 /// The least height of a face, in fraction of the image: the smaller ones are far away.
 const SMALLEST_FACE: f64 = 0.09;
+/// Same for the face of a player: a webcam can be small.
+const SMALLEST_PLAYER: f64 = 0.04;
 /// How far a face can go from an image to the next one, in fraction of the width.
 const LONGEST_MOVE: f64 = 0.06;
 /// Same, added for each image since the face was seen, up to `MOST_MISSED`.
@@ -103,6 +107,8 @@ const SMOOTHING: f64 = 0.4 * FRAME_RATE as f64;
 pub(super) struct FramingAnalysis {
     /// Those of each image, without the smallest ones.
     faces: Vec<Vec<Face>>,
+    /// Where the webcam of a player is in each image, if any.
+    webcams: Vec<Option<Rectangle>>,
     /// The one of the sound during each image, from 0 to 1.
     loudness: Vec<f64>,
     /// The images that begin a shot, except the first one of the clip.
@@ -111,6 +117,8 @@ pub(super) struct FramingAnalysis {
 
 /// What the export of a clip shows.
 pub(super) struct FramingPlan {
+    /// Whether the clip shows a player above the game.
+    pub gaming: bool,
     shots: Vec<Shot>,
     /// They follow each other and cover the whole clip.
     pub segments: Vec<FramingSegment>,
@@ -137,18 +145,24 @@ pub(super) enum Layout {
     Full(Vec<f64>),
     /// The top half, then the bottom one.
     Split([Half; 2]),
+    /// The player, then the game.
+    Gaming([Half; 2]),
 }
 
 impl Layout {
     /// Only keeps these images, counted from the first one of the layout.
     fn part(&self, images: Range<usize>) -> Self {
+        let part_of = |halves: &[Half; 2]| {
+            halves.each_ref().map(|half| Half {
+                corners: half.corners[images.clone()].to_vec(),
+                ..*half
+            })
+        };
         match self {
             Self::Still => Self::Still,
+            Self::Split(halves) => Self::Split(part_of(halves)),
+            Self::Gaming(halves) => Self::Gaming(part_of(halves)),
             Self::Full(positions) => Self::Full(positions[images].to_vec()),
-            Self::Split(halves) => Self::Split(halves.each_ref().map(|half| Half {
-                height: half.height,
-                corners: half.corners[images.clone()].to_vec(),
-            })),
         }
     }
 }
@@ -175,6 +189,7 @@ impl FramingAnalysis {
     /// Chooses what each image of the clip shows. `ratio` is the width of the source compared
     /// with its height.
     pub(super) fn plan(&self, clip: &Clip, ratio: f64) -> FramingPlan {
+        let faces: Vec<Vec<Face>> = self.faces.iter().map(|faces| without_far(faces)).collect();
         let mut shots = Vec::new();
         let mut start = 0;
         for end in self.cuts.iter().copied().chain([self.faces.len()]) {
@@ -182,7 +197,7 @@ impl FramingAnalysis {
             if end > start {
                 shots.push(Shot::new(
                     start,
-                    &self.faces[start..end],
+                    &faces[start..end],
                     &self.loudness[start..end],
                     ratio,
                 ));
@@ -191,8 +206,11 @@ impl FramingAnalysis {
         }
         // For each segment, its shot and its images in the clip.
         let mut automatic: Vec<(&Shot, Range<usize>, Layout)> = Vec::new();
+        let gaming = Gaming::new(&clip.framing.gaming, &self.webcams, &self.faces, ratio);
         for shot in &shots {
-            let segments = if clip.framing.split_screen {
+            let segments = if let Some(gaming) = &gaming {
+                shot.play(gaming)
+            } else if clip.framing.split_screen {
                 shot.split()
             } else {
                 shot.follow_speaker(0..shot.images)
@@ -253,8 +271,28 @@ impl FramingAnalysis {
                 },
             )
             .collect();
-        FramingPlan { shots, segments }
+        FramingPlan {
+            gaming: gaming.is_some(),
+            shots,
+            segments,
+        }
     }
+
+    /// Where the webcam of a player is in each image: its left and top sides, its width and its
+    /// height.
+    pub(super) fn webcams(&self) -> Vec<Option<[f64; 4]>> {
+        let sides = |webcam: Rectangle| [webcam.left, webcam.top, webcam.width, webcam.height];
+        self.webcams
+            .iter()
+            .map(|webcam| webcam.map(sides))
+            .collect()
+    }
+}
+
+/// Leaves out the faces that are too far away to be followed.
+fn without_far(faces: &[Face]) -> Vec<Face> {
+    let faces = faces.iter().copied();
+    faces.filter(|face| face.height >= SMALLEST_FACE).collect()
 }
 
 fn common_part(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
@@ -270,7 +308,7 @@ impl FramingPlan {
             let positions = match &segment.layout {
                 Layout::Still => vec![without_face; segment.images.len()],
                 Layout::Full(positions) => positions.clone(),
-                Layout::Split(halves) => {
+                Layout::Split(halves) | Layout::Gaming(halves) => {
                     passages.push(Passage::Split(halves));
                     continue;
                 }
@@ -351,28 +389,33 @@ pub(super) async fn analyse(
     };
     let detect = async move {
         let mut faces: Vec<Vec<Face>> = Vec::new();
+        let mut edges: Vec<Edges> = Vec::new();
         while let Some(pixels) = receiver.recv().await {
             let detector = detector.clone();
             let time = faces.len() as f64 / f64::from(FRAME_RATE);
+            let looked_at = faces.len().is_multiple_of(webcam::STEP);
             let found = tokio::task::spawn_blocking(move || {
-                detector.detect(&Image {
+                let image = Image {
                     width: size.0,
                     height: size.1,
                     pixels: &pixels,
                     time,
-                })
+                };
+                let edges = looked_at.then(|| Edges::new(&image));
+                detector.detect(&image).map(|faces| (faces, edges))
             });
-            let mut found = found.await.map_err(|error| error.to_string())??;
-            found.retain(|face| face.height >= SMALLEST_FACE);
+            let (mut found, new_edges) = found.await.map_err(|error| error.to_string())??;
+            edges.extend(new_edges);
+            found.retain(|face| face.height >= SMALLEST_PLAYER);
             faces.push(found);
             on_progress(faces.len() as f64 / f64::from(images));
         }
-        Ok::<_, String>(faces)
+        Ok::<_, String>((faces, edges))
     };
     let mut log = Vec::new();
     // Read together: FFmpeg would wait if one of the pipes were full.
-    let ((), faces, _) = tokio::join!(read, detect, stderr.read_to_end(&mut log));
-    let faces = faces?;
+    let ((), found, _) = tokio::join!(read, detect, stderr.read_to_end(&mut log));
+    let (faces, edges) = found?;
     let status = child.wait().await.map_err(|error| error.to_string())?;
     if !status.success() || faces.len() != images as usize {
         let report = media_tools::describe_failure(&log, status);
@@ -387,8 +430,15 @@ pub(super) async fn analyse(
     } else {
         vec![1.0; faces.len()]
     };
+    let search = {
+        let cuts = cuts.clone();
+        move || (webcam::track(&edges, &faces, &cuts, ratio), faces)
+    };
+    let found = tokio::task::spawn_blocking(search).await;
+    let (webcams, faces) = found.map_err(|error| error.to_string())?;
     Ok(FramingAnalysis {
         faces,
+        webcams,
         loudness,
         cuts,
     })
@@ -560,6 +610,25 @@ impl Shot {
             }
             end = passage.images.end;
             segments.push((passage.images, Layout::Split(passage.halves)));
+        }
+        if end < self.images {
+            segments.extend(self.follow_speaker(end..self.images));
+        }
+        segments
+    }
+
+    /// Shows a player above the game where there is a webcam, and the person who speaks elsewhere.
+    fn play(&self, gaming: &Gaming) -> Vec<(Range<usize>, Layout)> {
+        let mut segments = Vec::new();
+        let mut end = 0;
+        for images in gaming.find_images(self.in_clip(0..self.images)) {
+            let layout = Layout::Gaming(gaming.zones(images.clone()));
+            let images = self.in_shot(images);
+            if images.start > end {
+                segments.extend(self.follow_speaker(end..images.start));
+            }
+            end = images.end;
+            segments.push((images, layout));
         }
         if end < self.images {
             segments.extend(self.follow_speaker(end..self.images));
@@ -888,7 +957,7 @@ fn best_path(views: &[View], images: Range<usize>) -> Vec<usize> {
 
 /// Each value becomes an average of its neighbours, before and after it alike. The first and
 /// the last ones are repeated. `deviation` is the one of a Gaussian, in images.
-fn smooth(values: &[f64], deviation: f64) -> Vec<f64> {
+pub(super) fn smooth(values: &[f64], deviation: f64) -> Vec<f64> {
     let reach = (3.0 * deviation) as isize;
     let weights: Vec<f64> = (-reach..=reach)
         .map(|distance| (-0.5 * (distance as f64 / deviation).powi(2)).exp())

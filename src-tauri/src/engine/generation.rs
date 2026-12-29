@@ -486,15 +486,15 @@ pub(super) fn largest_zone(position: f64) -> String {
     )
 }
 
-/// The images of an export that show a split screen.
-fn find_split_images(passages: &[Passage]) -> Vec<Range<usize>> {
+/// The images of an export that show a split screen, and the height of the top half in pixels.
+fn find_split_images(passages: &[Passage]) -> Vec<(Range<usize>, u32)> {
     let mut end = 0;
     let mut split = Vec::new();
     for passage in passages {
         let start = end;
         end += passage.images();
-        if matches!(passage, Passage::Split(_)) {
-            split.push(start..end);
+        if let Passage::Split([top, _]) = passage {
+            split.push((start..end, half_height(top)));
         }
     }
     split
@@ -548,16 +548,51 @@ fn moving_zone(source: &Source, positions: &[f64], commands: &Path) -> io::Resul
     moving_crop((width, HEIGHT), (WIDTH, HEIGHT), corners, commands)
 }
 
+/// The height of a half in the export, in pixels.
+fn half_height(half: &Half) -> u32 {
+    even(f64::from(HEIGHT) * half.share)
+}
+
 /// Shows the zone of a half of a split screen.
 fn moving_half(source: &Source, half: &Half, commands: &Path) -> io::Result<String> {
-    let height = f64::from(HEIGHT / 2) / half.height;
+    // Only the part of the image where the zone goes is enlarged: the whole one would be huge
+    // around a small zone.
+    let width = half.width(source.ratio());
+    let across = useful_part(half.corners.iter().map(|(left, _)| *left), width);
+    let down = useful_part(half.corners.iter().map(|(_, top)| *top), half.height);
+    let shown = half_height(half);
+    let height = f64::from(shown) / half.height;
+    let part = (across.end - across.start, down.end - down.start);
     let size = (
-        even(height * source.ratio()).max(WIDTH),
-        even(height).max(HEIGHT / 2),
+        even(height * source.ratio() * part.0).max(WIDTH),
+        even(height * part.1).max(shown),
     );
-    let corners = half.corners.iter();
-    let corners = corners.map(|(left, top)| (left * f64::from(size.0), top * f64::from(size.1)));
-    moving_crop(size, (WIDTH, HEIGHT / 2), corners, commands)
+    let corners = half.corners.iter().map(|(left, top)| {
+        (
+            (left - across.start) / part.0 * f64::from(size.0),
+            (top - down.start) / part.1 * f64::from(size.1),
+        )
+    });
+    let drawing = moving_crop(size, (WIDTH, shown), corners, commands)?;
+    if part == (1.0, 1.0) {
+        return Ok(drawing);
+    }
+    Ok(format!(
+        "crop=w='round(iw*{})':h='round(ih*{})':x='round(iw*{})':y='round(ih*{})':exact=1,{drawing}",
+        part.0, part.1, across.start, down.start
+    ))
+}
+
+/// The part of a side of the image where a zone of this size goes, in fractions of it. `starts`
+/// is where the zone begins in each image.
+fn useful_part(starts: impl Iterator<Item = f64> + Clone, size: f64) -> Range<f64> {
+    // Limits that are often between two pixels of the source, to be exact.
+    const PARTS: f64 = 40.0;
+    let first = starts.clone().fold(1.0, f64::min);
+    let last = starts.fold(0.0, f64::max) + size;
+    let start = (first * PARTS).floor() / PARTS;
+    let end = (last * PARTS).ceil() / PARTS;
+    start.max(0.0)..end.min(1.0)
 }
 
 fn even(size: f64) -> u32 {

@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use super::framing::ZONE_RATIO;
 use super::framing_analysis::{Person, SHORTEST_SEGMENT, smooth_movement};
 use super::generation::FRAME_RATE;
 
@@ -12,8 +13,10 @@ const SHORTEST_SPLIT: usize = 3 * FRAME_RATE as usize / 2;
 /// Same for a shorter shot, in fraction of its length: a face may be found a little late.
 const LEAST_SHARE: f64 = 0.8;
 
+/// The height of a half in the export, in fraction of it.
+const HALF_SHARE: f64 = 0.5;
 /// Width of a half, compared with its height.
-const HALF_RATIO: f64 = 9.0 / 8.0;
+const HALF_RATIO: f64 = ZONE_RATIO / HALF_SHARE;
 /// The least height of the zone of a half, in fraction of the image: a smaller one would be
 /// blurred once enlarged.
 const SMALLEST_ZONE: f64 = 0.4;
@@ -29,9 +32,12 @@ const FURTHEST_SIDE: f64 = 0.6;
 /// for the hair, and the subtitles cover neither face.
 const FACE_LEVEL: f64 = 0.45;
 
-/// The part of the image that a half shows during a passage. It moves, but keeps its size.
+/// The part of the image that a half shows during a passage. It moves, but keeps its size. The
+/// two halves do not always have the same height.
 #[derive(Debug, Clone)]
 pub(super) struct Half {
+    /// The height it takes in the export, in fraction of it.
+    pub share: f64,
     /// In fraction of the height of the image.
     pub height: f64,
     /// The top left corner of the zone in each image, in fractions of the image.
@@ -41,7 +47,16 @@ pub(super) struct Half {
 impl Half {
     /// In fraction of the width of the image, whose ratio is given.
     pub(super) fn width(&self, ratio: f64) -> f64 {
-        self.height * HALF_RATIO / ratio
+        self.height * self.ratio() / ratio
+    }
+
+    /// Its width compared with its height.
+    pub(super) fn ratio(&self) -> f64 {
+        Self::ratio_of(self.share)
+    }
+
+    pub(super) fn ratio_of(share: f64) -> f64 {
+        ZONE_RATIO / share
     }
 }
 
@@ -364,7 +379,11 @@ impl Scene<'_> {
                 (left / self.ratio, top)
             })
             .collect();
-        Half { height, corners }
+        Half {
+            share: HALF_SHARE,
+            height,
+            corners,
+        }
     }
 }
 

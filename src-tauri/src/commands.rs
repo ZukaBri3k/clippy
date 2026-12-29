@@ -9,8 +9,8 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
     ClipDraft, Diagnostic, Engine, FontChoice, Framing, FramingCorrection, FramingMode,
-    FramingPreview, GenerationError, ImportMode, ImportProgress, IntroSettings, Job, Measures,
-    Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
+    FramingPreview, GamingSettings, GenerationError, ImportMode, ImportProgress, IntroSettings,
+    Job, Measures, Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -235,6 +235,16 @@ pub async fn set_framing_mode(
     split_screen: bool,
 ) -> Result<Project, ProjectError> {
     engine.set_framing_mode(&project_id, &clip_ids, mode, split_screen)
+}
+
+#[tauri::command]
+pub async fn set_gaming(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_ids: Vec<String>,
+    gaming: GamingSettings,
+) -> Result<Project, ProjectError> {
+    engine.set_gaming(&project_id, &clip_ids, gaming)
 }
 
 #[tauri::command]
