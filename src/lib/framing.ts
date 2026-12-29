@@ -23,8 +23,18 @@ export function keptZone({ width, height }: Source, position: number) {
   };
 }
 
+export const describeFraming = ({ mode, splitScreen }: ClipFraming) =>
+  mode === "automatic" && splitScreen
+    ? "automatique, avec écran partagé"
+    : framingModes[mode].toLowerCase();
+
+/** The choice of a split screen only matters in automatic. */
+export const isSameMode = (a: ClipFraming, b: ClipFraming) =>
+  a.mode === b.mode &&
+  (a.mode === "manual" || a.splitScreen === b.splitScreen);
+
 export const isSameFraming = (a: ClipFraming, b: ClipFraming) =>
-  a.mode === b.mode && a.position === b.position;
+  isSameMode(a, b) && a.position === b.position;
 
 /** Some vertical videos are a fraction of a pixel wider than 9:16: nothing can move. */
 export const canMoveZone = ({ width, height }: Source) =>

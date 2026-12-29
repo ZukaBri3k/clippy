@@ -75,8 +75,8 @@ export type Clip = {
   framing: ClipFraming;
 };
 
-/** How the zone of a clip is placed: it stays at the chosen position, or it shows the
- * person who speaks. */
+/** How a clip is framed: the zone stays at the chosen position, or shows the person who
+ * speaks. */
 export type FramingMode = "manual" | "automatic";
 
 /** Which part of the image the export keeps. */
@@ -84,6 +84,9 @@ export type ClipFraming = {
   mode: FramingMode;
   /** Where the 9:16 zone stands, from 0 (left) to 1 (right). */
   position: number;
+  /** In automatic, two people are shown one above the other while they are both in the
+   * image. Kept in manual, without any effect. */
+  splitScreen: boolean;
 };
 
 export type ClipDraft = Omit<Clip, "id" | "framing">;
@@ -405,13 +408,20 @@ export const setFraming = (
   framing: ClipFraming,
 ) => invoke<Project>("set_framing", { projectId, clipIds, framing });
 
-/** Each clip keeps its position. Changes all these clips, or none. Rejects with a
+/** Each clip keeps its position, and its choice of a split screen in manual. Changes all these clips, or none. Rejects with a
  * `ProjectError`. */
 export const setFramingMode = (
   projectId: string,
   clipIds: string[],
   mode: FramingMode,
-) => invoke<Project>("set_framing_mode", { projectId, clipIds, mode });
+  splitScreen: boolean,
+) =>
+  invoke<Project>("set_framing_mode", {
+    projectId,
+    clipIds,
+    mode,
+    splitScreen,
+  });
 
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>

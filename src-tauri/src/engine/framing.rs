@@ -17,6 +17,10 @@ pub struct Framing {
     pub mode: FramingMode,
     /// Where the 9:16 zone that is kept stands in the image, from 0 (left) to 1 (right).
     pub position: f64,
+    /// In automatic, whether two people are shown one above the other while they are both in the
+    /// image. A manual framing keeps this choice without using it.
+    #[serde(default)]
+    pub split_screen: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +44,7 @@ impl Framing {
         Self {
             mode,
             position: CENTRED,
+            split_screen: false,
         }
     }
 
@@ -49,6 +54,31 @@ impl Framing {
             position: self.position.clamp(0.0, 1.0),
             ..self
         }
+    }
+}
+
+/// Converts the content of a project file saved when the split screen was a mode of its own,
+/// during its trial: it is now an option of the automatic mode.
+pub(super) fn migrate_split_mode(file: &mut Value) {
+    let clips = file.pointer_mut("/project/clips");
+    let clips = clips.and_then(Value::as_array_mut).into_iter().flatten();
+    for clip in clips {
+        convert_split_mode(clip);
+    }
+    let jobs = file.get_mut("jobs").and_then(Value::as_array_mut);
+    for job in jobs.into_iter().flatten() {
+        if let Some(clip) = job.get_mut("clip") {
+            convert_split_mode(clip);
+        }
+    }
+}
+
+fn convert_split_mode(clip: &mut Value) {
+    if let Some(framing) = clip.get_mut("framing")
+        && framing["mode"] == "split"
+    {
+        framing["mode"] = json!(FramingMode::Automatic);
+        framing["splitScreen"] = json!(true);
     }
 }
 

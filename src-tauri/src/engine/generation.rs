@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,10 +16,11 @@ use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
 use super::faces::FaceDetector;
 use super::framing::FramingMode;
-use super::framing_analysis::{self, FramingAnalysis, SavedAnalyses, Subject};
+use super::framing_analysis::{self, FramingAnalysis, Passage, SavedAnalyses, Subject};
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
+use super::split_screen::Half;
 use super::subtitles::{self, SubtitleFiles, SubtitleStyle};
 use super::transcription::{self, Transcriber, Word};
 
@@ -191,13 +193,15 @@ impl Generator {
 
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
+        let mut split_images = Vec::new();
         let framing_filter =
             if clip.framing.mode == FramingMode::Automatic && source.is_wider_than_zone() {
                 let analysis = self
                     .analyse(source, clip, frames, temporary_dir.path(), &on_progress)
                     .await?;
-                let positions = analysis.positions(clip.framing.position);
-                moving_crop(source, &positions, temporary_dir.path())
+                let passages = analysis.passages(clip.framing.split_screen, clip.framing.position);
+                split_images = find_split_images(&passages);
+                variable_framing(source, &passages, temporary_dir.path())
                     .map_err(|error| not_writable(destination, &error))?
             } else {
                 fixed_crop(clip.framing.position)
@@ -224,8 +228,9 @@ impl Generator {
                 (None, None) => Vec::new(),
             };
             let style = project.render_settings.subtitles.style;
-            subtitles = subtitles::write(temporary_dir.path(), &words, duration, style)
-                .map_err(|error| not_writable(destination, &error))?;
+            subtitles =
+                subtitles::write(temporary_dir.path(), &words, duration, style, &split_images)
+                    .map_err(|error| not_writable(destination, &error))?;
         }
 
         on_progress(Progress::Rendering { ratio: 0.0 });
@@ -457,56 +462,140 @@ pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
 }
 
 /// Keeps the zone at this position, from 0 to 1, in the size of the exports.
-fn fixed_crop(position: f64) -> Vec<String> {
-    vec![
-        // The largest 9:16 zone of the displayed image, whose pixels may not be square.
-        // FFmpeg has already applied the rotation. It usually cuts at even positions
-        // only: with an even width, the zone reaches the right edge of an even image.
-        format!(
-            "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
-             :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{position}'"
-        ),
-        format!("scale={WIDTH}:{HEIGHT}:out_range=tv"),
-        "setsar=1".to_owned(),
-        "format=yuv420p".to_owned(),
-    ]
+fn fixed_crop(position: f64) -> String {
+    // The largest 9:16 zone of the displayed image, whose pixels may not be square.
+    // FFmpeg has already applied the rotation. It usually cuts at even positions
+    // only: with an even width, the zone reaches the right edge of an even image.
+    format!(
+        "crop=w='min(iw,2*round(ih*{WIDTH}/{HEIGHT}/sar/2))'\
+         :h='min(ih,iw*sar*{HEIGHT}/{WIDTH})':x='(iw-ow)*{position}',\
+         scale={WIDTH}:{HEIGHT}:out_range=tv,setsar=1,format=yuv420p"
+    )
 }
 
-/// Same, with one position for each image of the export. They are written in `dir`. The image
-/// must be wider than the zone.
-fn moving_crop(source: &Source, positions: &[f64], dir: &Path) -> io::Result<Vec<String>> {
-    // The image is enlarged first: the zone then moves by one pixel of the export at least,
-    // instead of one pixel of the source, which would be seen as a tremor.
-    let width = 2 * (f64::from(HEIGHT) * source.ratio() / 2.0).round() as u32;
-    let travel = f64::from(width - WIDTH);
-    let mut current = None;
-    let mut commands = String::new();
-    for (index, position) in positions.iter().enumerate() {
-        let left = (travel * position).round() as u32;
-        if current != Some(left) {
-            // Half an image early, whatever the rounding of the times is.
-            let time = ((index as f64 - 0.5) / f64::from(FRAME_RATE)).max(0.0);
-            commands.push_str(&format!("{time:.4} crop x {left};\n"));
-            current = Some(left);
+/// The images of an export that show a split screen.
+fn find_split_images(passages: &[Passage]) -> Vec<Range<usize>> {
+    let mut end = 0;
+    let mut split = Vec::new();
+    for passage in passages {
+        let start = end;
+        end += passage.images();
+        if matches!(passage, Passage::Split(_)) {
+            split.push(start..end);
         }
     }
-    let path = dir.join("framing.txt");
-    fs::write(&path, commands)?;
-    Ok(vec![
-        format!("scale={width}:{HEIGHT}:out_range=tv"),
-        "setsar=1".to_owned(),
-        "format=yuv420p".to_owned(),
-        format!("sendcmd=f={}", media_tools::filter_value(&path)),
-        // Not only at even positions.
-        format!("crop={WIDTH}:{HEIGHT}:0:0:exact=1"),
-    ])
+    split
+}
+
+/// Draws the passages of an export, one after the other. The files they need are written in
+/// `dir`. The image must be wider than the zone.
+fn variable_framing(source: &Source, passages: &[Passage], dir: &Path) -> io::Result<String> {
+    if let [Passage::Full(positions)] = passages {
+        return moving_zone(source, positions, &dir.join("framing.txt"));
+    }
+    // Each passage has its own copy of the video, of which it only keeps its images.
+    let copies: String = (0..passages.len()).map(|i| format!("[in{i}]")).collect();
+    let results: String = (0..passages.len()).map(|i| format!("[out{i}]")).collect();
+    let mut graph = format!("split={}{copies};", passages.len());
+    let mut start = 0;
+    for (index, passage) in passages.iter().enumerate() {
+        let end = start + passage.images();
+        let file = |name: &str| dir.join(format!("framing-{index}{name}.txt"));
+        let drawing = match passage {
+            Passage::Full(positions) => moving_zone(source, positions, &file(""))?,
+            Passage::Split([top, bottom]) => {
+                let top = moving_half(source, top, &file("-top"))?;
+                let bottom = moving_half(source, bottom, &file("-bottom"))?;
+                format!(
+                    "split[in{index}a][in{index}b];[in{index}a]{top}[top{index}];\
+                     [in{index}b]{bottom}[bottom{index}];[top{index}][bottom{index}]vstack"
+                )
+            }
+        };
+        graph += &format!(
+            "[in{index}]trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS,\
+             {drawing}[out{index}];"
+        );
+        start = end;
+    }
+    // The times are counted again, so that they are exactly the ones of the images.
+    graph += &format!(
+        "{results}concat=n={},settb=1/{FRAME_RATE},setpts=N,fps={FRAME_RATE}",
+        passages.len()
+    );
+    Ok(graph)
+}
+
+/// Shows the 9:16 zone at one position for each image, from 0 to 1.
+fn moving_zone(source: &Source, positions: &[f64], commands: &Path) -> io::Result<String> {
+    let corners = positions.iter().map(|position| (*position, 0.0));
+    let width = even(f64::from(HEIGHT) * source.ratio());
+    let travel = f64::from(width - WIDTH);
+    let corners = corners.map(|(position, top)| (travel * position, top));
+    moving_crop((width, HEIGHT), (WIDTH, HEIGHT), corners, commands)
+}
+
+/// Shows the zone of a half of a split screen.
+fn moving_half(source: &Source, half: &Half, commands: &Path) -> io::Result<String> {
+    let height = f64::from(HEIGHT / 2) / half.height;
+    let size = (
+        even(height * source.ratio()).max(WIDTH),
+        even(height).max(HEIGHT / 2),
+    );
+    let corners = half.corners.iter();
+    let corners = corners.map(|(left, top)| (left * f64::from(size.0), top * f64::from(size.1)));
+    moving_crop(size, (WIDTH, HEIGHT / 2), corners, commands)
+}
+
+fn even(size: f64) -> u32 {
+    2 * (size / 2.0).round() as u32
+}
+
+/// Enlarges the image to this size, then only shows a part of it, whose top left corner is
+/// given in pixels for each image. The moves are written in the file `commands`.
+fn moving_crop(
+    enlarged: (u32, u32),
+    shown: (u32, u32),
+    corners: impl Iterator<Item = (f64, f64)>,
+    commands: &Path,
+) -> io::Result<String> {
+    // The image is enlarged first: the zone then moves by one pixel of the export at least,
+    // instead of one pixel of the source, which would be seen as a tremor.
+    let (width, height) = enlarged;
+    let last = (width - shown.0, height - shown.1);
+    // The commands are meant for this filter only, and not for those of the other passages.
+    let name = commands.file_stem().unwrap_or_default().to_string_lossy();
+    let mut current = None;
+    let mut list = String::new();
+    for (index, (left, top)) in corners.enumerate() {
+        let corner = (
+            (left.round() as u32).min(last.0),
+            (top.round() as u32).min(last.1),
+        );
+        if current != Some(corner) {
+            // Half an image early, whatever the rounding of the times is.
+            let time = ((index as f64 - 0.5) / f64::from(FRAME_RATE)).max(0.0);
+            let (x, y) = corner;
+            list += &format!("{time:.4} crop@{name} x {x}, crop@{name} y {y};\n");
+            current = Some(corner);
+        }
+    }
+    fs::write(commands, list)?;
+    // With `exact`, the zone does not only stand at even positions.
+    Ok(format!(
+        "scale={width}:{height}:out_range=tv,setsar=1,format=yuv420p,sendcmd=f={},\
+         crop@{name}={}:{}:0:0:exact=1",
+        media_tools::filter_value(commands),
+        shown.0,
+        shown.1
+    ))
 }
 
 /// Everything FFmpeg needs except the output file. The arguments never go through a shell.
 /// `duration` is the one of these `frames`, in seconds.
 fn render_arguments(
     source: &Source,
-    framing_filter: Vec<String>,
+    framing_filter: String,
     start: f64,
     frames: u32,
     duration: f64,
@@ -519,7 +608,7 @@ fn render_arguments(
         format!("fps={FRAME_RATE}:start_time=0"),
         "tpad=stop_mode=clone:stop=-1".to_owned(),
     ];
-    video_filter.extend(framing_filter);
+    video_filter.push(framing_filter);
     video_filter.extend(subtitles_filter);
     let video_filter = video_filter.join(",");
     let audio_filter = audio_filter(SAMPLE_RATE, duration);

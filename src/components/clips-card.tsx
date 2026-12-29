@@ -45,7 +45,7 @@ import {
   type Project,
   type ProjectCheck,
 } from "@/lib/engine";
-import { framingModes } from "@/lib/framing";
+import { describeFraming } from "@/lib/framing";
 import { describeBatch } from "@/lib/generation-texts";
 import {
   describeClipFieldError,
@@ -466,7 +466,7 @@ function ClipRow({
               {formatSeconds(clip.end)}
             </Button>
             <span>· Durée : {formatSeconds(clip.end - clip.start)}</span>
-            <span>· Cadrage : {framingModes[clip.framing.mode].toLowerCase()}</span>
+            <span>· Cadrage : {describeFraming(clip.framing)}</span>
           </div>
         </div>
         <div className="flex gap-1">

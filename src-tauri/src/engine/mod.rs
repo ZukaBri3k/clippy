@@ -17,6 +17,7 @@ mod project;
 mod project_list;
 mod settings;
 mod source;
+mod split_screen;
 mod storage;
 mod subtitles;
 mod transcript;
@@ -351,17 +352,19 @@ impl Engine {
         self.update_project(project_id, |project| project.set_framing(clip_ids, framing))
     }
 
-    /// Chooses how the zone of these clips is placed. Each clip keeps its own position, which
-    /// an automatic framing uses when there is no face. Nothing changes when one of the clips
-    /// does not exist.
+    /// Chooses how these clips are framed. Each one keeps its own position, which an automatic
+    /// framing uses when there is no face. `split_screen` tells whether an automatic framing
+    /// shows two people one above the other; the choice does not change in manual. Nothing
+    /// changes when one of the clips does not exist.
     pub fn set_framing_mode(
         &self,
         project_id: &str,
         clip_ids: &[String],
         mode: FramingMode,
+        split_screen: bool,
     ) -> Result<Project, ProjectError> {
         self.update_project(project_id, |project| {
-            project.set_framing_mode(clip_ids, mode)
+            project.set_framing_mode(clip_ids, mode, split_screen)
         })
     }
 
