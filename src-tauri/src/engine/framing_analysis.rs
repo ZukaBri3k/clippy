@@ -149,6 +149,7 @@ impl FramingAnalysis {
     pub(super) fn passages(&self, mode: FramingMode, without_face: f64) -> Vec<Passage<'_>> {
         let segments = match mode {
             FramingMode::Split => &self.split,
+            // A manual framing needs no analysis.
             FramingMode::Automatic | FramingMode::Manual => &self.automatic,
         };
         let mut passages = Vec::new();
@@ -361,7 +362,7 @@ fn follow(faces: &[Vec<Face>], loudness: &[f64], cuts: &[usize], ratio: f64) -> 
             analysis
                 .automatic
                 .extend(shot.follow_speaker(0..end - start));
-            analysis.split.extend(shot.split(ratio));
+            analysis.split.extend(shot.split());
             start = end;
         }
     }
@@ -373,6 +374,9 @@ struct Shot {
     people: Vec<Person>,
     /// The one of each person, in the same order, then those of two people together.
     views: Vec<View>,
+    /// How active each person is in each image, compared with the others.
+    activities: Vec<Vec<f64>>,
+    ratio: f64,
     /// Width of the zone, in fraction of the one of the image.
     zone: f64,
     images: usize,
@@ -383,6 +387,10 @@ impl Shot {
         let people = find_people(faces, ratio);
         let zone = ZONE_RATIO / ratio;
         let mut views: Vec<View> = people.iter().map(|person| person.view(loudness)).collect();
+        // The scores are logarithms. Limiting their differences suits the choice of a single
+        // person, but hides who is the second most active one.
+        let activity = |view: &View| view.scores.iter().map(|score| score.exp()).collect();
+        let activities = views.iter().map(activity).collect();
         limit_losses(&mut views);
         for (index, a) in people.iter().enumerate() {
             for (other, b) in people.iter().enumerate().skip(index + 1) {
@@ -392,6 +400,8 @@ impl Shot {
         Self {
             people,
             views,
+            activities,
+            ratio,
             zone,
             images: faces.len(),
         }
@@ -417,10 +427,10 @@ impl Shot {
     }
 
     /// Shows two people as long as it is possible, and the person who speaks otherwise.
-    fn split(&self, ratio: f64) -> Vec<FramingSegment> {
+    fn split(&self) -> Vec<FramingSegment> {
         let mut segments = Vec::new();
         let mut end = 0;
-        for passage in split_screen::find_passages(&self.people, &self.views, ratio) {
+        for passage in split_screen::find_passages(&self.people, &self.activities, self.ratio) {
             if passage.images.start > end {
                 segments.extend(self.follow_speaker(end..passage.images.start));
             }
@@ -455,9 +465,9 @@ pub(super) fn smooth_movement(values: &[f64]) -> Vec<f64> {
 }
 
 /// What the zone can show during a shot: a person, or two who fit in it.
-pub(super) struct View {
+struct View {
     /// How much each image of the shot gains by showing it.
-    pub scores: Vec<f64>,
+    scores: Vec<f64>,
     /// Its middle in each image, in fraction of the width.
     centres: Vec<f64>,
 }

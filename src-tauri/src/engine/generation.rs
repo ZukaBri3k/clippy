@@ -581,11 +581,11 @@ fn moving_crop(
         }
     }
     fs::write(commands, list)?;
+    // With `exact`, the zone does not only stand at even positions.
     Ok(format!(
         "scale={width}:{height}:out_range=tv,setsar=1,format=yuv420p,sendcmd=f={},\
          crop@{name}={}:{}:0:0:exact=1",
         media_tools::filter_value(commands),
-        // Not only at even positions.
         shown.0,
         shown.1
     ))

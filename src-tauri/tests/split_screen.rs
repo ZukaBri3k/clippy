@@ -72,6 +72,7 @@ fn halves(export: &Path) -> Vec<[Zone; 2]> {
         .args(["-f", "rawvideo", "-"])
         .output()
         .unwrap();
+    assert!(output.status.success());
     let plane = 2 * SIDE * SIDE;
     let images = output.stdout.chunks(3 * plane);
     images
@@ -141,7 +142,7 @@ async fn each_half_shows_one_of_the_two_people_with_the_left_one_above() {
     }
 }
 
-/// Same, and checks where each passage ends: whether it is split, and the number of the next
+/// Checks where each passage ends: whether it is split, and the number of the next
 /// image. `tolerance` is in images.
 #[track_caller]
 fn assert_passages(halves: &[[Zone; 2]], expected: &[(bool, usize)], tolerance: usize) {
@@ -219,6 +220,64 @@ async fn the_two_most_active_people_are_kept_and_nobody_is_seen_twice() {
 }
 
 #[tokio::test]
+async fn someone_who_speaks_a_little_is_preferred_to_someone_silent() {
+    let scene = split(2.0, |image| {
+        let quiet = speaker(0.85, 0.25, image.time, true);
+        vec![
+            speaker(0.15, 0.3, image.time, true),
+            Face {
+                mouth: quiet.mouth.map(|mouth| 0.1 + (mouth - 0.1) / 6.0),
+                ..quiet
+            },
+            face(0.5, 0.25),
+        ]
+    })
+    .await;
+    let halves = halves(&scene.generate(0).await.unwrap().path);
+    assert_passages(&halves, &[(true, 60)], 0);
+    let [top, bottom] = &halves[30];
+    assert!(top.contains(0.15) && bottom.contains(0.85), "{bottom:?}");
+}
+
+#[tokio::test]
+async fn a_short_shot_is_split_even_if_a_face_is_found_late() {
+    let scene = split(1.0, |image| {
+        let mut faces = vec![speaker(0.2, 0.3, image.time, true)];
+        if image.time > 0.08 {
+            faces.push(face(0.8, 0.3));
+        }
+        faces
+    })
+    .await;
+    let halves = halves(&scene.generate(0).await.unwrap().path);
+    assert_passages(&halves, &[(true, 30)], 0);
+}
+
+#[tokio::test]
+async fn a_face_is_not_cut_when_the_camera_comes_closer() {
+    // The small zones of the beginning do not suit the large faces of the end.
+    let size = |time: f64| 0.12 + 0.3 * ((time - 2.0) / 0.5).clamp(0.0, 1.0);
+    let scene = split(4.0, move |image| {
+        let near = ((image.time - 2.0) / 0.5).clamp(0.0, 1.0);
+        [0.41 - 0.21 * near, 0.59 + 0.21 * near]
+            .map(|x| speaker(x, size(image.time), image.time, true))
+            .into()
+    })
+    .await;
+    let halves = halves(&scene.generate(0).await.unwrap().path);
+    for (image, halves) in halves
+        .iter()
+        .enumerate()
+        .filter(|(_, image)| is_split(image))
+    {
+        for half in halves {
+            let height = half.bottom - half.top;
+            assert!(height > 1.4 * size(image as f64 / 30.0), "{image} {half:?}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn each_person_keeps_the_same_half_during_a_shot() {
     // The one on the left goes away for a while, and comes back further to the right than the
     // other one, who has moved to the left.
@@ -258,11 +317,11 @@ async fn two_people_too_close_to_be_separated_stay_in_full_screen() {
 }
 
 #[tokio::test]
-async fn each_half_is_smaller_and_centred_on_its_face_when_people_are_close() {
+async fn each_half_is_smaller_and_follows_its_face_when_people_are_close() {
     // They nod slowly: the zones are smaller than the image, and follow the faces down.
     let level = |time: f64| 0.3 + 0.05 * time;
     let scene = split(2.0, move |image| {
-        [0.35, 0.65]
+        [0.4, 0.6]
             .map(|x| Face {
                 top: level(image.time),
                 ..speaker(x, 0.15, image.time, true)
@@ -274,8 +333,9 @@ async fn each_half_is_smaller_and_centred_on_its_face_when_people_are_close() {
     assert_passages(&halves, &[(true, 60)], 0);
     for (image, [top, bottom]) in halves.iter().enumerate().skip(20).take(20) {
         let middle = level(image as f64 / 30.0) + 0.075;
-        for (half, mine, other) in [(top, 0.35, 0.65), (bottom, 0.65, 0.35)] {
-            assert!((half.middle() - mine).abs() < 0.03, "{half:?}");
+        for (half, mine, other) in [(top, 0.4, 0.6), (bottom, 0.6, 0.4)] {
+            let across = (mine - half.left) / (half.right - half.left);
+            assert!((0.38..0.62).contains(&across), "{across} {half:?}");
             assert!(!half.contains(other), "{half:?}");
             let place = (middle - half.top) / (half.bottom - half.top);
             assert!((0.4..0.5).contains(&place), "{place} {half:?}");
@@ -404,6 +464,7 @@ fn text_rows(export: &Path) -> Vec<Option<(usize, usize)>> {
         .args("-map 0:v -vf format=gray -f rawvideo -".split(' '))
         .output()
         .unwrap();
+    assert!(output.status.success());
     let images = output.stdout.chunks(1080 * 1920);
     images
         .map(|image| {
