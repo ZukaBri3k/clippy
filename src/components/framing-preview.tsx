@@ -15,7 +15,14 @@ import {
 import type { Preview } from "@/hooks/use-framing-preview";
 import type { Correction } from "@/hooks/use-correction";
 import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
-import { describePassage, findPassage } from "@/lib/framing";
+import type { Rectangle } from "@/lib/engine";
+import {
+  describePassage,
+  findPassage,
+  percent,
+  shownZones,
+  zoneStyle,
+} from "@/lib/framing";
 import { formatPosition } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -25,47 +32,52 @@ const halves = [
   { name: "Bas", border: "border-amber-400", label: "bg-amber-400" },
 ];
 
+/** Darkens the image, except these zones, which may overlap. They are in fractions of it. */
+export function Shade({ zones }: { zones: Rectangle[] }) {
+  const maskId = useId();
+  return (
+    <svg className="absolute size-full" aria-hidden>
+      <mask id={maskId}>
+        <rect width="100%" height="100%" fill="white" />
+        {zones.map(([left, top, width, height], index) => (
+          <rect
+            key={index}
+            x={percent(left)}
+            y={percent(top)}
+            width={percent(width)}
+            height={percent(height)}
+            fill="black"
+          />
+        ))}
+      </mask>
+      <rect
+        width="100%"
+        height="100%"
+        fill="rgb(0 0 0 / 0.6)"
+        mask={`url(#${maskId})`}
+      />
+    </svg>
+  );
+}
+
 /** Shows what the export keeps of the image on screen, which it must cover exactly. Nothing
  * is shown when the player is outside the clip. */
 export function PreviewZones(shown: Shown) {
   const { preview } = shown;
-  const maskId = useId();
   const image = useExportedImage(shown, (image) => image);
   const found = image === null ? null : findPassage(preview, image);
   if (!found) return null;
-  const zones = preview.passages[found.index].zones.map((zone) => {
-    const [left, top] = zone.corners[found.offset];
-    const percent = (fraction: number) => `${fraction * 100}%`;
-    return {
-      size: { width: percent(zone.width), height: percent(zone.height) },
-      left: percent(left),
-      top: percent(top),
-    };
-  });
+  const zones = shownZones(preview.passages[found.index], found.offset);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {/* Darkens everything that is left out. The two zones may overlap. */}
-      <svg className="absolute size-full" aria-hidden>
-        <mask id={maskId}>
-          <rect width="100%" height="100%" fill="white" />
-          {zones.map(({ size, left, top }, index) => (
-            <rect key={index} x={left} y={top} {...size} fill="black" />
-          ))}
-        </mask>
-        <rect
-          width="100%"
-          height="100%"
-          fill="rgb(0 0 0 / 0.6)"
-          mask={`url(#${maskId})`}
-        />
-      </svg>
-      {zones.map(({ size, left, top }, index) => {
+      <Shade zones={zones} />
+      {zones.map((zone, index) => {
         const half = zones.length > 1 ? halves[index] : null;
         return (
           <div
             key={index}
             className={cn("absolute border-2", half?.border ?? "border-white/90")}
-            style={{ ...size, left, top }}
+            style={zoneStyle(zone)}
           >
             {half && (
               <span

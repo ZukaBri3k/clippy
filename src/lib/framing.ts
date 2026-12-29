@@ -6,6 +6,7 @@ import type {
   FramingMode,
   FramingPassage,
   FramingPreview,
+  Rectangle,
   Source,
 } from "@/lib/engine";
 
@@ -24,6 +25,7 @@ export const framingModes: Record<FramingMode, string> = {
 export const framingLayouts: Record<FramingLayout, string> = {
   full: "Plein écran",
   split: "Écran partagé",
+  gaming: "Cam et jeu",
   withoutFace: "Sans visage, position du mode manuel",
 };
 
@@ -59,15 +61,19 @@ export function keptZone({ width, height }: Source, position: number) {
   };
 }
 
-export const describeFraming = ({ mode, splitScreen }: ClipFraming) =>
-  mode === "automatic" && splitScreen
+export function describeFraming({ mode, splitScreen, gaming }: ClipFraming) {
+  if (mode === "automatic" && gaming.enabled) return "automatique, mode gaming";
+  return mode === "automatic" && splitScreen
     ? "automatique, avec écran partagé"
     : framingModes[mode].toLowerCase();
+}
 
-/** The choice of a split screen only matters in automatic. */
+/** The choices of a split screen and of a game only matter in automatic. */
 export const isSameMode = (a: ClipFraming, b: ClipFraming) =>
   a.mode === b.mode &&
-  (a.mode === "manual" || a.splitScreen === b.splitScreen);
+  (a.mode === "manual" ||
+    (a.splitScreen === b.splitScreen &&
+      JSON.stringify(a.gaming) === JSON.stringify(b.gaming)));
 
 /** Same for the corrections. */
 export const isSameFraming = (a: ClipFraming, b: ClipFraming) =>
@@ -165,3 +171,20 @@ export const imageTime = (
   { start, end }: Clip,
   image: number,
 ) => Math.min(visibleFrom(preview, start + image / preview.frameRate), end);
+
+export const percent = (fraction: number) => `${fraction * 100}%`;
+
+/** Places an element over the image. */
+export const zoneStyle = ([left, top, width, height]: Rectangle) => ({
+  left: percent(left),
+  top: percent(top),
+  width: percent(width),
+  height: percent(height),
+});
+
+/** What a passage shows in one of its images, counted from its first one. */
+export const shownZones = ({ zones }: FramingPassage, offset: number) =>
+  zones.map(({ width, height, corners }): Rectangle => {
+    const [left, top] = corners[offset];
+    return [left, top, width, height];
+  });
