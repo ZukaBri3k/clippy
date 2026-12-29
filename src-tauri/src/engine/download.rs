@@ -106,6 +106,13 @@ impl Drop for Download {
     }
 }
 
+/// Returns the directory that only holds this video, or `None` when the application did not
+/// download it: the file then belongs to the user.
+pub(super) fn source_dir(data_dir: &Path, video: &Path) -> Option<PathBuf> {
+    let dir = video.parent()?;
+    (dir.parent()? == data_dir.join(SOURCES_DIR)).then(|| dir.to_owned())
+}
+
 /// Deletes what an application closed during a download has left.
 pub(super) fn delete_unfinished(data_dir: &Path) {
     let _ = fs::remove_dir_all(data_dir.join(UNFINISHED_DIR));

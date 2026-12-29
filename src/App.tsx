@@ -1,15 +1,10 @@
 import { useCallback, useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 
-import { DiagnosticView } from "@/components/diagnostic-view";
+import { NewProjectDialog } from "@/components/new-project-dialog";
 import { ProjectList } from "@/components/project-list";
 import { ProjectView } from "@/components/project-view";
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert";
+import { SettingsView } from "@/components/settings-view";
 import { Button } from "@/components/ui/button";
 import { useAnalyses } from "@/hooks/use-analyses";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
@@ -17,17 +12,16 @@ import { useGeneration } from "@/hooks/use-generation";
 import { useProject } from "@/hooks/use-project";
 import { useProjectCheck } from "@/hooks/use-project-check";
 import { useVideoDrop } from "@/hooks/use-video-drop";
-import { dependencyTexts } from "@/lib/diagnostic-texts";
+import { projectName } from "@/lib/project-texts";
 
-const views = {
-  project: "Projet",
-  projects: "Mes projets",
-  dependencies: "Dépendances",
-};
-type View = keyof typeof views;
+type View = "projects" | "project" | "settings";
 
 function App() {
-  const [view, setView] = useState<View>("project");
+  /** `null` until the user goes somewhere: the first page depends on what is missing. */
+  const [chosenView, setView] = useState<View | null>(null);
+  /** Where the settings were opened from. */
+  const [previousView, setPreviousView] = useState<View>("projects");
+  const [creating, setCreating] = useState(false);
   const dependencies = useDiagnostic();
   const project = useProject();
   const generation = useGeneration();
@@ -38,90 +32,129 @@ function App() {
   );
 
   const { create, setError } = project;
+  const showProject = useCallback(() => {
+    setCreating(false);
+    setView("project");
+  }, []);
   const dragging = useVideoDrop(
     useCallback(
-      (paths) => {
-        setView("project");
-        if (paths.length === 1) {
-          void create(paths[0]);
-        } else {
+      async (paths) => {
+        setView("projects");
+        setCreating(true);
+        if (paths.length !== 1) {
           setError({
             title: "Un projet n'utilise qu'une seule vidéo",
             text: "Déposez un seul fichier à la fois.",
           });
+        } else if (await create(paths[0])) {
+          showProject();
         }
       },
-      [create, setError],
+      [create, setError, showProject],
     ),
   );
 
   // yt-dlp is left out: it is optional, and its absence is explained when it is needed.
-  const missing = (dependencies.diagnostic?.checks ?? [])
-    .filter(
+  const isMissing =
+    dependencies.error !== null ||
+    (dependencies.diagnostic?.checks ?? []).some(
       ({ status, impact }) =>
         status.state === "unavailable" && impact !== "youtubeUnavailable",
-    )
-    .map(({ dependency }) => dependencyTexts[dependency].name);
+    );
+  const view = chosenView ?? (isMissing ? "settings" : "projects");
+  const opened = view === "project" ? project.project : null;
+
+  /** An error belongs to the page where it happened. */
+  function go(next: View) {
+    setError(null);
+    setView(next);
+  }
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex items-center gap-6 border-b px-6 py-3">
-        <h1 className="font-heading text-lg font-semibold">clippy</h1>
-        <nav className="flex gap-1">
-          {(Object.keys(views) as View[]).map((key) => (
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-6">
+        {view === "projects" ? (
+          <h1 className="font-heading text-lg font-semibold">clippy</h1>
+        ) : (
+          <>
             <Button
-              key={key}
-              variant={key === view ? "secondary" : "ghost"}
-              aria-current={key === view ? "page" : undefined}
-              onClick={() => setView(key)}
+              variant="ghost"
+              size="icon"
+              className="-ml-2"
+              title="Retour"
+              aria-label="Retour"
+              onClick={() => go(view === "settings" ? previousView : "projects")}
             >
-              {views[key]}
+              <ArrowLeft />
             </Button>
-          ))}
-        </nav>
+            <h1 className="min-w-0 truncate font-heading text-lg font-semibold">
+              {opened
+                ? projectName(opened.title, opened.source.path)
+                : "Réglages"}
+            </h1>
+          </>
+        )}
+        {view !== "settings" && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative ml-auto"
+            title="Réglages"
+            aria-label={
+              isMissing ? "Réglages, une dépendance manque" : "Réglages"
+            }
+            onClick={() => {
+              setPreviousView(view);
+              go("settings");
+            }}
+          >
+            <Settings />
+            {isMissing && (
+              <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+            )}
+          </Button>
+        )}
       </header>
 
-      <main className="flex-1 overflow-y-auto bg-muted/40 p-6">
+      <main className="flex-1 overflow-y-auto bg-muted/40 p-6 dark:bg-background">
         <div className="mx-auto flex max-w-6xl flex-col gap-6">
-          {view === "project" && (dependencies.error || missing.length > 0) && (
-            <Alert>
-              <TriangleAlert />
-              <AlertTitle>
-                {dependencies.error
-                  ? "Les dépendances n'ont pas pu être vérifiées"
-                  : "Certaines fonctions sont indisponibles"}
-              </AlertTitle>
-              <AlertDescription>
-                {dependencies.error ?? `À compléter : ${missing.join(", ")}.`}
-              </AlertDescription>
-              <AlertAction>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setView("dependencies")}
-                >
-                  Voir
-                </Button>
-              </AlertAction>
-            </Alert>
+          {view === "projects" && (
+            <ProjectList
+              {...project}
+              creating={creating}
+              onNew={() => {
+                setError(null);
+                setCreating(true);
+              }}
+              onOpened={() => go("project")}
+            />
           )}
-          {view === "project" && (
+          {opened && (
             <ProjectView
               {...project}
+              project={opened}
               projectCheck={check}
               recheck={refresh}
               generation={generation}
               analyses={analyses}
               capabilities={dependencies.diagnostic?.capabilities ?? null}
-              dragging={dragging}
             />
           )}
-          {view === "projects" && (
-            <ProjectList {...project} onOpened={() => setView("project")} />
-          )}
-          {view === "dependencies" && <DiagnosticView {...dependencies} />}
+          {view === "settings" && <SettingsView {...dependencies} />}
         </div>
       </main>
+
+      <NewProjectDialog
+        {...project}
+        open={creating}
+        onOpenChange={(open) => {
+          // The import goes on, and its failure must not go unnoticed.
+          if (project.activity !== "creating") setError(null);
+          setCreating(open);
+        }}
+        dragging={dragging}
+        onCreated={showProject}
+      />
     </div>
   );
 }

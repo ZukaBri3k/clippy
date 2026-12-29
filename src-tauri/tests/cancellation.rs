@@ -131,6 +131,24 @@ async fn the_whole_batch_is_cancelled_and_the_finished_exports_stay() {
 }
 
 #[tokio::test]
+async fn deleting_a_project_stops_its_generation() {
+    let scene = long_second_clip().await;
+    let id = &scene.project.id;
+
+    launch(&scene, |jobs| {
+        if jobs.get(1).is_some_and(is_rendering) {
+            scene.engine.delete_project(id).unwrap();
+        }
+    })
+    .await;
+
+    assert_eq!(jobs(&scene), []);
+    assert_eq!(files(&scene.exports), ["001_le-but.mp4"]);
+    assert_unused(&scene.exports).await;
+    assert_eq!(scene.engine.projects().unwrap().projects, []);
+}
+
+#[tokio::test]
 async fn a_clip_is_launched_again_with_the_current_settings_next_to_its_previous_export() {
     let scene = three_clips().await;
     let first = scene.generate(0).await.unwrap();

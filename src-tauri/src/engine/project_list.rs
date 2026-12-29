@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use super::download;
 use super::project::{self, ProjectError, ProjectFile};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -22,8 +23,14 @@ pub struct ProjectList {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSummary {
     pub id: String,
+    /// `None` when the project is named after its video.
+    pub title: Option<String>,
     /// The video, which may have been moved since.
     pub source: PathBuf,
+    /// Its duration, in seconds.
+    pub duration: f64,
+    /// The video was downloaded by the application: it is deleted with the project.
+    pub downloaded: bool,
     pub clip_count: usize,
     /// In milliseconds since 1970.
     pub modified: u64,
@@ -60,7 +67,10 @@ pub(super) fn read(data_dir: &Path) -> Result<ProjectList, ProjectError> {
         .into_iter()
         .map(|(modified, project)| ProjectSummary {
             id: project.id,
+            title: project.title,
+            downloaded: download::source_dir(data_dir, &project.source.path).is_some(),
             source: project.source.path,
+            duration: project.source.duration,
             clip_count: project.clips.len(),
             modified: modified
                 .duration_since(UNIX_EPOCH)

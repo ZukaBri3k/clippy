@@ -151,9 +151,11 @@ function FinishedExport({ result }: { result: Export }) {
         <Button
           variant="outline"
           size="sm"
+          title="Afficher dans le Finder"
+          aria-label="Afficher dans le Finder"
           onClick={() => void run(revealItemInDir)}
         >
-          Afficher dans le Finder
+          Finder
         </Button>
       </div>
       {result.renamedFrom && (
