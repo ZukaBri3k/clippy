@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { useExportedImage } from "@/hooks/use-exported-image";
+import { SAVE_DELAY } from "@/hooks/use-framing";
+import type { Preview } from "@/hooks/use-framing-preview";
+import type { Player } from "@/hooks/use-player";
+import type { useProject } from "@/hooks/use-project";
+import {
+  cancelCorrection,
+  correctFraming,
+  type Clip,
+  type CorrectedView,
+  type FramingCorrection,
+  type Project,
+} from "@/lib/engine";
+import {
+  bestImageToChoose,
+  CENTRED,
+  exportedImage,
+  findPassage,
+  imageTime,
+} from "@/lib/framing";
+
+/** A position being chosen for a part of a clip, until the preview shows it. */
+type Draft = { clipId: string; start: number; end: number; position: number };
+
+export type Correction = ReturnType<typeof useCorrection>;
+
+/** Corrects the passage of the selected clip that is on screen. */
+export function useCorrection(
+  project: Project,
+  clip: Clip | null,
+  { result }: Preview,
+  player: Player,
+  change: ReturnType<typeof useProject>["change"],
+) {
+  const preview = result ?? null;
+  const current = useExportedImage(
+    { source: project.source, clip, preview, player },
+    (image, preview) => findPassage(preview, image)?.index ?? null,
+  );
+  const passage =
+    preview && current !== null ? (preview.passages[current] ?? null) : null;
+  /** The clip for which a person is being chosen in the player. */
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const unsaved = useRef<Draft | null>(null);
+  const saveTimer = useRef<number | undefined>(undefined);
+
+  const apply = useCallback(
+    (clipId: string, correction: FramingCorrection) =>
+      change(() => correctFraming(project.id, clipId, correction)),
+    [change, project.id],
+  );
+
+  const save = useCallback(async () => {
+    window.clearTimeout(saveTimer.current);
+    const chosen = unsaved.current;
+    if (!chosen) return;
+    unsaved.current = null;
+    const { clipId, start, end, position } = chosen;
+    const { saved } = await apply(clipId, {
+      start,
+      end,
+      shown: { kind: "position", position },
+    });
+    // The zone goes back to the one of the export.
+    if (!saved) setDraft((current) => (current === chosen ? null : current));
+  }, [apply]);
+
+  // The new preview shows the position that was saved, unless another gesture has started.
+  useEffect(() => {
+    if (!unsaved.current) setDraft(null);
+  }, [preview]);
+
+  const hasPeople = useMemo(
+    () =>
+      preview !== null &&
+      current !== null &&
+      bestImageToChoose(preview, current, 0) !== null,
+    [preview, current],
+  );
+
+  const clipId = clip?.id;
+  // A correction that goes beyond the clip, or beyond this passage, is changed as a whole.
+  const limits = passage?.correction ?? passage;
+
+  const imageOnScreen = () =>
+    clip &&
+    preview &&
+    exportedImage(
+      preview,
+      clip,
+      project.source,
+      player.frameStore.get(),
+      player.positionStore.get(),
+    );
+
+  const choose = async (shown: CorrectedView) => {
+    if (clipId === undefined || !limits) return;
+    setPickingFor(null);
+    // The position being chosen may be the one of another passage.
+    await save();
+    await apply(clipId, { start: limits.start, end: limits.end, shown });
+  };
+
+  const move = (position: number) => {
+    if (clipId === undefined || !limits) return;
+    const { start, end } = limits;
+    const previous = unsaved.current;
+    // Another passage came on screen before the end of the delay.
+    if (previous && (previous.clipId !== clipId || previous.start !== start)) {
+      void save();
+    }
+    const chosen = {
+      clipId,
+      start,
+      end,
+      position: Math.min(Math.max(position, 0), 1),
+    };
+    unsaved.current = chosen;
+    setDraft(chosen);
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void save(), SAVE_DELAY);
+  };
+
+  const shown = passage?.correction?.shown;
+  const isDrafted =
+    draft !== null && draft.clipId === clipId && draft.start === limits?.start;
+
+  return {
+    /** The place of the passage on screen in the list, `null` outside the clip. */
+    current,
+    passage,
+    /** Someone can be chosen in this passage. */
+    hasPeople,
+    /** The user is choosing a person in the player. */
+    picking: pickingFor !== null && pickingFor === clipId && passage !== null,
+    /** Stops the player where the most people can be chosen in this passage. */
+    pick: () => {
+      if (!clip || !preview || current === null) return;
+      const image = imageOnScreen();
+      if (image === null) return;
+      const best = bestImageToChoose(preview, current, image);
+      // Nothing moves when this image suits.
+      player.controls.goTo(
+        best === null || best === image
+          ? player.controls.position()
+          : imageTime(preview, clip, best),
+      );
+      setPickingFor(clip.id);
+    },
+    stopPicking: () => setPickingFor(null),
+    choose,
+    /** The zone starts from where it is. */
+    fixPosition: () => {
+      const image = imageOnScreen();
+      const found =
+        preview && image !== null ? findPassage(preview, image) : null;
+      if (!preview || !found) return;
+      const { zones } = preview.passages[found.index];
+      const [{ width, corners }] = zones;
+      const position =
+        zones.length === 1 ? corners[found.offset][0] / (1 - width) : CENTRED;
+      return choose({ kind: "position", position });
+    },
+    cancel: async () => {
+      const start = passage?.correction?.start;
+      if (clipId === undefined || start === undefined) return;
+      setPickingFor(null);
+      await save();
+      await change(() => cancelCorrection(project.id, clipId, start));
+    },
+    /** The zone of a passage at a fixed position, `null` for the others. */
+    zone:
+      shown?.kind === "position"
+        ? {
+            position: isDrafted ? draft.position : shown.position,
+            adjustable: true,
+            move,
+            save,
+          }
+        : null,
+  };
+}

@@ -87,7 +87,25 @@ export type ClipFraming = {
   /** In automatic, two people are shown one above the other while they are both in the
    * image. Kept in manual, without any effect. */
   splitScreen: boolean;
+  /** Sorted, without any overlap. Kept in manual, without any effect. */
+  corrections: FramingCorrection[];
 };
+
+/** What the user chose to show during a part of a clip. The times are in seconds from the
+ * beginning of the source. What is outside the limits of the clip has no effect. */
+export type FramingCorrection = {
+  start: number;
+  end: number;
+  shown: CorrectedView;
+};
+
+export type CorrectedView =
+  /** The person whose face is the closest to this point at this time. The point is in
+   * fractions of the image, from its top left corner. */
+  | { kind: "person"; time: number; x: number; y: number }
+  | { kind: "split" }
+  /** From 0 (left) to 1 (right). */
+  | { kind: "position"; position: number };
 
 export type ClipDraft = Omit<Clip, "id" | "framing">;
 
@@ -247,6 +265,15 @@ export type FramingPreview = {
   frameRate: number;
   /** They follow each other and cover the whole clip. */
   passages: FramingPassage[];
+  /** Those who can be chosen for a correction. Someone has another entry in each shot. */
+  people: VisiblePerson[];
+};
+
+export type VisiblePerson = {
+  /** In the export, from 0. */
+  firstImage: number;
+  /** Where the face is in each image from there, in fractions of the image of the source. */
+  faces: [left: number, top: number, width: number, height: number][];
 };
 
 /** `withoutFace`: the zone stands at the position chosen by the user. */
@@ -261,6 +288,11 @@ export type FramingPassage = {
   /** The parts of the source that are shown: a single one, or the top half then the bottom
    * one in split screen. */
   zones: MovingZone[];
+  /** The one that applies to this passage, whose limits may be wider. When what it asks for is
+   * not possible, the passage shows the result of the analysis. */
+  correction: FramingCorrection | null;
+  /** Whether a correction can show two people one above the other. */
+  canSplit: boolean;
 };
 
 /** A zone that moves but keeps its size, in fractions of the image of the source. */
@@ -453,6 +485,22 @@ export const setFramingMode = (
     mode,
     splitScreen,
   });
+
+/** Takes the place of the previous corrections where they overlap. Rejects with a
+ * `ProjectError`. */
+export const correctFraming = (
+  projectId: string,
+  clipId: string,
+  correction: FramingCorrection,
+) => invoke<Project>("correct_framing", { projectId, clipId, correction });
+
+/** Goes back to the result of the analysis in place of the correction that begins at this
+ * time. Rejects with a `ProjectError`. */
+export const cancelCorrection = (
+  projectId: string,
+  clipId: string,
+  start: number,
+) => invoke<Project>("cancel_correction", { projectId, clipId, start });
 
 /** Rejects with a `ProjectError`. */
 export const setSubtitles = (projectId: string, subtitles: SubtitleSettings) =>

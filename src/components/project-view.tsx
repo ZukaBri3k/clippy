@@ -10,6 +10,7 @@ import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { SubtitlesCard } from "@/components/subtitles-card";
 import { Button } from "@/components/ui/button";
 import type { Analyses } from "@/hooks/use-analyses";
+import { useCorrection } from "@/hooks/use-correction";
 import { useFraming } from "@/hooks/use-framing";
 import { useFramingPreview } from "@/hooks/use-framing-preview";
 import type { Generation } from "@/hooks/use-generation";
@@ -171,6 +172,13 @@ function Workspace({
     generation,
     analyses,
   );
+  const correction = useCorrection(
+    project,
+    selectedClip,
+    preview,
+    player,
+    change,
+  );
 
   // The file may be the reason, for instance when its disk was disconnected.
   const unplayable = player.status === "unplayable";
@@ -202,6 +210,7 @@ function Workspace({
             player={player}
             framing={framing}
             preview={preview}
+            correction={correction}
           />
         </div>
         <div className="min-w-0">

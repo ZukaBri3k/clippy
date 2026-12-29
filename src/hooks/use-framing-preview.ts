@@ -20,7 +20,7 @@ export function useFramingPreview(
   analyses: Analyses,
 ) {
   const [known, setKnown] = useState<{
-    key: string;
+    analysed: string;
     result: FramingPreview | null;
   } | null>(null);
   const lastRequest = useRef(0);
@@ -29,14 +29,11 @@ export function useFramingPreview(
     clip?.framing.mode === "automatic" && canMoveZone(source)
       ? clip.id
       : undefined;
-  // The title does not matter. A result with another key is never shown.
-  const key = JSON.stringify([
-    clipId,
-    clip?.start,
-    clip?.end,
-    clip?.framing,
-    source,
-  ]);
+  // What the analysis depends on. The title does not matter. A result with another key is never
+  // shown.
+  const analysed = JSON.stringify([clipId, clip?.start, clip?.end, source]);
+  // When only this changes, the previous result stays until the new one is there.
+  const framing = JSON.stringify(clip?.framing);
   // A generation makes the analysis too. Its progress in a step does not matter.
   const state = clipId ? generation.jobOf(clipId)?.state : undefined;
   const step = state?.status === "running" ? state.progress.step : state?.status;
@@ -46,24 +43,24 @@ export function useFramingPreview(
     const request = ++lastRequest.current;
     if (clipId === undefined) return;
     const receive = (result: FramingPreview | null) => {
-      if (request === lastRequest.current) setKnown({ key, result });
+      if (request === lastRequest.current) setKnown({ analysed, result });
     };
     framingPreview(projectId, clipId).then(receive, () => receive(null));
-  }, [projectId, clipId, key, step, check, analyses.overCount]);
+  }, [projectId, clipId, analysed, framing, step, check, analyses.overCount]);
 
   const analysis = clipId ? analyses.stateOf(clipId) : undefined;
-  const outdated = analysis?.status === "failed" && analysis.key !== key;
+  const outdated = analysis?.status === "failed" && analysis.key !== analysed;
 
   return {
     /** `null` when the clip must be analysed, and `undefined` until it is known. */
-    result: known?.key === key ? known.result : undefined,
+    result: known?.analysed === analysed ? known.result : undefined,
     analysis: outdated ? undefined : analysis,
     /** The video is there, and the clip suits it. */
     canLaunch:
       check.sourceFound &&
       !check.invalidClips.some((invalid) => invalid.clipId === clipId),
     launch: () => {
-      if (clipId) void analyses.launch(projectId, clipId, key);
+      if (clipId) void analyses.launch(projectId, clipId, analysed);
     },
     cancel: () => {
       if (clipId) analyses.cancel(clipId);

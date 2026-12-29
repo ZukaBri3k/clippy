@@ -9,8 +9,8 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use clippy_lib::engine::{
-    Clip, Face, FramingLayout, FramingMode, Image, Language, SubtitleSettings, SubtitleStyle,
-    Transcriber, Transcription, Word,
+    Clip, CorrectedView, Face, FramingCorrection, FramingLayout, FramingMode, Image, Language,
+    SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
 };
 use common::faces::{face, set_mode, set_split, speaker, with_faces};
 use common::{Scene, draft, export, find_tool, generate, ids, jobs, launch};
@@ -590,4 +590,30 @@ async fn the_preview_shows_the_two_halves_of_each_image_of_the_export() {
             .iter()
             .all(|passage| passage.zones.len() == 1)
     );
+}
+
+#[tokio::test]
+async fn a_passage_is_split_by_a_correction_in_a_clip_in_full_screen() {
+    // The one on the left never speaks.
+    let scene = split(5.0, |image| {
+        vec![face(0.2, 0.3), speaker(0.75, 0.3, image.time, true)]
+    })
+    .await;
+    set_mode(&scene, &ids(&scene), FramingMode::Automatic);
+    let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let correction = FramingCorrection {
+        start: 1.5,
+        end: 3.0,
+        shown: CorrectedView::Split,
+    };
+    scene.engine.correct_framing(id, clip, correction).unwrap();
+
+    let halves = halves(&scene.generate(0).await.unwrap().path);
+
+    assert_passages(&halves, &[(false, 45), (true, 90), (false, 150)], 0);
+    assert_full(&halves[20], 0.75);
+    let [top, bottom] = &halves[60];
+    assert!(top.contains(0.2) && !top.contains(0.75), "{top:?}");
+    assert!(bottom.contains(0.75) && !bottom.contains(0.2), "{bottom:?}");
+    assert_full(&halves[120], 0.75);
 }

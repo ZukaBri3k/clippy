@@ -8,6 +8,7 @@ use super::batch::Job;
 use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
 use super::framing::{self, Framing, FramingMode};
+use super::framing_correction::{self, FramingCorrection};
 use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
 use super::storage;
@@ -180,11 +181,12 @@ impl Project {
         let index = self.clip_index(id)?;
         self.check(&draft)?;
         let title = self.default_title(index);
-        let framing = self.clips[index].framing;
+        let framing = self.clips[index].framing.clone();
         self.clips[index] = draft.into_clip(id.to_owned(), title, framing);
         Ok(())
     }
 
+    /// Each clip keeps its corrections, and its choice of a split screen in manual.
     pub(super) fn set_framing(
         &mut self,
         clip_ids: &[String],
@@ -199,7 +201,8 @@ impl Project {
             };
             *current = Framing {
                 split_screen,
-                ..framing.within_image()
+                corrections: std::mem::take(&mut current.corrections),
+                ..framing.clone().within_image()
             };
         }
         Ok(())
@@ -220,6 +223,27 @@ impl Project {
                 framing.split_screen = split_screen;
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn correct_framing(
+        &mut self,
+        clip_id: &str,
+        correction: FramingCorrection,
+    ) -> Result<(), ProjectError> {
+        let index = self.clip_index(clip_id)?;
+        framing_correction::add(&mut self.clips[index].framing.corrections, correction);
+        Ok(())
+    }
+
+    pub(super) fn cancel_correction(
+        &mut self,
+        clip_id: &str,
+        start: f64,
+    ) -> Result<(), ProjectError> {
+        let index = self.clip_index(clip_id)?;
+        let corrections = &mut self.clips[index].framing.corrections;
+        corrections.retain(|correction| correction.start != start);
         Ok(())
     }
 
@@ -255,7 +279,7 @@ impl Project {
         self.clips.extend(drafts.into_iter().map(|draft| {
             // Named below, once the titles of all the clips are known.
             let id = uuid::Uuid::new_v4().to_string();
-            draft.into_clip(id, String::new(), framing)
+            draft.into_clip(id, String::new(), framing.clone())
         }));
         for index in first..self.clips.len() {
             if self.clips[index].title.is_empty() {

@@ -183,6 +183,7 @@ pub fn manual(position: f64) -> Framing {
         mode: FramingMode::Manual,
         position,
         split_screen: false,
+        corrections: vec![],
     }
 }
 

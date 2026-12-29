@@ -3,8 +3,6 @@
 
 use std::ops::Range;
 
-use serde::{Deserialize, Serialize};
-
 use super::framing_analysis::{Person, SHORTEST_SEGMENT, smooth_movement};
 use super::generation::FRAME_RATE;
 
@@ -32,7 +30,7 @@ const FURTHEST_SIDE: f64 = 0.6;
 const FACE_LEVEL: f64 = 0.45;
 
 /// The part of the image that a half shows during a passage. It moves, but keeps its size.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub(super) struct Half {
     /// In fraction of the height of the image.
     pub height: f64,
@@ -50,33 +48,39 @@ impl Half {
 /// Images in a row that show the same two people, one above the other.
 pub(super) struct SplitPassage {
     pub images: Range<usize>,
-    pub top: Half,
-    pub bottom: Half,
+    /// The top one, then the bottom one.
+    pub halves: [Half; 2],
 }
 
 /// The top person, then the bottom one: their places in the list of people.
 type Pair = [usize; 2];
 
-/// Returns the passages of a shot in split screen, in order. Between them, there is always
-/// enough time for another framing. `activities` holds the one of each person in each image.
-pub(super) fn find_passages(
-    people: &[Person],
-    activities: &[Vec<f64>],
-    ratio: f64,
-) -> Vec<SplitPassage> {
-    if people.len() < 2 {
-        return Vec::new();
-    }
+/// Returns the people of a shot who are in the image together, two by two.
+pub(super) fn find_pairs(people: &[Person], ratio: f64, images: usize) -> Vec<Duo> {
     let scene = Scene { people, ratio };
-    let images = activities[0].len();
     let mut pairs = Vec::new();
     for a in 0..people.len() {
         for b in a + 1..people.len() {
             pairs.extend(scene.pair(a, b, images));
         }
     }
-    let mut shown = scene.choose_pairs(&pairs, activities);
-    fill_gaps(&mut shown, &pairs);
+    pairs
+}
+
+/// Returns the passages of a shot in split screen, in order. Between them, there is always
+/// enough time for another framing. `activities` holds the one of each person in each image.
+pub(super) fn find_passages(
+    people: &[Person],
+    pairs: &[Duo],
+    activities: &[Vec<f64>],
+    ratio: f64,
+) -> Vec<SplitPassage> {
+    if pairs.is_empty() {
+        return Vec::new();
+    }
+    let scene = Scene { people, ratio };
+    let mut shown = scene.choose_pairs(pairs, activities);
+    fill_gaps(&mut shown, pairs);
 
     let mut passages: Vec<SplitPassage> = Vec::new();
     let mut previous: Option<Pair> = None;
@@ -90,18 +94,49 @@ pub(super) fn find_passages(
             people.reverse();
         }
         previous = Some(people);
-        let [top, bottom] = people.map(|person| scene.half(&pairs[index], person, passage.clone()));
+        let halves = people.map(|person| scene.half(&pairs[index], person, passage.clone()));
         passages.push(SplitPassage {
             images: passage,
-            top,
-            bottom,
+            halves,
         });
     }
     passages
 }
 
+/// Returns what the two halves show during all these images, even if the two people are not
+/// always there or can hardly be separated: this is a choice of the user. They are the most
+/// active of those who can be separated in one of these images at least. Returns `None` when
+/// there is nobody like that.
+pub(super) fn force(
+    people: &[Person],
+    pairs: &[Duo],
+    activities: &[Vec<f64>],
+    ratio: f64,
+    images: Range<usize>,
+) -> Option<[Half; 2]> {
+    let candidates = pairs.iter().filter_map(|pair| {
+        let together = common(people, pair.people);
+        let usable: Vec<usize> = images
+            .clone()
+            .filter(|image| together.contains(image) && pair.zones[*image].is_some())
+            .collect();
+        let activity = |image: &usize| -> f64 {
+            let activities = pair.people.map(|person| activities[person][*image]);
+            activities.iter().sum()
+        };
+        let total: f64 = usable.iter().map(activity).sum();
+        (!usable.is_empty()).then_some((pair, total))
+    });
+    let (pair, _) = candidates.max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+    let scene = Scene { people, ratio };
+    Some(
+        pair.people
+            .map(|person| scene.half(pair, person, images.clone())),
+    )
+}
+
 /// Two people of a shot who can be separated for some time. The first one is on the left.
-struct Duo {
+pub(super) struct Duo {
     people: Pair,
     /// For each person, those who must not be seen in the same half.
     excluded: [Vec<usize>; 2],

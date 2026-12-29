@@ -1,42 +1,21 @@
 import { useId } from "react";
 import { ScanFace, X } from "lucide-react";
 
+import { CorrectionPanel } from "@/components/framing-correction";
 import { FailureAlert, StepProgress } from "@/components/generation-status";
 import { Button } from "@/components/ui/button";
 import type { Preview } from "@/hooks/use-framing-preview";
-import { useImage, type Player } from "@/hooks/use-player";
-import type { Clip, FramingPreview, Source } from "@/lib/engine";
-import {
-  exportedImage,
-  findPassage,
-  framingLayouts,
-  passageStart,
-} from "@/lib/framing";
+import type { Correction } from "@/hooks/use-correction";
+import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
+import { describePassage, findPassage, passageStart } from "@/lib/framing";
 import { formatPosition } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
-
-type Shown = {
-  source: Source;
-  clip: Clip;
-  preview: FramingPreview;
-  player: Player;
-};
 
 /** The two halves of a split screen, in the order of the zones. */
 const halves = [
   { name: "Haut", border: "border-sky-400", label: "bg-sky-400" },
   { name: "Bas", border: "border-amber-400", label: "bg-amber-400" },
 ];
-
-/** Follows what `select` returns for the image of the export on screen, `null` when the player
- * is outside the clip. */
-const useExportedImage = (
-  { source, clip, preview, player }: Shown,
-  select: (image: number | null) => number | null,
-) =>
-  useImage(player, (frameTime, position) =>
-    select(exportedImage(preview, clip, source, frameTime, position)),
-  );
 
 /** Shows what the export keeps of the image on screen, which it must cover exactly. Nothing
  * is shown when the player is outside the clip. */
@@ -105,11 +84,25 @@ export function AnalysisPanel({
   clip,
   preview,
   player,
-}: Omit<Shown, "preview"> & { preview: Preview }) {
+  correction,
+}: Omit<Shown, "preview"> & { preview: Preview; correction: Correction }) {
   const { result, analysis } = preview;
   if (result) {
     return (
-      <Passages source={source} clip={clip} preview={result} player={player} />
+      <>
+        <Passages
+          preview={result}
+          player={player}
+          current={correction.current}
+        />
+        <CorrectionPanel
+          source={source}
+          clip={clip}
+          preview={result}
+          player={player}
+          correction={correction}
+        />
+      </>
     );
   }
   if (analysis?.status === "running") {
@@ -141,12 +134,12 @@ export function AnalysisPanel({
 }
 
 /** Each passage of the clip, to go to it. */
-function Passages(shown: Shown) {
-  const { preview, player } = shown;
+function Passages({
+  preview,
+  player,
+  current,
+}: Pick<Shown, "preview" | "player"> & { current: number | null }) {
   const { passages } = preview;
-  const current = useExportedImage(shown, (image) =>
-    image === null ? null : (findPassage(preview, image)?.index ?? null),
-  );
   return (
     <div className="flex flex-col gap-1">
       <p className="text-sm font-medium">
@@ -155,7 +148,7 @@ function Passages(shown: Shown) {
           : `${passages.length} passages`}
       </p>
       <ol className="max-h-56 divide-y overflow-y-auto rounded-lg border text-sm">
-        {passages.map(({ start, end, layout }, index) => (
+        {passages.map((passage, index) => (
           <li key={index}>
             <button
               type="button"
@@ -169,10 +162,10 @@ function Passages(shown: Shown) {
               onClick={() => player.controls.goTo(passageStart(preview, index))}
             >
               <span className="tabular-nums">
-                {formatPosition(start)} à {formatPosition(end)}
+                {formatPosition(passage.start)} à {formatPosition(passage.end)}
               </span>
               <span className="text-muted-foreground">
-                {framingLayouts[layout]}
+                {describePassage(passage)}
               </span>
             </button>
           </li>

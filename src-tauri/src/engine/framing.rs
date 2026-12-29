@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::framing_correction::FramingCorrection;
 use super::source::Source;
 
 const CENTRED: f64 = 0.5;
@@ -11,7 +12,7 @@ const CENTRED: f64 = 0.5;
 pub(super) const ZONE_RATIO: f64 = 9.0 / 16.0;
 
 /// The framing of one clip.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Framing {
     pub mode: FramingMode,
@@ -21,6 +22,10 @@ pub struct Framing {
     /// image. A manual framing keeps this choice without using it.
     #[serde(default)]
     pub split_screen: bool,
+    /// What replaces the result of an automatic framing in some parts of the clip. A manual
+    /// framing keeps them without using them.
+    #[serde(default)]
+    pub corrections: Vec<FramingCorrection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +50,7 @@ impl Framing {
             mode,
             position: CENTRED,
             split_screen: false,
+            corrections: Vec::new(),
         }
     }
 

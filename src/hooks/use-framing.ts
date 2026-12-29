@@ -13,7 +13,7 @@ import { canMoveZone, CENTRED, isSameFraming, isSameMode } from "@/lib/framing";
 
 /** VoiceOver moves a slider without any event that marks the end of the gesture. In
  * milliseconds. */
-const SAVE_DELAY = 500;
+export const SAVE_DELAY = 500;
 
 /** A position being chosen for a clip, until the project holds it. */
 type Draft = { clipId: string; position: number };
@@ -23,8 +23,9 @@ export type Framing = ReturnType<typeof useFraming>;
 const manual = (position: number): ClipFraming => ({
   mode: "manual",
   position,
-  // The engine leaves the choice of each clip as it is.
+  // The engine leaves the choice and the corrections of each clip as they are.
   splitScreen: false,
+  corrections: [],
 });
 
 /** The framing of the selected clip, `null` when the project has none. It follows the

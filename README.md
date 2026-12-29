@@ -100,7 +100,15 @@ En automatique, l'option **« Écran partagé quand deux personnes sont à l'ima
 
 Pour voir le cadrage automatique avant de générer, cliquez sur « Analyser ce clip » sous le lecteur ; l'analyse peut être annulée. Le lecteur montre ensuite, à l'arrêt comme en lecture, la zone que gardera l'export, ou les deux moitiés d'un écran partagé, repérées « Haut » et « Bas ». La liste des passages donne le début, la fin et la disposition de chacun ; cliquez sur l'un d'eux pour y aller. L'aperçu disparaît si la vidéo, le début ou la fin du clip changent : il suffit de relancer l'analyse.
 
-« Ce mode pour tous les clips » donne à tous le mode du clip sélectionné, avec son option, et chacun garde sa position manuelle. L'analyse est conservée avec les données de l'application : la génération réutilise celle de l'aperçu, et inversement, tant que la vidéo, le début et la fin n'ont pas changé.
+Si l'automatique se trompe, corrigez seulement le passage concerné : cliquez dessus dans la liste, puis choisissez ce qu'il doit montrer.
+
+- **Choisir une personne** : les visages repérés sont encadrés dans le lecteur, qui va à l'image du passage où il y en a le plus. Cliquez sur la personne à montrer.
+- **Écran partagé** : possible quand deux personnes assez éloignées l'une de l'autre sont visibles ensemble dans le passage, même un instant.
+- **Position fixe** : faites glisser la zone dans le lecteur, ou utilisez le curseur.
+
+Le lecteur montre aussitôt le résultat, le reste du clip ne change pas, et un export plus ancien est signalé. « Annuler la correction » rend le cadrage automatique. Les corrections sont enregistrées avec le projet, dans le temps de la vidéo : elles restent après une nouvelle analyse, et la partie qui sort des limites du clip est gardée sans effet. Si, après un tel changement, il ne reste à côté d'une correction qu'un morceau de passage de moins d'une seconde, elle le recouvre, pour éviter un cadrage trop bref. En manuel, les corrections sont gardées sans effet.
+
+« Ce mode pour tous les clips » donne à tous le mode du clip sélectionné, avec son option, et chacun garde sa position manuelle et ses corrections. L'analyse est conservée avec les données de l'application : la génération réutilise celle de l'aperçu, et inversement, tant que la vidéo, le début et la fin n'ont pas changé.
 
 L'application affiche le temps de la dernière génération de chaque clip, étape par étape, et le temps total du dernier lot, pour les comparer avec un montage manuel. Un clip lancé seul n'est pas un lot : il ne remplace pas ce total. Le temps passé dans la file d'attente n'est pas compté, et un clip en erreur est mesuré jusqu'à l'étape qui a échoué. Un clip annulé ou interrompu n'est pas mesuré. Ces temps sont conservés avec le projet. D'autres programmes actifs sur le Mac les allongent.
 

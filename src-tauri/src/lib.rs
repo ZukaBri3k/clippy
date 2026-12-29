@@ -43,6 +43,8 @@ pub fn run() {
             commands::set_destination,
             commands::set_framing,
             commands::set_framing_mode,
+            commands::correct_framing,
+            commands::cancel_correction,
             commands::set_subtitles,
             commands::read_transcript_file,
             commands::import_transcript,

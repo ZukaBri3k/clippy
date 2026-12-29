@@ -6,7 +6,6 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -16,11 +15,12 @@ use clippy_lib::engine::{
     JobState, Language, Progress, ProjectError, Step, SubtitleSettings, Transcriber, Transcription,
 };
 use common::faces::{
-    RAMP, data_dir, face, generate_ramp, set_mode, simulate, speaker, steps, with_faces,
+    RAMP, assert_close, centres, data_dir, face, generate_ramp, set_mode, simulate, speaker, steps,
+    with_faces,
 };
 use common::{
-    Scene, draft, export, files, find_tool, generate, generate_clip, ids, jobs, launch, manual,
-    open_engine, set_position, status,
+    Scene, draft, export, files, generate, generate_clip, ids, jobs, launch, manual, open_engine,
+    set_position, status,
 };
 
 /// The sources are 640 × 360: this is the width of the zone, compared with the image.
@@ -33,35 +33,6 @@ async fn automatic(
     faces: impl Fn(&Image) -> Result<Vec<Face>, String> + Send + Sync + 'static,
 ) -> (Scene, Arc<AtomicUsize>) {
     with_faces(false, video, (start, end), faces).await
-}
-
-/// The middle of the zone shown by each image of an export, from 0 to 1 in the source.
-fn centres(export: &Path) -> Vec<f64> {
-    let output = Command::new(find_tool("ffmpeg"))
-        .args(["-v", "error", "-i"])
-        .arg(export)
-        .args([
-            "-vf",
-            "scale=1:1:flags=area,format=yuv420p",
-            "-f",
-            "rawvideo",
-        ])
-        .arg("-")
-        .output()
-        .unwrap();
-    // One byte of brightness, from 16 to 235, then two of colour.
-    let images = output.stdout.chunks(3);
-    images
-        .map(|image| (f64::from(image[0]) - 16.0) / 219.0)
-        .collect()
-}
-
-#[track_caller]
-fn assert_close(centre: f64, expected: f64) {
-    assert!(
-        (centre - expected).abs() < 0.015,
-        "{centre} au lieu de {expected}"
-    );
 }
 
 #[tokio::test]
@@ -273,6 +244,7 @@ async fn a_shot_without_any_face_uses_the_position_of_the_clip() {
                     mode: FramingMode::Automatic,
                     position,
                     split_screen: false,
+                    corrections: vec![],
                 },
             )
             .unwrap();
@@ -510,11 +482,16 @@ async fn a_mode_is_applied_to_several_clips_and_leaves_their_positions() {
 
     let project = set_mode(&scene, &all, FramingMode::Automatic);
 
-    let framings: Vec<_> = project.clips.iter().map(|clip| clip.framing).collect();
+    let framings: Vec<_> = project
+        .clips
+        .iter()
+        .map(|clip| clip.framing.clone())
+        .collect();
     let expected = [0.1, 0.5, 0.9].map(|position| Framing {
         mode: FramingMode::Automatic,
         position,
         split_screen: false,
+        corrections: vec![],
     });
     assert_eq!(framings, expected);
     let reopened = open_engine(&data_dir(&scene)).last_project();
@@ -528,7 +505,11 @@ async fn a_mode_is_applied_to_several_clips_and_leaves_their_positions() {
     assert_eq!(scene.engine.last_project(), Ok(Some(project)));
 
     let project = set_mode(&scene, &all, FramingMode::Manual);
-    let framings: Vec<_> = project.clips.iter().map(|clip| clip.framing).collect();
+    let framings: Vec<_> = project
+        .clips
+        .iter()
+        .map(|clip| clip.framing.clone())
+        .collect();
     assert_eq!(framings, [manual(0.1), manual(0.5), manual(0.9)]);
 }
 
@@ -770,7 +751,7 @@ async fn the_preview_shows_the_zone_of_each_image_of_the_export() {
     let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
     let framing = Framing {
         position: 0.9,
-        ..scene.project.clips[0].framing
+        ..scene.project.clips[0].framing.clone()
     };
     scene.engine.set_framing(id, &ids(&scene), framing).unwrap();
     scene.engine.analyse_clip(id, clip, |_| {}).await.unwrap();
