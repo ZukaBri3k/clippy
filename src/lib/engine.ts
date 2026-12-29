@@ -89,7 +89,36 @@ export type ClipFraming = {
   splitScreen: boolean;
   /** Sorted, without any overlap. Kept in manual, without any effect. */
   corrections: FramingCorrection[];
+  /** Kept in manual, without any effect. */
+  gaming: GamingSettings;
 };
+
+/** Whether an automatic clip shows a player above the game, and the parts of the image that are
+ * shown. */
+export type GamingSettings = {
+  /** `null` until the user chooses: only when a webcam is found in the image. */
+  enabled: boolean | null;
+  /** `null` for the zones found by the engine. */
+  webcam: GamingZone | null;
+  game: GamingZone | null;
+};
+
+/** In fractions of the image, from its top left corner. The engine knows the width. */
+export type GamingZone = {
+  left: number;
+  top: number;
+  height: number;
+  /** Where the webcam was found in the image on screen when the zone was chosen, which follows
+   * it in the others. */
+  around: Rectangle | null;
+};
+
+export type Rectangle = [
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+];
 
 /** What the user chose to show during a part of a clip. The times are in seconds from the
  * beginning of the source. What is outside the limits of the clip has no effect. */
@@ -266,6 +295,7 @@ export type ProjectError =
   | { kind: "unprotectedRedirect" }
   | { kind: "importCancelled" }
   | { kind: "downloadFailed"; reason: string }
+  | { kind: "invalidModel" }
   | { kind: "notSaved"; reason: string }
   | { kind: "notDeleted"; reason: string }
   | { kind: "invalidClip"; errors: ClipFieldError[] }
@@ -300,17 +330,22 @@ export type FramingPreview = {
   passages: FramingPassage[];
   /** Those who can be chosen for a correction. Someone has another entry in each shot. */
   people: VisiblePerson[];
+  /** The clip shows a player above the game. */
+  gaming: boolean;
+  /** Where the webcam was found in each image of the export. */
+  webcams: (Rectangle | null)[];
 };
 
 export type VisiblePerson = {
   /** In the export, from 0. */
   firstImage: number;
   /** Where the face is in each image from there, in fractions of the image of the source. */
-  faces: [left: number, top: number, width: number, height: number][];
+  faces: Rectangle[];
 };
 
-/** `withoutFace`: the zone stands at the position chosen by the user. */
-export type FramingLayout = "withoutFace" | "full" | "split";
+/** `withoutFace`: the zone stands at the position chosen by the user. `gaming`: the player above
+ * the game. */
+export type FramingLayout = "withoutFace" | "full" | "split" | "gaming";
 
 /** A part of a clip that shows the same people. */
 export type FramingPassage = {
@@ -318,8 +353,8 @@ export type FramingPassage = {
   start: number;
   end: number;
   layout: FramingLayout;
-  /** The parts of the source that are shown: a single one, or the top half then the bottom
-   * one in split screen. */
+  /** The parts of the source that are shown: a single one, the top half then the bottom one in
+   * split screen, or the player then the game. */
   zones: MovingZone[];
   /** The one that applies to this passage. Its limits may be wider. */
   correction: FramingCorrection | null;
@@ -428,6 +463,17 @@ export const setFfmpegPath = (path: string | null) =>
 export const setWhisperModelPath = (path: string | null) =>
   invoke<Diagnostic>("set_whisper_model_path", { path });
 
+/** Downloads the recommended model, then uses it. Rejects with a `ProjectError`. */
+export const downloadWhisperModel = (
+  onProgress: (progress: ImportProgress) => void,
+) =>
+  invoke<Diagnostic>("download_whisper_model", {
+    onProgress: new Channel(onProgress),
+  });
+
+/** The download in progress then rejects with `importCancelled`. */
+export const cancelModelDownload = () => invoke<void>("cancel_model_download");
+
 /** Rejects with a `ProjectError`. */
 export const createProject = (path: string) =>
   invoke<Project>("create_project", { path });
@@ -530,6 +576,14 @@ export const setFramingMode = (
     mode,
     splitScreen,
   });
+
+/** It only has an effect in automatic. Changes all these clips, or none. Rejects with a
+ * `ProjectError`. */
+export const setGaming = (
+  projectId: string,
+  clipIds: string[],
+  gaming: GamingSettings,
+) => invoke<Project>("set_gaming", { projectId, clipIds, gaming });
 
 /** Takes the place of the previous corrections where they overlap. Rejects with a
  * `ProjectError`. */

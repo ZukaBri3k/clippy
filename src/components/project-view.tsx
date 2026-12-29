@@ -9,6 +9,7 @@ import type { Analyses } from "@/hooks/use-analyses";
 import { useCorrection } from "@/hooks/use-correction";
 import { useFraming } from "@/hooks/use-framing";
 import { useFramingPreview } from "@/hooks/use-framing-preview";
+import { useGaming } from "@/hooks/use-gaming";
 import type { Generation } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
@@ -76,6 +77,8 @@ function Workspace({
     player,
     change,
   );
+
+  const gaming = useGaming(project, selectedClip, preview, change);
 
   /** The clip whose passages are edited, in place of the list of clips. */
   const [editedId, setEditedId] = useState<string | null>(null);
@@ -158,6 +161,7 @@ function Workspace({
             framing={framing}
             preview={preview}
             correction={correction}
+            gaming={gaming}
             editing={editing}
             onEdit={() => {
               if (selectedClip) editPassages(selectedClip);

@@ -5,7 +5,7 @@ mod common;
 
 use std::path::Path;
 
-use clippy_lib::engine::{Framing, FramingMode, ImportMode, Project, ProjectError};
+use clippy_lib::engine::{Framing, FramingMode, GamingSettings, ImportMode, Project, ProjectError};
 use common::{
     Scene, draft, export, generate, generate_video, ids, jobs, manual, open_engine, set_position,
     three_clips,
@@ -42,6 +42,7 @@ async fn a_new_clip_is_automatic_when_the_zone_can_move_and_leaves_the_others_al
             position: 0.5,
             split_screen: false,
             corrections: vec![],
+            gaming: GamingSettings::default(),
         };
 
         scene.engine.add_clip(id, draft("", 0.0, 1.0)).unwrap();
@@ -150,6 +151,7 @@ async fn a_project_from_the_trial_of_the_split_screen_is_still_read() {
         position: 0.7,
         split_screen: true,
         corrections: vec![],
+        gaming: GamingSettings::default(),
     };
     assert_eq!(project.clips[0].framing, expected);
     assert_eq!(project.clips[1].framing, manual(0.5));

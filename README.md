@@ -12,7 +12,7 @@ Application de bureau pour macOS (Apple Silicon) qui produit des clips verticaux
   brew install ffmpeg-full
   ```
 
-- Pour transcrire la voix, un [modèle Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/main) multilingue, par exemple `ggml-large-v3-turbo-q5_0.bin`. Placé dans le dossier `models/` du projet, ce fichier est utilisé par défaut ; un autre modèle se choisit dans l'application. Ce dossier n'est pas versionné, car GitHub refuse les fichiers de plus de 100 Mo.
+- Pour transcrire la voix, un modèle Whisper multilingue. S'il manque, le bouton « Télécharger le modèle » des réglages installe `ggml-large-v3-turbo-q5_0.bin` (574 Mo), pris sur [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp/tree/main), dans les données de l'application. Placé dans le dossier `models/` du projet, le même fichier est utilisé par défaut, sans téléchargement ; un autre modèle se choisit dans l'application. Ce dossier n'est pas versionné, car GitHub refuse les fichiers de plus de 100 Mo.
 
 - Pour télécharger des vidéos YouTube, yt-dlp :
 
@@ -47,6 +47,14 @@ Cette commande construit l'application et un DMG pour Apple Silicon, dans `src-t
 - **FFmpeg, whisper.cpp et le modèle Whisper s'installent à part** (voir [Prérequis](#prérequis)) : le DMG ne les contient pas. L'application trouve elle-même les programmes installés par Homebrew. Elle utilise par défaut le modèle du dossier `models/` du projet, à l'emplacement que celui-ci avait lors de la construction ; si vous déplacez le projet, choisissez le modèle dans l'application.
 - **Mise à jour** : quittez clippy, construisez un nouveau DMG et remplacez l'application dans Applications. Les projets sont conservés : ils sont enregistrés dans `~/Library/Application Support/fr.zukabriek.clippy`, en dehors de l'application. Ce dossier porte l'identifiant de l'application, qui ne doit donc pas changer d'une version à l'autre.
 - **Signature** : l'application est signée localement (ad hoc), sans compte développeur Apple. Elle s'ouvre sur le Mac où elle a été construite ; un DMG téléchargé serait bloqué par macOS.
+
+## Versions construites par GitHub
+
+À chaque fusion dans `main`, GitHub lance les tests puis, s'ils passent, construit l'application pour macOS (DMG, Apple Silicon) et Linux (`.deb` et AppImage, x86-64). Les fichiers se téléchargent pendant 30 jours en bas de la page de l'exécution, dans l'onglet Actions. Le bouton « Run workflow » relance le tout à la main.
+
+- **Modèle Whisper** : ces versions n'en ont pas par défaut. Choisissez le fichier dans les réglages.
+- **macOS** bloque le DMG téléchargé, qui n'est pas signé par un compte développeur Apple. Après un premier essai d'ouverture, autorisez clippy dans Réglages Système > Confidentialité et sécurité.
+- **Linux** : le cadrage automatique et le mode gaming sont indisponibles, car ils utilisent Vision, le composant de macOS. Passez les clips en cadrage manuel. Seule la police Montserrat est proposée, avec celles que vous importez. FFmpeg 8, whisper.cpp et yt-dlp sont cherchés dans le `PATH`. Les tests ne tournent que sur macOS.
 
 ## Gérer les projets
 
@@ -99,6 +107,10 @@ Deux modes sont proposés pour chaque clip, et la liste indique lequel est chois
 - **Automatique**, par défaut pour un nouveau clip : à la génération, l'application cherche les visages avec Vision, le composant de macOS, sans rien installer ni envoyer sur Internet. La zone montre la personne qui parle, la suit en douceur et passe à une autre en coupe nette. Elle change aussi exactement sur les coupes de la vidéo. La personne qui parle est celle dont les lèvres bougent, surtout quand il y a du son ; entre deux cas proches, le plus grand visage l'emporte. Un cadrage dure au moins une seconde, sauf si le plan d'origine est plus court. Deux personnes assez proches pour tenir dans la zone sont montrées ensemble. La zone garde sa place quand le visage disparaît un instant. Les visages de moins de 9 % de la hauteur de l'image sont ignorés, et un plan sans visage utilise la position manuelle du clip. Un visage de profil ou flou, une bouche cachée ou un rire peuvent tromper ce choix.
 
 En automatique, l'option **« Écran partagé quand deux personnes sont à l'image »** coupe l'image en deux moitiés superposées, avec une personne dans chacune, celle de gauche en haut. Chacune garde sa moitié pendant tout le plan, et personne n'apparaît dans les deux à la fois. S'il y a plus de deux personnes, les deux plus actives sont retenues. Le plan reste en plein écran quand une seule personne est visible, ou quand deux personnes sont trop proches pour être séparées. Un écran partagé demande au moins une seconde et demie à deux, sauf si le plan est plus court. Pendant l'écran partagé, les sous-titres sont centrés sur la séparation ; un groupe de mots garde la place de son début. Quand quelqu'un sort de l'image, sa moitié peut rester vide un instant, moins d'une seconde.
+
+En automatique, le **« Mode gaming »** montre le joueur en haut (40 % de la hauteur) et le jeu en bas (60 %). Il s'active tout seul quand l'analyse repère une webcam incrustée pendant au moins la moitié du clip : un cadre immobile, avec un petit visage dedans. La case permet de le refuser, ou de l'imposer quand la webcam n'est pas repérée, par exemple si elle est ronde ou détourée ; il faut alors souvent régler les zones. La webcam est suivie quand le montage zoome sur toute l'image. Un passage sans webcam, comme une cinématique ou le joueur en plein écran, garde le cadrage habituel. La zone du jeu est au milieu de l'image, décalée si besoin pour ne pas montrer la webcam deux fois.
+
+Une fois le clip analysé, faites glisser les cadres « Cam » et « Jeu » dans le lecteur, ou leur coin pour les agrandir ; au clavier, les flèches les déplacent, et Maj avec les flèches les agrandit. « Zones automatiques » revient au choix de l'application, et « Appliquer à tous » donne ces réglages à tous les clips du projet. Les sous-titres sont centrés sur la séparation.
 
 Pour voir le cadrage automatique avant de générer, cliquez sur « Analyser ce clip » sous le lecteur ; l'analyse peut être annulée. Le lecteur montre ensuite, à l'arrêt comme en lecture, la zone que gardera l'export, ou les deux moitiés d'un écran partagé, repérées « Haut » et « Bas ». La liste des passages donne le début, la fin et la disposition de chacun ; cliquez sur l'un d'eux pour y aller. L'aperçu disparaît si la vidéo, le début ou la fin du clip changent : il suffit de relancer l'analyse.
 
@@ -167,6 +179,12 @@ Un test du vrai modèle Whisper se lance aussi à la demande. Il utilise la voix
 
 ```bash
 pnpm test --test subtitles -- --ignored
+```
+
+Le vrai téléchargement du modèle, de 574 Mo, se lance de même :
+
+```bash
+pnpm test --test model_download -- --ignored
 ```
 
 Un test du vrai Vision se lance aussi à la demande, sur une vidéo locale et un extrait en secondes. Il affiche l'emplacement du clip produit, pour le regarder :

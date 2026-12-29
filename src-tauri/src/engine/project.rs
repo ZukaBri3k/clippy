@@ -9,6 +9,7 @@ use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
 use super::framing::{self, Framing, FramingMode};
 use super::framing_correction::{self, FramingCorrection};
+use super::gaming::GamingSettings;
 use super::intro::IntroSettings;
 use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
@@ -109,6 +110,8 @@ pub enum ProjectError {
     ImportCancelled,
     /// The server could not be reached, or stopped before the end of the file.
     DownloadFailed { reason: String },
+    /// The downloaded file is not a complete Whisper model.
+    InvalidModel,
     /// The project, or its downloaded video, could not be written to the data directory.
     NotSaved { reason: String },
     /// The project file could not be deleted.
@@ -199,7 +202,8 @@ impl Project {
         Ok(())
     }
 
-    /// Each clip keeps its corrections, and its choice of a split screen in manual.
+    /// Each clip keeps its corrections, its choices for a game, and the one of a split screen in
+    /// manual.
     pub(super) fn set_framing(
         &mut self,
         clip_ids: &[String],
@@ -215,6 +219,7 @@ impl Project {
             *current = Framing {
                 split_screen,
                 corrections: std::mem::take(&mut current.corrections),
+                gaming: std::mem::take(&mut current.gaming),
                 ..framing.clone().within_image()
             };
         }
@@ -235,6 +240,19 @@ impl Project {
             if mode == FramingMode::Automatic {
                 framing.split_screen = split_screen;
             }
+        }
+        Ok(())
+    }
+
+    pub(super) fn set_gaming(
+        &mut self,
+        clip_ids: &[String],
+        gaming: GamingSettings,
+    ) -> Result<(), ProjectError> {
+        let gaming = gaming.within_image();
+        for id in clip_ids {
+            let index = self.clip_index(id)?;
+            self.clips[index].framing.gaming = gaming.clone();
         }
         Ok(())
     }

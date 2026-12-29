@@ -1,4 +1,10 @@
-import type { Dependency, Impact, Problem } from "@/lib/engine";
+import type {
+  Dependency,
+  Impact,
+  Problem,
+  ProjectError,
+} from "@/lib/engine";
+import { describeProjectError, type ErrorText } from "@/lib/project-texts";
 
 export const dependencyTexts: Record<
   Dependency,
@@ -44,9 +50,9 @@ export type Remedy = {
 const installFfmpeg = "brew install ffmpeg-full";
 
 const chooseModel: Remedy = {
-  text: "Téléchargez un modèle multilingue, par exemple ggml-large-v3-turbo-q5_0.bin (547 Mio), puis choisissez ce fichier dans « Emplacements ».",
+  text: "Téléchargez le modèle conseillé (574 Mo) : l'application l'utilise dès qu'il est arrivé. Pour en utiliser un autre, multilingue, choisissez son fichier dans « Emplacements ».",
   link: {
-    label: "Voir les modèles",
+    label: "Voir les autres modèles",
     url: "https://huggingface.co/ggerganov/whisper.cpp/tree/main",
   },
 };
@@ -152,5 +158,29 @@ export function describeProblem(problem: Problem): {
         title: "Ce modèle ne permet pas de surligner les mots",
         remedy: chooseModel,
       };
+  }
+}
+
+/** The texts about the downloads speak of videos and projects. */
+export function describeModelDownloadError(reason: unknown): ErrorText {
+  const error = reason as ProjectError;
+  switch (error?.kind) {
+    case "downloadRefused":
+      return {
+        title: "Hugging Face a refusé le téléchargement",
+        text: `Réessayez plus tard, ou choisissez un modèle déjà présent sur votre ordinateur. Erreur HTTP ${error.status}.`,
+      };
+    case "downloadFailed":
+      return {
+        title: "Le téléchargement a échoué",
+        text: `Aucun fichier n'a été conservé. Vérifiez votre connexion, puis réessayez. Détail : ${error.reason}`,
+      };
+    case "notSaved":
+      return {
+        title: "Le modèle n'a pas pu être enregistré",
+        text: `Vérifiez l'espace disponible sur votre disque, puis réessayez. Détail : ${error.reason}`,
+      };
+    default:
+      return describeProjectError(reason);
   }
 }

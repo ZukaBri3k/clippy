@@ -11,8 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use clippy_lib::engine::{
-    Face, Framing, FramingLayout, FramingMode, FramingPassage, GenerationError, Image, ImportMode,
-    JobState, Language, Progress, ProjectError, Step, SubtitleSettings, Transcriber, Transcription,
+    Face, Framing, FramingLayout, FramingMode, FramingPassage, GamingSettings, GenerationError,
+    Image, ImportMode, JobState, Language, Progress, ProjectError, Step, SubtitleSettings,
+    Transcriber, Transcription,
 };
 use common::faces::{
     RAMP, assert_close, centres, data_dir, face, generate_ramp, set_mode, simulate, speaker, steps,
@@ -245,6 +246,7 @@ async fn a_shot_without_any_face_uses_the_position_of_the_clip() {
                     position,
                     split_screen: false,
                     corrections: vec![],
+                    gaming: GamingSettings::default(),
                 },
             )
             .unwrap();
@@ -492,6 +494,7 @@ async fn a_mode_is_applied_to_several_clips_and_leaves_their_positions() {
         position,
         split_screen: false,
         corrections: vec![],
+        gaming: GamingSettings::default(),
     });
     assert_eq!(framings, expected);
     let reopened = open_engine(&data_dir(&scene)).last_project();
@@ -810,21 +813,14 @@ async fn the_real_vision_finds_the_faces_of_a_video() {
     let kept = std::env::temp_dir().join(format!("clippy-visages-{limits}.mp4"));
     std::fs::copy(&export, &kept).unwrap();
     println!("{}", kept.display());
-    let analyses = data_dir(&scene).join("analyses");
-    let saved = std::fs::read_to_string(analyses.join(&files(&analyses)[0])).unwrap();
-    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    let segments = saved["analysis"]["full"].as_array().unwrap();
-    for segment in segments {
-        let positions = segment["layout"]["positions"].as_array();
+    let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let preview = scene.engine.framing_preview(id, clip).unwrap().unwrap();
+    for passage in &preview.passages {
         println!(
-            "{} images, {:?}",
-            segment["images"],
-            positions.map(|positions| &positions[0])
+            "{:.2} à {:.2} s, {:?}, à partir de {:?}",
+            passage.start, passage.end, passage.layout, passage.zones[0].corners[0]
         );
     }
-    assert!(
-        segments
-            .iter()
-            .any(|segment| segment["layout"]["positions"].is_array())
-    );
+    let without_face = |passage: &FramingPassage| passage.layout == FramingLayout::WithoutFace;
+    assert!(!preview.passages.iter().all(without_face));
 }

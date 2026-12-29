@@ -15,10 +15,12 @@ mod framing;
 mod framing_analysis;
 mod framing_correction;
 mod framing_preview;
+mod gaming;
 mod generation;
 mod intro;
 mod measures;
 mod media_tools;
+mod model_download;
 mod project;
 mod project_list;
 mod settings;
@@ -28,6 +30,7 @@ mod storage;
 mod subtitles;
 mod transcript;
 mod transcription;
+mod webcam;
 mod whisper_model;
 mod youtube;
 
@@ -50,7 +53,6 @@ use download::{Address, Download};
 use exchange::ClipList;
 pub use exchange::{ImportError, ImportField, ImportMode, ImportRule};
 pub use export::Export;
-use faces::Vision;
 pub use faces::{Face, FaceDetector, Image};
 pub use fonts::FontChoice;
 pub use framing::{Framing, FramingMode};
@@ -59,6 +61,7 @@ pub use framing_correction::{CorrectedView, FramingCorrection};
 pub use framing_preview::{
     FramingLayout, FramingPassage, FramingPreview, MovingZone, VisiblePerson,
 };
+pub use gaming::{GamingSettings, GamingZone};
 use generation::Generator;
 pub use generation::{GenerationError, Progress, RefusedClip};
 pub use intro::IntroSettings;
@@ -83,6 +86,9 @@ pub struct Engine {
     project_changes: Mutex<()>,
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
+    /// Same for the download of the Whisper model.
+    current_model_download: Mutex<Option<oneshot::Sender<()>>>,
+    model_address: String,
     queue: Queue,
     /// Used instead of whisper.cpp.
     transcriber: Option<Arc<dyn Transcriber>>,
@@ -98,11 +104,13 @@ impl Engine {
         download::delete_unfinished(&data_dir);
         Self {
             settings: Mutex::new(Settings::load(&data_dir)),
-            analyser: analyser(Arc::new(Vision), &data_dir),
+            analyser: analyser(faces::system_detector(), &data_dir),
             data_dir,
             search,
             project_changes: Mutex::new(()),
             current_import: Mutex::new(None),
+            current_model_download: Mutex::new(None),
+            model_address: model_download::ADDRESS.to_owned(),
             queue: Queue::new(),
             transcriber: None,
             analyses: Mutex::new(HashMap::new()),
@@ -115,9 +123,15 @@ impl Engine {
         self
     }
 
-    /// Replaces the Vision framework of macOS, which is used by default.
+    /// Replaces the detector of the system, which is used by default.
     pub fn with_face_detector(mut self, detector: impl FaceDetector + 'static) -> Self {
         self.analyser = analyser(Arc::new(detector), &self.data_dir);
+        self
+    }
+
+    /// Replaces the address the Whisper model is downloaded from.
+    pub fn with_model_address(mut self, address: &str) -> Self {
+        self.model_address = address.to_owned();
         self
     }
 
@@ -135,6 +149,30 @@ impl Engine {
     /// Chooses the Whisper model. `None` forgets it.
     pub fn set_whisper_model_path(&self, path: Option<PathBuf>) -> io::Result<()> {
         self.update_settings(|settings| settings.whisper_model_path = path)
+    }
+
+    /// Downloads the recommended Whisper model into the application data, then chooses it. A
+    /// download in progress is cancelled.
+    pub async fn download_whisper_model(
+        &self,
+        on_progress: impl Fn(ImportProgress),
+    ) -> Result<(), ProjectError> {
+        let (current, cancelled) = oneshot::channel();
+        *self.current_model_download.lock().unwrap() = Some(current);
+
+        // Dropping a download that is not finished deletes its file.
+        let path = tokio::select! {
+            biased;
+            _ = cancelled => return Err(ProjectError::ImportCancelled),
+            path = model_download::install(&self.model_address, &self.data_dir, &on_progress) => path?,
+        };
+        self.set_whisper_model_path(Some(path)).map_err(not_saved)
+    }
+
+    /// Stops the download of the Whisper model, if any, which then fails with
+    /// [`ProjectError::ImportCancelled`].
+    pub fn cancel_model_download(&self) {
+        self.current_model_download.lock().unwrap().take();
     }
 
     /// Creates a project from a local video, saves it and makes it the one to restore.
@@ -432,6 +470,17 @@ impl Engine {
         self.update_project(project_id, |project| {
             project.set_framing_mode(clip_ids, mode, split_screen)
         })
+    }
+
+    /// Chooses whether these clips show a player above the game, and which parts of the image.
+    /// It only has an effect in automatic. Nothing changes when one of the clips does not exist.
+    pub fn set_gaming(
+        &self,
+        project_id: &str,
+        clip_ids: &[String],
+        gaming: GamingSettings,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| project.set_gaming(clip_ids, gaming))
     }
 
     /// Chooses what a clip shows during a part of it, whatever its analysis finds. The rest of the
