@@ -124,14 +124,20 @@ jobs:
         include:
           - name: macOS
             runner: macos-26
-            files: src-tauri/target/release/bundle/dmg/*.dmg
+            # L'archive sert à la mise à jour depuis l'application, comme les fichiers .sig.
+            files: |
+              src-tauri/target/release/bundle/dmg/*.dmg
+              src-tauri/target/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
           # Pas `ubuntu-latest` : l'application ne se lance pas sur un système plus ancien
           # que celui qui l'a construite.
           - name: Linux
             runner: ubuntu-24.04
             files: |
               src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/deb/*.deb.sig
               src-tauri/target/release/bundle/appimage/*.AppImage
+              src-tauri/target/release/bundle/appimage/*.AppImage.sig
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -157,7 +163,11 @@ jobs:
             librsvg2-dev libxdo-dev libssl-dev xdg-utils
       - run: pnpm install --frozen-lockfile
       - name: Construire l'application
-        run: pnpm tauri build -- --locked
+        # La signature n'est demandée qu'ici : sans la clé, une construction locale échouerait.
+        run: pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Ajouter les fichiers à la release
         if: needs.release.outputs.tag
         env:
@@ -184,9 +194,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release.outputs.tag }}
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.release.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - name: Annoncer la version aux applications installées
+        run: |
+          gh release download "$TAG" --pattern '*.sig' --dir signatures
+          .github/scripts/annoncer-version.sh "$TAG" "$GH_REPO" signatures
+          gh release upload "$TAG" signatures/latest.json --clobber
+      - name: Publier
         run: gh release edit "$TAG" --draft=false --latest

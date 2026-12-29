@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ArrowLeft, Settings } from "lucide-react";
+import { ArrowLeft, Download, Settings } from "lucide-react";
 
 import { NewProjectDialog } from "@/components/new-project-dialog";
 import { ProjectList } from "@/components/project-list";
@@ -12,6 +12,7 @@ import { useGeneration } from "@/hooks/use-generation";
 import { useModelDownload } from "@/hooks/use-model-download";
 import { useProject } from "@/hooks/use-project";
 import { useProjectCheck } from "@/hooks/use-project-check";
+import { useUpdate } from "@/hooks/use-update";
 import { useVideoDrop } from "@/hooks/use-video-drop";
 import { projectName } from "@/lib/project-texts";
 
@@ -28,6 +29,11 @@ function App() {
   const project = useProject();
   const generation = useGeneration();
   const analyses = useAnalyses();
+  const update = useUpdate(
+    generation.running ||
+      modelDownload.running ||
+      project.activity === "creating",
+  );
   const { check, refresh } = useProjectCheck(
     project.project,
     generation.running,
@@ -72,6 +78,11 @@ function App() {
     setView(next);
   }
 
+  function openSettings() {
+    setPreviousView(view);
+    go("settings");
+  }
+
   return (
     <div className="flex h-screen flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-6">
@@ -97,24 +108,36 @@ function App() {
           </>
         )}
         {view !== "settings" && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="relative ml-auto"
-            title="Réglages"
-            aria-label={
-              isMissing ? "Réglages, une dépendance manque" : "Réglages"
-            }
-            onClick={() => {
-              setPreviousView(view);
-              go("settings");
-            }}
-          >
-            <Settings />
-            {isMissing && (
-              <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+          <div className="ml-auto flex items-center gap-2">
+            {update.state.step === "available" && (
+              // The settings show the progress, or why it has to wait.
+              <Button
+                size="sm"
+                onClick={() => {
+                  openSettings();
+                  update.install();
+                }}
+              >
+                <Download />
+                Mettre à jour
+              </Button>
             )}
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative"
+              title="Réglages"
+              aria-label={
+                isMissing ? "Réglages, une dépendance manque" : "Réglages"
+              }
+              onClick={openSettings}
+            >
+              <Settings />
+              {isMissing && (
+                <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+              )}
+            </Button>
+          </div>
         )}
       </header>
 
@@ -143,7 +166,11 @@ function App() {
             />
           )}
           {view === "settings" && (
-            <SettingsView {...dependencies} modelDownload={modelDownload} />
+            <SettingsView
+              {...dependencies}
+              modelDownload={modelDownload}
+              update={update}
+            />
           )}
         </div>
       </main>
