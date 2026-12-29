@@ -52,7 +52,9 @@ export function PlayerCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Lecteur</CardTitle>
+        <CardTitle className="break-words">
+          {framing.clip?.title ?? "Lecteur"}
+        </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {!found ? (
@@ -197,8 +199,7 @@ function PlayerControls({
           <span className="font-medium">{formatPosition(position)}</span>
           <span className="text-muted-foreground">
             {" "}
-            · {formatDuration(Math.floor(position))} /{" "}
-            {formatDuration(source.duration)}
+            / {formatDuration(source.duration)}
           </span>
         </span>
       </div>

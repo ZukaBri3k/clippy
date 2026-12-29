@@ -5,12 +5,13 @@ import { CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import { CapabilitySummary } from "@/components/capability-summary";
 import { CheckList } from "@/components/check-list";
 import { LocationField } from "@/components/location-field";
+import { ThemeChoice } from "@/components/theme-choice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -18,7 +19,7 @@ import type { useDiagnostic } from "@/hooks/use-diagnostic";
 import { diagnose, setFfmpegPath, setWhisperModelPath } from "@/lib/engine";
 import type { Diagnostic } from "@/lib/engine";
 
-export function DiagnosticView({
+export function SettingsView({
   diagnostic,
   error,
   checking,
@@ -46,44 +47,50 @@ export function DiagnosticView({
   }
 
   return (
-    <>
-      <Button
-        variant="outline"
-        className="self-end"
-        disabled={checking}
-        onClick={() => void run(diagnose)}
-      >
-        {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-        {checking ? "Vérification…" : "Relancer la vérification"}
-      </Button>
+    <div className="grid grid-cols-[1fr_20rem] items-start gap-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Dépendances</CardTitle>
+          <CardAction>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={checking}
+              onClick={() => void run(diagnose)}
+            >
+              {checking ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <RefreshCw />
+              )}
+              {checking ? "Vérification…" : "Vérifier"}
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {shownError && (
+            <Alert variant="destructive">
+              <CircleAlert />
+              <AlertTitle>L'opération a échoué</AlertTitle>
+              <AlertDescription>{shownError}</AlertDescription>
+            </Alert>
+          )}
+          {diagnostic && <CheckList checks={diagnostic.checks} />}
+        </CardContent>
+      </Card>
 
-      {shownError && (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>L'opération a échoué</AlertTitle>
-          <AlertDescription>{shownError}</AlertDescription>
-        </Alert>
-      )}
+      <div className="flex flex-col gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Apparence</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ThemeChoice />
+          </CardContent>
+        </Card>
 
-      {!diagnostic && checking && (
-        <p className="text-muted-foreground">Vérification des dépendances…</p>
-      )}
-
-      {diagnostic && (
-        <div className="grid grid-cols-[1fr_20rem] items-start gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Dépendances</CardTitle>
-              <CardDescription>
-                Les outils que clippy utilise sur votre Mac.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <CheckList checks={diagnostic.checks} />
-            </CardContent>
-          </Card>
-
-          <div className="flex flex-col gap-6">
+        {diagnostic && (
+          <>
             <Card>
               <CardHeader>
                 <CardTitle>Ce que vous pouvez faire</CardTitle>
@@ -96,9 +103,6 @@ export function DiagnosticView({
             <Card>
               <CardHeader>
                 <CardTitle>Emplacements</CardTitle>
-                <CardDescription>
-                  Vos choix sont conservés à la fermeture.
-                </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-5">
                 <LocationField
@@ -135,9 +139,9 @@ export function DiagnosticView({
                 />
               </CardContent>
             </Card>
-          </div>
-        </div>
-      )}
-    </>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

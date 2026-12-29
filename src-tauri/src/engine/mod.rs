@@ -269,6 +269,54 @@ impl Engine {
         Ok(self.restore_jobs(file))
     }
 
+    /// Names the project. An empty title names it after its video again.
+    pub fn rename_project(&self, id: &str, title: &str) -> Result<Project, ProjectError> {
+        let title = title.trim();
+        self.update_project(id, |project| {
+            project.title = (!title.is_empty()).then(|| title.to_owned());
+            Ok(())
+        })
+    }
+
+    /// Deletes a project for good, and stops what it is generating. The exports stay, and so
+    /// does the video, unless the application downloaded it and no other project uses it.
+    pub fn delete_project(&self, id: &str) -> Result<(), ProjectError> {
+        let project = {
+            let _changing = self.project_changes.lock().unwrap();
+            let file = self.load_file(id)?;
+            file.delete(&self.data_dir)
+                .map_err(|error| ProjectError::NotDeleted {
+                    reason: error.to_string(),
+                })?;
+            LastProject::forget(&self.data_dir, id);
+            file.project
+        };
+        // Afterwards: nothing can be launched any more for this project.
+        self.queue.forget_project(id);
+        for clip in &project.clips {
+            self.cancel_analysis(&clip.id);
+            self.analyser.forget(&clip.id);
+        }
+        self.delete_download(&project.source.path);
+        Ok(())
+    }
+
+    /// Deletes a video that the application downloaded, once no project uses it.
+    fn delete_download(&self, video: &Path) {
+        let Some(dir) = download::source_dir(&self.data_dir, video) else {
+            return;
+        };
+        // A project that cannot be read may use it.
+        let unused = self.projects().is_ok_and(|list| {
+            let mut others = list.projects.iter();
+            list.unreadable.is_empty() && !others.any(|other| other.source == video)
+        });
+        if unused {
+            // The project is deleted all the same: only disk space is lost.
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
     /// Tells whether the source of the project is still there, and which clips it no longer
     /// suits.
     pub fn check_project(&self, id: &str) -> Result<ProjectCheck, ProjectError> {

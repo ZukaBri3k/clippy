@@ -23,6 +23,9 @@ const LAST_PROJECT_FILE_NAME: &str = "last-project.json";
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: String,
+    /// Chosen by the user. Without it, the project is named after its video.
+    #[serde(default)]
+    pub title: Option<String>,
     pub source: Source,
     /// The YouTube link the video comes from, for information only.
     #[serde(default)]
@@ -105,6 +108,8 @@ pub enum ProjectError {
     DownloadFailed { reason: String },
     /// The project, or its downloaded video, could not be written to the data directory.
     NotSaved { reason: String },
+    /// The project file could not be deleted.
+    NotDeleted { reason: String },
     /// At least one value of the clip breaks a rule.
     InvalidClip { errors: Vec<ClipFieldError> },
     /// The imported text is not JSON. The column counts characters, from 1.
@@ -159,6 +164,7 @@ impl Project {
     pub(super) fn new(source: Source) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
+            title: None,
             source,
             reference: None,
             transcript: None,
@@ -404,6 +410,14 @@ impl LastProject {
 
     pub(super) fn save(&self, data_dir: &Path) -> io::Result<()> {
         storage::write_json(&data_dir.join(LAST_PROJECT_FILE_NAME), self)
+    }
+
+    /// Restores nothing at the next launch, if this project was the one to restore.
+    pub(super) fn forget(data_dir: &Path, id: &str) {
+        if Self::load(data_dir).is_some_and(|last| last.id == id) {
+            // A note left behind leads to no project, which restores nothing either.
+            let _ = fs::remove_file(data_dir.join(LAST_PROJECT_FILE_NAME));
+        }
     }
 }
 

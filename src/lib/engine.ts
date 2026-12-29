@@ -177,6 +177,8 @@ export type IgnoredLine = {
 
 export type Project = {
   id: string;
+  /** `null` when the project is named after its video. */
+  title: string | null;
   source: Source;
   /** The YouTube link the video comes from. */
   reference: string | null;
@@ -193,8 +195,14 @@ export type Project = {
 
 export type ProjectSummary = {
   id: string;
+  /** `null` when the project is named after its video. */
+  title: string | null;
   /** Path of the video, which may have been moved since. */
   source: string;
+  /** In seconds. */
+  duration: number;
+  /** The application downloaded the video: it is deleted with the project. */
+  downloaded: boolean;
   clipCount: number;
   /** In milliseconds since 1970. */
   modified: number;
@@ -237,6 +245,7 @@ export type ProjectError =
   | { kind: "importCancelled" }
   | { kind: "downloadFailed"; reason: string }
   | { kind: "notSaved"; reason: string }
+  | { kind: "notDeleted"; reason: string }
   | { kind: "invalidClip"; errors: ClipFieldError[] }
   | { kind: "malformedImport"; line: number; column: number }
   | { kind: "invalidImport"; errors: ImportError[] }
@@ -419,6 +428,14 @@ export const listProjects = () => invoke<ProjectList>("list_projects");
 /** Rejects with a `ProjectError`. */
 export const openProject = (projectId: string) =>
   invoke<Project>("open_project", { projectId });
+
+/** An empty title names the project after its video again. Rejects with a `ProjectError`. */
+export const renameProject = (projectId: string, title: string) =>
+  invoke<Project>("rename_project", { projectId, title });
+
+/** Stops what the project is generating. Rejects with a `ProjectError`. */
+export const deleteProject = (projectId: string) =>
+  invoke<void>("delete_project", { projectId });
 
 /** Rejects with a `ProjectError`. */
 export const checkProject = (projectId: string) =>

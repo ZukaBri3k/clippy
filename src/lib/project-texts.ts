@@ -12,12 +12,12 @@ export function describeProjectError(reason: unknown): ErrorText {
     case "ffprobeNotFound":
       return {
         title: "FFprobe est introuvable",
-        text: "La vidéo ne peut pas être analysée sans FFprobe. L'onglet « Dépendances » explique comment l'installer.",
+        text: "La vidéo ne peut pas être analysée sans FFprobe. La page « Réglages » explique comment l'installer.",
       };
     case "ffmpegNotFound":
       return {
         title: "FFmpeg est introuvable",
-        text: "La vidéo YouTube ne peut pas être assemblée sans FFmpeg. L'onglet « Dépendances » explique comment l'installer.",
+        text: "La vidéo YouTube ne peut pas être assemblée sans FFmpeg. La page « Réglages » explique comment l'installer.",
       };
     case "fileNotFound":
       return {
@@ -52,7 +52,7 @@ export function describeProjectError(reason: unknown): ErrorText {
     case "ytDlpNotFound":
       return {
         title: "yt-dlp est introuvable",
-        text: "Ce programme télécharge les vidéos YouTube. L'onglet « Dépendances » explique comment l'installer.",
+        text: "Ce programme télécharge les vidéos YouTube. La page « Réglages » explique comment l'installer.",
       };
     case "youtubeRefused":
       return {
@@ -90,6 +90,11 @@ export function describeProjectError(reason: unknown): ErrorText {
       return {
         title: "Le projet n'a pas pu être enregistré",
         text: `Rien n'a été modifié. Vérifiez l'espace disponible sur votre disque, puis réessayez. Détail : ${error.reason}`,
+      };
+    case "notDeleted":
+      return {
+        title: "Le projet n'a pas pu être supprimé",
+        text: `Réessayez. Détail : ${error.reason}`,
       };
     case "invalidClip":
       return {
@@ -304,15 +309,14 @@ export function formatSize(bytes: number): string {
 
 export const fileName = (path: string) => path.split("/").pop() ?? path;
 
-/** Writes a date as `28/12/2026 à 19:48`. */
-export const formatDate = (milliseconds: number) => {
-  const date = new Date(milliseconds);
-  const time = date.toLocaleTimeString("fr-FR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return `${date.toLocaleDateString("fr-FR")} à ${time}`;
-};
+/** A project without a title is named after its video. */
+export const projectName = (title: string | null, source: string) =>
+  title ?? fileName(source).replace(/\.[^.]+$/, "");
 
-export const formatFrameRate = (rate: number) =>
-  `${rate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} images/s`;
+/** Writes a date as `28 déc. 2026`. */
+export const formatDay = (milliseconds: number) =>
+  new Date(milliseconds).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });

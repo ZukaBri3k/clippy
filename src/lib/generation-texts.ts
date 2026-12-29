@@ -81,7 +81,7 @@ export function describeGenerationError(reason: unknown): ErrorText {
     case "ffmpegUnavailable":
       return {
         title: "FFmpeg est indisponible",
-        text: "Rien ne peut être généré sans FFmpeg et FFprobe, en version 8 ou plus, avec les encodeurs libx264 et AAC. L'onglet « Dépendances » explique comment les installer.",
+        text: "Rien ne peut être généré sans FFmpeg et FFprobe, en version 8 ou plus, avec les encodeurs libx264 et AAC. La page « Réglages » explique comment les installer.",
       };
     case "sourceNotFound":
       return {
@@ -107,12 +107,12 @@ export function describeGenerationError(reason: unknown): ErrorText {
       if (error.problem.kind === "noWordTimes") {
         return {
           title: "Le mot prononcé ne peut pas être surligné",
-          text: "Le modèle Whisper choisi ne situe pas chaque mot dans le temps. Choisissez le style par groupes de mots, ou un autre modèle dans l'onglet « Dépendances ».",
+          text: "Le modèle Whisper choisi ne situe pas chaque mot dans le temps. Choisissez le style par groupes de mots, ou un autre modèle dans les réglages.",
         };
       }
       return {
         title: "Les sous-titres sont indisponibles",
-        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. L'onglet « Dépendances » explique comment y remédier. Vous pouvez aussi importer un transcript qui couvre tous ces clips et choisir le style par groupes de mots, ou désactiver les sous-titres pour les générer sans texte.`,
+        text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. La page « Réglages » explique comment y remédier. Vous pouvez aussi importer un transcript qui couvre tous ces clips et choisir le style par groupes de mots, ou désactiver les sous-titres pour les générer sans texte.`,
       };
     case "sourceWithoutSound":
       return {

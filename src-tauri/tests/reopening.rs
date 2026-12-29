@@ -6,7 +6,7 @@ mod common;
 use std::path::PathBuf;
 
 use clippy_lib::engine::{
-    ClipDraft, ClipField, ClipFieldError, ClipRule, GenerationError, InvalidClip, Project,
+    ClipDraft, ClipField, ClipFieldError, ClipRule, Engine, GenerationError, InvalidClip, Project,
     ProjectCheck, ProjectError, RefusedClip,
 };
 use common::{
@@ -221,4 +221,54 @@ async fn the_clips_that_exceed_a_shorter_source_are_reported_and_never_deleted()
         .unwrap();
     let check = engine.check_project(&id).unwrap();
     assert_eq!(check.invalid_clips, [invalid(&third.id, 2.0)]);
+}
+
+#[tokio::test]
+async fn a_project_is_renamed_and_named_after_its_video_again() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let engine = open_engine(&app_data);
+    let id = create_project(&engine, dir.path()).await;
+    let title = |engine: &Engine| engine.projects().unwrap().projects[0].title.clone();
+    assert_eq!(title(&engine), None);
+
+    let renamed = engine.rename_project(&id, "  La Sirène ").unwrap();
+
+    assert_eq!(renamed.title.as_deref(), Some("La Sirène"));
+    assert_eq!(title(&open_engine(&app_data)), renamed.title);
+
+    assert_eq!(engine.rename_project(&id, " ").unwrap().title, None);
+    assert_eq!(
+        engine.rename_project("unknown", "Titre"),
+        Err(ProjectError::ProjectNotFound)
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_project_leaves_the_video_and_the_exports() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    let engine = open_engine(&app_data);
+    let other = create_project(&engine, dir.path()).await;
+    let id = create_project(&engine, dir.path()).await;
+    engine.set_destination(&id, dir.path()).unwrap();
+    let project = add_manual_clip(&engine, &id, draft("Le but", 0.5, 1.0));
+    let export = generate_clip(&engine, &project, 0).await.unwrap();
+
+    assert_eq!(engine.delete_project(&id), Ok(()));
+
+    let list = engine.projects().unwrap().projects;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, other);
+    assert!(!list[0].downloaded);
+    assert_eq!(engine.open_project(&id), Err(ProjectError::ProjectNotFound));
+    assert_eq!(
+        engine.delete_project(&id),
+        Err(ProjectError::ProjectNotFound)
+    );
+    // It was the last one: there is nothing to restore.
+    assert_eq!(open_engine(&app_data).last_project(), Ok(None));
+    assert!(engine.jobs().borrow().is_empty());
+    assert!(project.source.path.exists());
+    assert!(export.path.exists());
 }

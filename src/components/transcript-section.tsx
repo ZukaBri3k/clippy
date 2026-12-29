@@ -24,31 +24,35 @@ ou le contenu d'un fichier SRT`;
 export function TranscriptSection({
   project,
   change,
-}: { project: Project } & Pick<ReturnType<typeof useProject>, "change">) {
-  const [importing, setImporting] = useState(false);
+  importing,
+  setImporting,
+}: {
+  project: Project;
+  /** The form is shown. */
+  importing: boolean;
+  setImporting: (importing: boolean) => void;
+} & Pick<ReturnType<typeof useProject>, "change">) {
   const [removing, setRemoving] = useState(false);
   const { transcript } = project;
 
   return (
     <section aria-label="Transcript" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <FileText className="size-4 shrink-0 text-muted-foreground" />
-        <p className="min-w-60 flex-1 text-sm">
-          {transcript
-            ? describeTranscript(transcript)
-            : "Aucun transcript. Si vous avez déjà le texte de la vidéo, importez-le."}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={importing}
-          onClick={() => setImporting(true)}
-        >
-          {transcript ? "Remplacer…" : "Importer un transcript…"}
-        </Button>
-        {transcript && (
+      {transcript && (
+        <div className="flex flex-wrap items-center gap-2">
+          <FileText className="size-4 shrink-0 text-muted-foreground" />
+          <p className="min-w-60 flex-1 text-sm">
+            {describeTranscript(transcript)}
+          </p>
           <Button
-            variant="outline"
+            variant="ghost"
+            size="sm"
+            disabled={importing}
+            onClick={() => setImporting(true)}
+          >
+            Remplacer…
+          </Button>
+          <Button
+            variant="ghost"
             size="sm"
             disabled={removing}
             onClick={async () => {
@@ -59,8 +63,8 @@ export function TranscriptSection({
           >
             Retirer
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {importing && (
         <TextImport
           label="Collez un transcript avec ses repères temporels, ou choisissez un fichier SRT"
@@ -129,6 +133,6 @@ function describeTranscript({ format, entries }: Transcript): string {
   const last = entries[entries.length - 1];
   const end = formatDuration(last.end ?? last.start);
   return format === "srt"
-    ? `Transcript SRT : ${count}, de ${first} à ${end}. Il remplace la transcription dans les clips qu'il couvre.`
-    : `Transcript collé : ${count}, de ${first} à ${end}. Précis à la seconde, il ne sert que si la transcription est indisponible.`;
+    ? `Transcript SRT : ${count}, de ${first} à ${end}`
+    : `Transcript collé : ${count}, de ${first} à ${end}. Il ne sert que si la transcription est indisponible.`;
 }
