@@ -3,14 +3,15 @@
 use std::fs;
 use std::io;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use ttf_parser::Face;
 use unicode_normalization::UnicodeNormalization;
 
+use super::color::Color;
+use super::fonts::{self, Font};
 use super::generation::{FRAME_RATE, HEIGHT, WIDTH};
-use super::media_tools;
+use super::intro::Intro;
 use super::transcription::{Language, Word};
 
 /// How the text follows the voice.
@@ -24,13 +25,30 @@ pub enum SubtitleStyle {
     HighlightedWord,
 }
 
-/// Whether the clips have subtitles, the language spoken in them and the style of the text.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Whether the clips have subtitles, the language spoken in them and the look of the text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SubtitleSettings {
     pub enabled: bool,
     pub language: Language,
     pub style: SubtitleStyle,
+    /// The identifier of the font.
+    pub font: String,
+    /// Of the word being spoken, when it is highlighted.
+    pub highlight_color: Color,
+}
+
+impl Default for SubtitleSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            language: Language::default(),
+            style: SubtitleStyle::default(),
+            font: fonts::DEFAULT.to_owned(),
+            // A golden yellow.
+            highlight_color: Color::new(0xff, 0xd7, 0x00),
+        }
+    }
 }
 
 /// A group is short enough to be read at a glance.
@@ -48,15 +66,11 @@ const MIN_SECONDS_PER_WORD: f64 = 0.15;
 /// The least time a word is highlighted: three images.
 const MIN_HIGHLIGHT_SECONDS: f64 = 0.1;
 
-const FONT: &[u8] = include_bytes!("../../fonts/Montserrat-ExtraBold.ttf");
-const FONT_NAME: &str = "Montserrat ExtraBold";
 /// Size of the font, in pixels.
 const TEXT_SIZE: f64 = 84.0;
 const OUTLINE: u32 = 7;
 /// The colours are written in the order of ASS: blue, green, red.
 const COLOUR: &str = "&HFFFFFF&";
-/// Of the word being spoken: a golden yellow.
-const ACCENT_COLOUR: &str = "&H00D7FF&";
 const MARGIN_SIDE: u32 = WIDTH * 8 / 100;
 const MARGIN_BOTTOM: u32 = HEIGHT * 20 / 100;
 const MAX_LINE_WIDTH: f64 = (WIDTH - 2 * MARGIN_SIDE) as f64;
@@ -92,44 +106,33 @@ struct Group {
     end: f64,
 }
 
-/// The files that FFmpeg needs to draw the subtitles.
-pub(super) struct SubtitleFiles {
-    ass: PathBuf,
-    fonts_dir: PathBuf,
+/// What the image shows under the subtitles, which move accordingly.
+pub(super) struct Background<'a> {
+    /// The images split in two halves: the text is centred between them, away from the faces.
+    pub split: &'a [Range<usize>],
+    pub intro: Option<&'a Intro>,
 }
 
-impl SubtitleFiles {
-    pub(super) fn filter(&self) -> String {
-        format!(
-            "ass=filename={}:fontsdir={}",
-            media_tools::filter_value(&self.ass),
-            media_tools::filter_value(&self.fonts_dir)
-        )
-    }
-}
-
-/// Writes the subtitles of a clip in `dir`. Returns `None` when there is nothing to show.
-/// In the images `split` in two halves, the text is centred between them, away from the faces.
+/// Writes the subtitles of a clip in `dir`. Returns the filter that draws them, or `None`
+/// when there is nothing to show.
 pub(super) fn write(
     dir: &Path,
     words: &[Word],
     duration: f64,
-    style: SubtitleStyle,
-    split: &[Range<usize>],
-) -> io::Result<Option<SubtitleFiles>> {
-    let font = Font::new();
-    let groups = group(&attach_punctuation(&speech(words)), &font, duration);
+    settings: &SubtitleSettings,
+    font: &Font,
+    background: &Background,
+) -> io::Result<Option<String>> {
+    let layout = Layout { font };
+    let groups = group(&attach_punctuation(&speech(words)), &layout, duration);
     if groups.is_empty() {
         return Ok(None);
     }
-    let files = SubtitleFiles {
-        ass: dir.join("subtitles.ass"),
-        fonts_dir: dir.join("fonts"),
-    };
-    fs::create_dir(&files.fonts_dir)?;
-    fs::write(files.fonts_dir.join("subtitles.ttf"), FONT)?;
-    fs::write(&files.ass, document(&groups, &font, style, split))?;
-    Ok(Some(files))
+    let ass = dir.join("subtitles.ass");
+    let fonts_dir = dir.join("fonts");
+    font.install(&fonts_dir)?;
+    fs::write(&ass, document(&groups, &layout, settings, background))?;
+    Ok(Some(fonts::ass_filter(&ass, &fonts_dir)))
 }
 
 /// Corrects the words that Whisper makes last too long.
@@ -243,7 +246,7 @@ fn attach_punctuation(words: &[Word]) -> Vec<Word> {
     attached
 }
 
-fn group(words: &[Word], font: &Font, duration: f64) -> Vec<Group> {
+fn group(words: &[Word], layout: &Layout, duration: f64) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for word in words {
         if let Some(group) = groups.last_mut()
@@ -255,7 +258,7 @@ fn group(words: &[Word], font: &Font, duration: f64) -> Vec<Group> {
                 .is_some_and(|word| ends_sentence(&word.text))
         {
             group.words.push(word.clone());
-            if font.lines(&group.words).is_some() {
+            if layout.lines(&group.words).is_some() {
                 group.end = word.end;
                 continue;
             }
@@ -305,40 +308,20 @@ fn set_times(groups: &mut [Group], duration: f64) {
     }
 }
 
-/// Measures the text as it will be drawn.
-struct Font {
-    face: Face<'static>,
+/// Measures the text of the subtitles with their font.
+struct Layout<'a> {
+    font: &'a Font,
 }
 
-impl Font {
-    fn new() -> Self {
-        Self {
-            face: Face::parse(FONT, 0).expect("the font comes with the application"),
-        }
-    }
-
-    /// The size to ask for in the ASS file: the height of a line, not of the font.
+impl Layout<'_> {
+    /// The size to ask for in the ASS file.
     fn ass_size(&self) -> f64 {
-        // The Windows metrics are the ones the `ass` filter uses.
-        let line = match self.face.tables().os2 {
-            Some(os2) => f64::from(os2.windows_ascender()) - f64::from(os2.windows_descender()),
-            None => f64::from(self.face.ascender()) - f64::from(self.face.descender()),
-        };
-        TEXT_SIZE * line / f64::from(self.face.units_per_em())
+        TEXT_SIZE * self.font.line_height()
     }
 
     /// In pixels, with the outline.
     fn width(&self, text: &str) -> f64 {
-        let units: f64 = text
-            .chars()
-            .map(|character| {
-                let glyph = self.face.glyph_index(character);
-                let advance = glyph.and_then(|glyph| self.face.glyph_hor_advance(glyph));
-                // Drawn with another font, unknown here: at worst, it is as wide as high.
-                advance.map_or(f64::from(self.face.units_per_em()), f64::from)
-            })
-            .sum();
-        units * TEXT_SIZE / f64::from(self.face.units_per_em()) + f64::from(2 * OUTLINE)
+        self.font.width(text) * TEXT_SIZE + f64::from(2 * OUTLINE)
     }
 
     fn fits(&self, line: &[Word]) -> bool {
@@ -392,14 +375,14 @@ fn highlights(group: &Group) -> Vec<u64> {
 
 /// The words of a group, each with the changes of its colour. The text itself is the same
 /// all along, so nothing moves.
-fn highlighted(group: &Group) -> Vec<String> {
+fn highlighted(group: &Group, accent: &str) -> Vec<String> {
     let starts = highlights(group);
     let word = |(index, word): (usize, &Word)| {
         let mut commands = match index {
-            0 => format!("\\1c{ACCENT_COLOUR}"),
+            0 => format!("\\1c{accent}"),
             _ => {
                 let start = starts[index];
-                format!("\\1c{COLOUR}\\t({start},{start},\\1c{ACCENT_COLOUR})")
+                format!("\\1c{COLOUR}\\t({start},{start},\\1c{accent})")
             }
         };
         if let Some(end) = starts.get(index + 1) {
@@ -410,8 +393,15 @@ fn highlighted(group: &Group) -> Vec<String> {
     group.words.iter().enumerate().map(word).collect()
 }
 
-fn document(groups: &[Group], font: &Font, style: SubtitleStyle, split: &[Range<usize>]) -> String {
-    let size = font.ass_size();
+fn document(
+    groups: &[Group],
+    layout: &Layout,
+    settings: &SubtitleSettings,
+    background: &Background,
+) -> String {
+    let size = layout.ass_size();
+    let font_name = layout.font.ass_name();
+    let accent = settings.highlight_color.ass();
     let mut document = format!(
         "[Script Info]\n\
          ScriptType: v4.00+\n\
@@ -423,34 +413,44 @@ fn document(groups: &[Group], font: &Font, style: SubtitleStyle, split: &[Range<
          [V4+ Styles]\n\
          Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BorderStyle, \
          Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Default,{FONT_NAME},{size:.1},&H00FFFFFF,&H00000000,1,\
+         Style: Default,{font_name},{size:.1},&H00FFFFFF,&H00000000,1,\
          {OUTLINE},0,2,{MARGIN_SIDE},{MARGIN_SIDE},{MARGIN_BOTTOM},1\n\
          \n\
          [Events]\n\
          Format: Start, End, Style, Text\n"
     );
     for group in groups {
-        let (lines, reduced) = match font.lines(&group.words) {
+        let (lines, reduced) = match layout.lines(&group.words) {
             Some(lines) => (lines, String::new()),
             // Only a word wider than the image: it is written smaller.
             None => {
-                let size = size * MAX_LINE_WIDTH / font.width(&join(&group.words));
+                let size = size * MAX_LINE_WIDTH / layout.width(&join(&group.words));
                 (vec![&*group.words], format!("\\fs{size:.1}"))
             }
         };
         // The text does not move while it is read: its first image decides. The margin is for
         // the rounding of the times.
         let first_image = (group.start * f64::from(FRAME_RATE) - 0.01).ceil() as usize;
-        let place = if split.iter().any(|images| images.contains(&first_image)) {
+        let intro = background
+            .intro
+            .filter(|intro| first_image < intro.images());
+        let place = if let Some(intro) = intro {
+            let bottom = intro.subtitles_bottom().min(HEIGHT - MARGIN_BOTTOM);
+            format!("\\an2\\pos({},{bottom})", WIDTH / 2)
+        } else if background
+            .split
+            .iter()
+            .any(|images| images.contains(&first_image))
+        {
             format!("\\an5\\pos({},{})", WIDTH / 2, HEIGHT / 2)
         } else {
             String::new()
         };
-        let words = match style {
+        let words = match settings.style {
             SubtitleStyle::WordGroups => {
                 group.words.iter().map(|word| escape(&word.text)).collect()
             }
-            SubtitleStyle::HighlightedWord => highlighted(group),
+            SubtitleStyle::HighlightedWord => highlighted(group, &accent),
         };
         let mut words = words.into_iter();
         let lines: Vec<String> = lines
@@ -475,7 +475,7 @@ fn document(groups: &[Group], font: &Font, style: SubtitleStyle, split: &[Range<
 }
 
 /// Neutralises the characters that have a meaning in ASS.
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     let mut escaped = String::new();
     for character in text.chars() {
         match character {

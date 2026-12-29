@@ -9,22 +9,26 @@ import {
   Folder,
   LoaderCircle,
   TriangleAlert,
+  Type,
   type LucideIcon,
 } from "lucide-react";
 
+import { ColorPicker, FontSelect, selectStyle } from "@/components/text-look";
 import { TranscriptSection } from "@/components/transcript-section";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useFonts, type Fonts } from "@/hooks/use-fonts";
 import type { useProject } from "@/hooks/use-project";
+import { useSettings } from "@/hooks/use-settings";
 import { chooseVideo } from "@/lib/dialogs";
 import {
   setDestination,
+  setIntro,
   setSubtitles,
   type Capabilities,
   type Language,
   type Project,
-  type SubtitleSettings,
   type SubtitleStyle,
 } from "@/lib/engine";
 import {
@@ -40,9 +44,6 @@ const styles: Record<SubtitleStyle, string> = {
   wordGroups: "Groupes de mots",
   highlightedWord: "Mot surligné",
 };
-
-const selectStyle =
-  "h-7 rounded-lg border bg-background px-2 text-sm dark:bg-input/30";
 
 /** What applies to every clip of the project, one line for each subject. */
 export function ProjectSettings({
@@ -60,6 +61,7 @@ export function ProjectSettings({
   /** `null` until the dependencies are checked. */
   capabilities: Capabilities | null;
 } & Pick<ProjectState, "activity" | "change" | "replace" | "setError">) {
+  const fonts = useFonts(setError);
   return (
     <Card className="gap-0 divide-y py-0">
       <SourceRow
@@ -70,8 +72,10 @@ export function ProjectSettings({
         setError={setError}
       />
       <DestinationRow project={project} change={change} setError={setError} />
+      <IntroRow project={project} change={change} fonts={fonts} />
       <SubtitlesRow
         project={project}
+        fonts={fonts}
         change={change}
         capabilities={capabilities}
       />
@@ -98,7 +102,7 @@ function Row({
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <span className="w-24 shrink-0 font-medium">{label}</span>
-        <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>
         <div className="flex flex-wrap items-center gap-2">{actions}</div>
       </div>
       {details}
@@ -242,12 +246,73 @@ function DestinationRow({
   );
 }
 
+const introDurations = [2, 3, 4, 5];
+
+function IntroRow({
+  project,
+  change,
+  fonts,
+}: { project: Project; fonts: Fonts } & Pick<ProjectState, "change">) {
+  const { intro } = project.renderSettings;
+  const update = useSettings(intro, change, (settings) =>
+    setIntro(project.id, settings),
+  );
+
+  return (
+    <Row Icon={Type} label="Intro" actions={null}>
+      <input
+        type="checkbox"
+        className="size-4 accent-primary"
+        aria-label="Afficher le titre au début des clips"
+        checked={intro.enabled}
+        onChange={(event) => void update({ enabled: event.target.checked })}
+      />
+      {intro.enabled ? (
+        <>
+          <select
+            className={selectStyle}
+            aria-label="Durée de l'intro"
+            title="Durée de l'intro"
+            value={intro.seconds}
+            onChange={(event) =>
+              void update({ seconds: Number(event.target.value) })
+            }
+          >
+            {introDurations.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} s
+              </option>
+            ))}
+          </select>
+          <FontSelect
+            label="Police du titre"
+            value={intro.font}
+            fonts={fonts}
+            onChange={(font) => void update({ font })}
+          />
+          <ColorPicker
+            label="Couleur de l'étiquette du titre"
+            value={intro.color}
+            onChange={(color) => void update({ color })}
+          />
+        </>
+      ) : (
+        <span className="text-muted-foreground">
+          Afficher le titre au début des clips
+        </span>
+      )}
+    </Row>
+  );
+}
+
 function SubtitlesRow({
   project,
+  fonts,
   change,
   capabilities,
 }: {
   project: Project;
+  fonts: Fonts;
   capabilities: Capabilities | null;
 } & Pick<ProjectState, "change">) {
   const id = useId();
@@ -267,8 +332,9 @@ function SubtitlesRow({
     subtitles.style === "highlightedWord" &&
     project.transcript !== null;
 
-  const update = (changed: Partial<SubtitleSettings>) =>
-    void change(() => setSubtitles(project.id, { ...subtitles, ...changed }));
+  const update = useSettings(subtitles, change, (settings) =>
+    setSubtitles(project.id, settings),
+  );
 
   return (
     <Row
@@ -325,7 +391,7 @@ function SubtitlesRow({
         aria-label="Activer les sous-titres"
         aria-describedby={problem ? `${id}-problem` : undefined}
         checked={subtitles.enabled}
-        onChange={(event) => update({ enabled: event.target.checked })}
+        onChange={(event) => void update({ enabled: event.target.checked })}
       />
       {subtitles.enabled ? (
         <>
@@ -334,7 +400,7 @@ function SubtitlesRow({
             aria-label="Langue parlée"
             value={subtitles.language}
             onChange={(event) =>
-              update({ language: event.target.value as Language })
+              void update({ language: event.target.value as Language })
             }
           >
             {(Object.keys(languages) as Language[]).map((language) => (
@@ -351,7 +417,7 @@ function SubtitlesRow({
             }
             value={subtitles.style}
             onChange={(event) =>
-              update({ style: event.target.value as SubtitleStyle })
+              void update({ style: event.target.value as SubtitleStyle })
             }
           >
             {(Object.keys(styles) as SubtitleStyle[]).map((style) => (
@@ -364,6 +430,19 @@ function SubtitlesRow({
               </option>
             ))}
           </select>
+          <FontSelect
+            label="Police des sous-titres"
+            value={subtitles.font}
+            fonts={fonts}
+            onChange={(font) => void update({ font })}
+          />
+          {subtitles.style === "highlightedWord" && (
+            <ColorPicker
+              label="Couleur du surlignage"
+              value={subtitles.highlightColor}
+              onChange={(highlightColor) => void update({ highlightColor })}
+            />
+          )}
         </>
       ) : (
         <span className="text-muted-foreground">Désactivés</span>

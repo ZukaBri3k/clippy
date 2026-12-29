@@ -32,6 +32,7 @@ async fn the_subtitles_are_off_at_first_and_the_choice_is_kept_with_the_project(
             enabled: false,
             language: Language::French,
             style: SubtitleStyle::WordGroups,
+            ..SubtitleSettings::default()
         }
     );
 
@@ -39,8 +40,9 @@ async fn the_subtitles_are_off_at_first_and_the_choice_is_kept_with_the_project(
         enabled: true,
         language: Language::English,
         style: SubtitleStyle::HighlightedWord,
+        ..SubtitleSettings::default()
     };
-    let project = engine.set_subtitles(&id, english).unwrap();
+    let project = engine.set_subtitles(&id, english.clone()).unwrap();
 
     assert_eq!(project.render_settings.subtitles, english);
     assert_eq!(open_engine(&app_data).last_project(), Ok(Some(project)));
@@ -177,6 +179,7 @@ fn set_enabled(engine: &Engine, project_id: &str, enabled: bool) -> Project {
         enabled,
         language: Language::French,
         style: SubtitleStyle::WordGroups,
+        ..SubtitleSettings::default()
     };
     engine.set_subtitles(project_id, subtitles).unwrap()
 }
@@ -186,6 +189,7 @@ fn set_style(scene: &Scene, style: SubtitleStyle) {
         enabled: true,
         language: Language::French,
         style,
+        ..SubtitleSettings::default()
     };
     let id = &scene.project.id;
     scene.engine.set_subtitles(id, subtitles).unwrap();
@@ -415,6 +419,7 @@ async fn only_the_sound_of_the_clip_is_transcribed_in_the_chosen_language() {
         enabled: true,
         language: Language::English,
         style: SubtitleStyle::WordGroups,
+        ..SubtitleSettings::default()
     };
     scene
         .engine
@@ -1232,6 +1237,7 @@ async fn the_real_model_transcribes_french_and_shows_nothing_over_a_silence() {
             enabled: true,
             language,
             style: SubtitleStyle::WordGroups,
+            ..SubtitleSettings::default()
         };
         scene.engine.set_subtitles(&project.id, subtitles).unwrap();
         let export = generate_clip(&scene.engine, &project, 1).await.unwrap();

@@ -9,6 +9,7 @@ use super::clip::{Clip, ClipDraft, ClipFieldError};
 use super::exchange::{self, ImportError, ImportMode};
 use super::framing::{self, Framing, FramingMode};
 use super::framing_correction::{self, FramingCorrection};
+use super::intro::IntroSettings;
 use super::measures::{BatchMeasure, ClipMeasure, Measures};
 use super::source::Source;
 use super::storage;
@@ -68,6 +69,8 @@ pub struct RenderSettings {
     /// The folder that receives the exports. `None` until the user chooses it.
     pub destination: Option<PathBuf>,
     pub subtitles: SubtitleSettings,
+    /// Projects created before the intro have none.
+    pub intro: IntroSettings,
 }
 
 /// Why a project could not be created, restored or changed.
@@ -120,6 +123,10 @@ pub enum ProjectError {
     UnreadableClipsFile,
     /// The file to import as a transcript does not exist, cannot be read or is not a text.
     UnreadableTranscriptFile,
+    /// The file to import as a font does not exist, or is not a font that can be used.
+    UnreadableFont,
+    /// The font holds several weights in one file, which cannot be chosen from here.
+    VariableFont,
     /// Nothing was understood in the imported transcript. `ignored` holds its lines.
     NoTranscriptEntry { ignored: Vec<IgnoredLine> },
     /// The clips could not be written to the chosen file.

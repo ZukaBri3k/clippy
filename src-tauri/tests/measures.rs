@@ -84,6 +84,7 @@ fn set_subtitles(engine: &Engine, project_id: &str, enabled: bool) -> Project {
         style: SubtitleStyle::WordGroups,
         enabled,
         language: Language::French,
+        ..SubtitleSettings::default()
     };
     engine.set_subtitles(project_id, subtitles).unwrap()
 }

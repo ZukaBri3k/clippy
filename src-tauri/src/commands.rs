@@ -8,9 +8,9 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::engine::{
-    ClipDraft, Diagnostic, Engine, Framing, FramingCorrection, FramingMode, FramingPreview,
-    GenerationError, ImportMode, ImportProgress, Job, Measures, Project, ProjectCheck,
-    ProjectError, ProjectList, SubtitleSettings,
+    ClipDraft, Diagnostic, Engine, FontChoice, Framing, FramingCorrection, FramingMode,
+    FramingPreview, GenerationError, ImportMode, ImportProgress, IntroSettings, Job, Measures,
+    Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -264,6 +264,28 @@ pub async fn set_subtitles(
     subtitles: SubtitleSettings,
 ) -> Result<Project, ProjectError> {
     engine.set_subtitles(&project_id, subtitles)
+}
+
+#[tauri::command]
+pub async fn set_intro(
+    engine: State<'_, Engine>,
+    project_id: String,
+    intro: IntroSettings,
+) -> Result<Project, ProjectError> {
+    engine.set_intro(&project_id, intro)
+}
+
+#[tauri::command]
+pub async fn list_fonts(engine: State<'_, Engine>) -> Result<Vec<FontChoice>, ()> {
+    Ok(engine.fonts())
+}
+
+#[tauri::command]
+pub async fn import_font(
+    engine: State<'_, Engine>,
+    path: PathBuf,
+) -> Result<FontChoice, ProjectError> {
+    engine.import_font(&path)
 }
 
 #[tauri::command]

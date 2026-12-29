@@ -114,6 +114,16 @@ export function describeGenerationError(reason: unknown): ErrorText {
         title: "Les sous-titres sont indisponibles",
         text: `${dependencyTexts[error.dependency].name} : ${describeProblem(error.problem).title.toLowerCase()}. La page « Réglages » explique comment y remédier. Vous pouvez aussi importer un transcript qui couvre tous ces clips et choisir le style par groupes de mots, ou désactiver les sous-titres pour les générer sans texte.`,
       };
+    case "fontNotFound":
+      return {
+        title: "Une police est introuvable",
+        text: "Choisissez-en une autre pour l'intro ou les sous-titres, en haut du projet.",
+      };
+    case "introUnavailable":
+      return {
+        title: "L'intro est indisponible",
+        text: "Ce FFmpeg ne sait pas écrire de texte. La page « Réglages » explique comment y remédier. Vous pouvez aussi désactiver l'intro.",
+      };
     case "sourceWithoutSound":
       return {
         title: "Cette vidéo n'a pas de son",
