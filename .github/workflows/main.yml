@@ -64,6 +64,17 @@ jobs:
       # La première étape ne crée une release que pour rattraper une exécution interrompue.
       tag: ${{ steps.release.outputs.tag_name || steps.prepare.outputs.tag_name }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Reprendre les commits que release-please oublierait
+        run: .github/scripts/reprendre-commits.sh main
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
       # release-please propose le numéro de version et le changelog dans une PR…
       - uses: googleapis/release-please-action@v5
         id: prepare
