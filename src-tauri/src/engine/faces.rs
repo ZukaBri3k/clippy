@@ -3,6 +3,7 @@
 
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
+use std::slice;
 
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
@@ -12,7 +13,9 @@ use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferCreateWithBytes, kCVPixelFormatType_32BGRA, kCVReturnSuccess,
 };
 use objc2_foundation::{NSArray, NSDictionary};
-use objc2_vision::{VNDetectFaceRectanglesRequest, VNImageOption, VNImageRequestHandler};
+use objc2_vision::{
+    VNDetectFaceLandmarksRequest, VNFaceObservation, VNImageOption, VNImageRequestHandler,
+};
 
 /// How many bytes describe a pixel: blue, green, red, then one that means nothing.
 pub(super) const BYTES_PER_PIXEL: usize = 4;
@@ -27,13 +30,16 @@ pub struct Image<'a> {
     pub time: f64,
 }
 
-/// Where a face is, in fractions of the image from its top left corner.
+/// Where a face is, in fractions of the image from its top left corner, and its mouth.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Face {
     pub left: f64,
     pub top: f64,
     pub width: f64,
     pub height: f64,
+    /// How open the mouth is, in fraction of the height of the face. `None` when the lips
+    /// are not seen.
+    pub mouth: Option<f64>,
 }
 
 pub trait FaceDetector: Send + Sync {
@@ -61,8 +67,8 @@ impl FaceDetector for Vision {
                 )
             };
             // SAFETY: a plain creation, without any argument.
-            let request: Retained<VNDetectFaceRectanglesRequest> =
-                unsafe { VNDetectFaceRectanglesRequest::new() };
+            let request: Retained<VNDetectFaceLandmarksRequest> =
+                unsafe { VNDetectFaceLandmarksRequest::new() };
             let requests = NSArray::from_slice(&[request.as_super().as_super()]);
             handler
                 .performRequests_error(&requests)
@@ -78,11 +84,32 @@ impl FaceDetector for Vision {
                     top: 1.0 - zone.origin.y - zone.size.height,
                     width: zone.size.width,
                     height: zone.size.height,
+                    mouth: mouth_opening(&face),
                 }
             });
             Ok(faces.collect())
         })
     }
+}
+
+/// The height of the space between the lips. The landmarks are in fractions of the face.
+fn mouth_opening(face: &VNFaceObservation) -> Option<f64> {
+    // SAFETY: only reads the observation. The points belong to `lips`, which outlives them,
+    // and there are as many as it announces.
+    let points = unsafe {
+        let lips = face.landmarks()?.innerLips()?;
+        let points = lips.normalizedPoints();
+        if points.is_null() {
+            return None;
+        }
+        slice::from_raw_parts(points, lips.pointCount())
+            .iter()
+            .map(|point| point.y)
+            .collect::<Vec<f64>>()
+    };
+    let lowest = points.iter().copied().reduce(f64::min)?;
+    let highest = points.iter().copied().reduce(f64::max)?;
+    Some(highest - lowest)
 }
 
 /// Describes the image to macOS, without copying it.

@@ -9,7 +9,9 @@ use clippy_lib::engine::{
     ClipDraft, ClipField, ClipFieldError, ClipRule, GenerationError, InvalidClip, Project,
     ProjectCheck, ProjectError, RefusedClip,
 };
-use common::{create_project, generate, generate_clip, generate_video, open_engine};
+use common::{
+    add_manual_clip, create_project, generate, generate_clip, generate_video, open_engine,
+};
 use tempfile::TempDir;
 
 fn draft(title: &str, start: f64, end: f64) -> ClipDraft {
@@ -34,9 +36,7 @@ async fn a_previous_project_is_reopened_from_the_list() {
         .create_project(&generate_video(dir.path().join("Seconde.mp4")))
         .await
         .unwrap();
-    let first = engine
-        .add_clip(&first.id, draft("Le but", 0.0, 1.0))
-        .unwrap();
+    let first = add_manual_clip(&engine, &first.id, draft("Le but", 0.0, 1.0));
 
     // The last one modified comes first.
     let list = engine.projects().unwrap();
@@ -95,7 +95,7 @@ async fn a_moved_source_is_reported_and_can_be_designated_again() {
     let engine = open_engine(&app_data);
     let id = create_project(&engine, dir.path()).await;
     engine.set_destination(&id, dir.path()).unwrap();
-    let project = engine.add_clip(&id, draft("Le but", 0.5, 1.0)).unwrap();
+    let project = add_manual_clip(&engine, &id, draft("Le but", 0.5, 1.0));
     let check = |source_found| {
         Ok(ProjectCheck {
             source_found,
@@ -137,7 +137,7 @@ async fn a_file_that_is_not_a_video_does_not_replace_the_source() {
     let dir = TempDir::new().unwrap();
     let engine = open_engine(&dir.path().join("data"));
     let id = create_project(&engine, dir.path()).await;
-    let project = engine.add_clip(&id, draft("Le but", 0.5, 1.0)).unwrap();
+    let project = add_manual_clip(&engine, &id, draft("Le but", 0.5, 1.0));
     let text = dir.path().join("notes.mp4");
     std::fs::write(&text, "Ceci n'est pas une vidéo.").unwrap();
 
@@ -158,7 +158,7 @@ async fn the_clips_that_exceed_a_shorter_source_are_reported_and_never_deleted()
     let id = create_project(&engine, dir.path()).await;
     engine.set_destination(&id, dir.path()).unwrap();
     for (start, end) in [(0.0, 0.5), (0.5, 1.5), (1.5, 2.0)] {
-        engine.add_clip(&id, draft("Le but", start, end)).unwrap();
+        add_manual_clip(&engine, &id, draft("Le but", start, end));
     }
     let project = engine.last_project().unwrap().unwrap();
     let shorter = generate(

@@ -128,7 +128,7 @@ export function FramingControls({
           : !clip
             ? "Ajoutez un clip pour régler son cadrage."
             : automatic
-              ? "Le cadrage sera calculé à la génération : la zone suivra le visage principal. Un plan sans visage utilisera la position du mode manuel."
+              ? "Le cadrage sera calculé à la génération : la zone montrera la personne qui parle. Un plan sans visage utilisera la position du mode manuel."
               : hasPreview
                 ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
                 : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}

@@ -5,9 +5,10 @@ mod common;
 
 use std::path::Path;
 
-use clippy_lib::engine::{ImportMode, Project, ProjectError};
+use clippy_lib::engine::{Framing, FramingMode, ImportMode, Project, ProjectError};
 use common::{
-    Scene, draft, export, generate_video, ids, jobs, manual, open_engine, set_position, three_clips,
+    Scene, draft, export, generate, generate_video, ids, jobs, manual, open_engine, set_position,
+    three_clips,
 };
 use serde_json::{Value, json};
 
@@ -21,31 +22,37 @@ fn data_dir(scene: &Scene) -> std::path::PathBuf {
 }
 
 #[tokio::test]
-async fn a_new_clip_is_centred_whether_it_is_entered_or_imported() {
-    let scene = three_clips().await;
-    let id = &scene.project.id;
-    assert!(
-        scene
-            .project
-            .clips
-            .iter()
-            .all(|clip| clip.framing == manual(0.5))
-    );
-    set_position(&scene, 0, 0.1);
-
+async fn a_new_clip_is_automatic_when_the_zone_can_move_and_leaves_the_others_alone() {
     // The exchange format does not hold the framing: it is ignored like any unknown field.
     let json = r#"{ "clips": [{ "start": 0, "end": 1, "framing": { "position": 0.9 } }] }"#;
-    let added = scene
-        .engine
-        .import_clips(id, json, ImportMode::Append)
-        .unwrap();
-    assert_eq!(positions(&added), [0.1, 0.5, 0.5, 0.5]);
+    for (size, mode) in [
+        ("640x360", FramingMode::Automatic),
+        ("360x640", FramingMode::Manual),
+    ] {
+        let video = |output| {
+            let video = format!("-f lavfi -i testsrc2=s={size}:r=25:d=2 -pix_fmt yuv420p");
+            generate(&video, output)
+        };
+        // Its clip is manual.
+        let scene = Scene::new(video, 0.0, 1.0).await;
+        set_position(&scene, 0, 0.1);
+        let id = &scene.project.id;
+        let new = Framing {
+            mode,
+            position: 0.5,
+        };
 
-    let replaced = scene
-        .engine
-        .import_clips(id, json, ImportMode::Replace)
-        .unwrap();
-    assert_eq!(positions(&replaced), [0.5]);
+        scene.engine.add_clip(id, draft("", 0.0, 1.0)).unwrap();
+        let import = |mode| scene.engine.import_clips(id, json, mode).unwrap();
+        let framings = |project: Project| -> Vec<Framing> {
+            project.clips.iter().map(|clip| clip.framing).collect()
+        };
+        assert_eq!(
+            framings(import(ImportMode::Append)),
+            [manual(0.1), new, new]
+        );
+        assert_eq!(framings(import(ImportMode::Replace)), [new]);
+    }
 }
 
 #[tokio::test]

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use clippy_lib::engine::{Engine, GenerationError, Job, JobState, Progress};
 use common::{
-    Scene, create_project, draft, export, files, generate, ids, jobs, launch, manual, open_engine,
-    set_position, status, three_clips,
+    Scene, add_manual_clip, create_project, draft, export, files, generate, ids, jobs, launch,
+    manual, open_engine, set_position, status, three_clips,
 };
 
 /// Long enough to be stopped during its rendering.
@@ -25,11 +25,8 @@ fn generate_long_video(output: PathBuf) -> PathBuf {
 async fn long_second_clip() -> Scene {
     let scene = Scene::new(generate_long_video, 0.0, 0.5).await;
     let id = &scene.project.id;
-    scene.engine.add_clip(id, draft("Long", 0.0, 60.0)).unwrap();
-    let project = scene
-        .engine
-        .add_clip(id, draft("La fin", 1.0, 1.5))
-        .unwrap();
+    add_manual_clip(&scene.engine, id, draft("Long", 0.0, 60.0));
+    let project = add_manual_clip(&scene.engine, id, draft("La fin", 1.0, 1.5));
     Scene { project, ..scene }
 }
 
