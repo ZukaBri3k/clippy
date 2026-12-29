@@ -55,6 +55,7 @@ export function CorrectionPanel({
   ...shown
 }: Shown & { correction: Correction }) {
   const { passage, picking, hasPeople, zone } = correction;
+  const { playable } = shown.player;
   const visible = useExportedImage(
     shown,
     (image, preview) => visibleFaces(preview, image).length,
@@ -127,24 +128,42 @@ export function CorrectionPanel({
       </div>
       {zone && (
         <PositionSlider
+          key={zone.key}
           id="correction-position"
           describedBy="correction-help"
           value={zone}
         />
       )}
       <p id="correction-help" className="text-sm text-muted-foreground">
-        {picking
-          ? visible
-            ? "Cliquez dans le lecteur sur la personne à montrer."
-            : "Personne n'est repéré sur cette image. Avancez ou reculez dans le passage."
-          : zone
-            ? "Faites glisser la zone dans le lecteur, ou utilisez le curseur."
-            : !hasPeople
-              ? "Aucun visage n'est repéré dans ce passage."
-              : !passage.canSplit
-                ? "L'écran partagé demande deux personnes assez éloignées l'une de l'autre."
-                : "Le reste du clip ne change pas."}
+        {describeChoices(correction, playable, visible !== null && visible > 0)}
       </p>
     </div>
   );
+}
+
+/** Explains what the user can do now. */
+function describeChoices(
+  { passage, picking, hasPeople, zone }: Correction,
+  playable: boolean,
+  /** Someone can be chosen in the image on screen. */
+  isSomeoneVisible: boolean,
+) {
+  if (picking) {
+    return isSomeoneVisible
+      ? "Cliquez dans le lecteur sur la personne à montrer."
+      : "Personne n'est repéré sur cette image. Avancez ou reculez dans le passage.";
+  }
+  if (zone) {
+    return playable
+      ? "Faites glisser la zone dans le lecteur, ou utilisez le curseur."
+      : "Position de la zone, de gauche à droite.";
+  }
+  if (!playable) {
+    return "Choisir une personne demande de voir la vidéo, qui ne peut pas être lue ici.";
+  }
+  if (!hasPeople) return "Aucun visage n'est repéré dans ce passage.";
+  if (!passage?.canSplit) {
+    return "L'écran partagé demande deux personnes assez éloignées l'une de l'autre.";
+  }
+  return "Le reste du clip ne change pas.";
 }

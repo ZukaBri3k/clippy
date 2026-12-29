@@ -33,16 +33,16 @@ const correctedViews: Record<CorrectedView["kind"], string> = {
   position: "position fixe",
 };
 
-export function describePassage({ layout, correction }: FramingPassage) {
+export function describePassage({
+  layout,
+  correction,
+  corrected,
+}: FramingPassage) {
   if (!correction) return framingLayouts[layout];
-  const { kind } = correction.shown;
-  // The limits or the source of the clip may have changed since.
-  const impossible =
-    (kind === "split" && layout !== "split") ||
-    (kind === "person" && layout === "withoutFace");
-  return impossible
-    ? `${framingLayouts[layout]} (correction impossible : ${correctedViews[kind]})`
-    : `Corrigé : ${correctedViews[kind]}`;
+  const chosen = correctedViews[correction.shown.kind];
+  return corrected
+    ? `Corrigé : ${chosen}`
+    : `${framingLayouts[layout]} (correction impossible : ${chosen})`;
 }
 
 /** The zone kept by the export, in fractions of the displayed image. The engine applies the

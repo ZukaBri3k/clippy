@@ -352,8 +352,9 @@ impl Engine {
     }
 
     /// Chooses which part of the image is kept by the exports of these clips. The position
-    /// goes from 0 (left) to 1 (right): beyond, the zone stops at the edge of the image. Each clip keeps its corrections: those of `framing` are ignored. Nothing changes when one
-    /// of the clips does not exist.
+    /// goes from 0 (left) to 1 (right): beyond, the zone stops at the edge of the image. Each
+    /// clip keeps its corrections: those of `framing` are ignored. Nothing changes when one of
+    /// the clips does not exist.
     pub fn set_framing(
         &self,
         project_id: &str,

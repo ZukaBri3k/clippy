@@ -19,6 +19,7 @@ import {
   exportedImage,
   findPassage,
   imageTime,
+  passageStart,
 } from "@/lib/framing";
 
 /** A position being chosen for a part of a clip, until the preview shows it. */
@@ -35,10 +36,20 @@ export function useCorrection(
   change: ReturnType<typeof useProject>["change"],
 ) {
   const preview = result ?? null;
-  const current = useExportedImage(
+  const onScreen = useExportedImage(
     { source: project.source, clip, preview, player },
     (image, preview) => findPassage(preview, image)?.index ?? null,
   );
+  /** Chosen in the list when the video cannot be played. */
+  const [selected, setSelected] = useState<{
+    clipId: string;
+    index: number;
+  } | null>(null);
+  const current = player.playable
+    ? onScreen
+    : selected !== null && selected.clipId === clip?.id
+      ? selected.index
+      : null;
   const passage =
     preview && current !== null ? (preview.passages[current] ?? null) : null;
   /** The clip for which a person is being chosen in the player. */
@@ -106,6 +117,8 @@ export function useCorrection(
 
   const move = (position: number) => {
     if (clipId === undefined || !limits) return;
+    // The gesture belongs to this passage: the next one must not come on screen meanwhile.
+    if (player.playing) player.controls.goTo(player.controls.position());
     const { start, end } = limits;
     const previous = unsaved.current;
     // Another passage came on screen before the end of the delay.
@@ -132,8 +145,14 @@ export function useCorrection(
     /** The place of the passage on screen in the list, `null` outside the clip. */
     current,
     passage,
+    /** Goes to a passage of the list. */
+    select: (index: number) => {
+      if (!clip || !preview) return;
+      if (player.playable) player.controls.goTo(passageStart(preview, index));
+      else setSelected({ clipId: clip.id, index });
+    },
     /** Someone can be chosen in this passage. */
-    hasPeople,
+    hasPeople: hasPeople && player.playable,
     /** The user is choosing a person in the player. */
     picking: pickingFor !== null && pickingFor === clipId && passage !== null,
     /** Stops the player where the most people can be chosen in this passage. */
@@ -154,14 +173,16 @@ export function useCorrection(
     choose,
     /** The zone starts from where it is. */
     fixPosition: () => {
-      const image = imageOnScreen();
-      const found =
-        preview && image !== null ? findPassage(preview, image) : null;
-      if (!preview || !found) return;
-      const { zones } = preview.passages[found.index];
-      const [{ width, corners }] = zones;
+      if (!passage) return;
+      const image = player.playable ? imageOnScreen() : null;
+      const offset =
+        preview && image !== null
+          ? (findPassage(preview, image)?.offset ?? 0)
+          : 0;
+      const [{ width, corners }] = passage.zones;
+      const [left] = corners[offset] ?? corners[0];
       const position =
-        zones.length === 1 ? corners[found.offset][0] / (1 - width) : CENTRED;
+        passage.zones.length === 1 ? left / (1 - width) : CENTRED;
       return choose({ kind: "position", position });
     },
     cancel: async () => {
@@ -175,6 +196,8 @@ export function useCorrection(
     zone:
       shown?.kind === "position"
         ? {
+            /** Another passage is another gesture. */
+            key: limits?.start,
             position: isDrafted ? draft.position : shown.position,
             adjustable: true,
             move,

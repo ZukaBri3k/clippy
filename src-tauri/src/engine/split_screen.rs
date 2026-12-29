@@ -120,10 +120,7 @@ pub(super) fn force(
             .clone()
             .filter(|image| together.contains(image) && pair.zones[*image].is_some())
             .collect();
-        let activity = |image: &usize| -> f64 {
-            let activities = pair.people.map(|person| activities[person][*image]);
-            activities.iter().sum()
-        };
+        let activity = |image: &usize| pair.activity(activities, *image);
         let total: f64 = usable.iter().map(activity).sum();
         (!usable.is_empty()).then_some((pair, total))
     });
@@ -135,7 +132,7 @@ pub(super) fn force(
     )
 }
 
-/// Two people of a shot who can be separated for some time. The first one is on the left.
+/// Two people of a shot who are in the image together for some time. The first one is on the left.
 pub(super) struct Duo {
     people: Pair,
     /// For each person, those who must not be seen in the same half.
@@ -143,6 +140,14 @@ pub(super) struct Duo {
     /// The largest height of the zone of each person in each image. `None` when their zones
     /// would be too small.
     zones: Vec<Option<[f64; 2]>>,
+}
+
+impl Duo {
+    /// `activities` holds the one of each person of the shot in each image.
+    fn activity(&self, activities: &[Vec<f64>], image: usize) -> f64 {
+        let activities = self.people.map(|person| activities[person][image]);
+        activities.iter().sum()
+    }
 }
 
 struct Scene<'a> {
@@ -178,10 +183,7 @@ impl Scene<'_> {
                     .map(|run| self.steady_part(pair, run))
                     .filter(|run| run.len() >= shortest)
                     .collect();
-                let activity = |image: usize| -> f64 {
-                    let activities = pair.people.map(|person| activities[person][image]);
-                    activities.iter().sum()
-                };
+                let activity = |image: usize| pair.activity(activities, image);
                 let total: f64 = passages.iter().cloned().flatten().map(activity).sum();
                 (!passages.is_empty()).then_some((index, passages, total))
             });

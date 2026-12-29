@@ -341,7 +341,34 @@ async fn what_is_not_possible_leaves_the_automatic_result() {
     let after = passages(&scene);
     assert_eq!(after[0].zones, before[0].zones);
     // It can still be cancelled.
-    assert!(after[0].correction.is_some());
+    assert!(after[0].correction.is_some() && !after[0].corrected);
+}
+
+#[tokio::test]
+async fn a_passage_in_split_screen_shows_a_single_person() {
+    let video = |output| generate_ramp(4.0, output);
+    let faces = |image: &Image| Ok(conversation(image));
+    let (scene, _) = with_faces(true, video, (0.0, 4.0), faces).await;
+    analyse(&scene).await;
+    let before = passages(&scene);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].layout, FramingLayout::Split);
+
+    correct(&scene, (1.0, 3.0), person(2.0, 0.75));
+
+    let after = passages(&scene);
+    let layouts: Vec<_> = after.iter().map(|passage| passage.layout).collect();
+    let (split, full) = (FramingLayout::Split, FramingLayout::Full);
+    assert_eq!(layouts, [split, full, split]);
+    let corrected: Vec<_> = after.iter().map(|passage| passage.corrected).collect();
+    assert_eq!(corrected, [false, true, false]);
+    assert_shown(&shown(&after[1]), &[(0, 0.75)]);
+    // The two halves do not move in the rest of the clip.
+    for half in [0, 1] {
+        let [zone, first, last] = [&before[0], &after[0], &after[2]].map(|p| &p.zones[half]);
+        assert_eq!(first.corners[..], zone.corners[..30]);
+        assert_eq!(last.corners[..], zone.corners[90..]);
+    }
 }
 
 #[tokio::test]

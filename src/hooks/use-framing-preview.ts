@@ -29,8 +29,8 @@ export function useFramingPreview(
     clip?.framing.mode === "automatic" && canMoveZone(source)
       ? clip.id
       : undefined;
-  // What the analysis depends on. The title does not matter. A result with another key is never
-  // shown.
+  // What the analysis depends on. The title does not matter. The result of something else is
+  // never shown.
   const analysed = JSON.stringify([clipId, clip?.start, clip?.end, source]);
   // When only this changes, the previous result stays until the new one is there.
   const framing = JSON.stringify(clip?.framing);

@@ -60,6 +60,13 @@ pub(super) fn add(corrections: &mut Vec<FramingCorrection>, mut added: FramingCo
     corrections.sort_by(|a, b| a.start.total_cmp(&b.start));
 }
 
+/// Returns which image of the export shows this time, or the first one when it is before the
+/// clip. The times are in seconds from the beginning of the source.
+pub(super) fn image_at(time: f64, clip_start: f64) -> usize {
+    // A negative number becomes 0.
+    ((time - clip_start) * f64::from(FRAME_RATE)).round() as usize
+}
+
 /// Returns the images of the export that each correction changes, in order.
 ///
 /// The limits of the clip and the choices of the analysis may have changed since the correction
@@ -73,8 +80,7 @@ pub(super) fn find_images<'a>(
 ) -> Vec<(Range<usize>, &'a FramingCorrection)> {
     let images = segments.last().map_or(0, |segment| segment.end);
     let find = |time: f64| {
-        let image = ((time - clip.start) * f64::from(FRAME_RATE)).round();
-        let image = image.clamp(0.0, images as f64) as usize;
+        let image = image_at(time, clip.start).min(images);
         let cut = cuts.iter().find(|cut| cut.abs_diff(image) <= 1);
         cut.copied().unwrap_or(image)
     };

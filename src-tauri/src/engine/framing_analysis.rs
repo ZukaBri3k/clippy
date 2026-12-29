@@ -121,8 +121,10 @@ pub(super) struct FramingPlan {
 pub(super) struct FramingSegment {
     pub images: Range<usize>,
     pub layout: Layout,
-    /// The one that applies to these images, even if what it asks for is not possible.
+    /// The one that applies to these images.
     pub correction: Option<FramingCorrection>,
+    /// Whether the layout is the one of the correction, and not the result of the analysis.
+    pub corrected: bool,
     /// Whether two people can be shown one above the other.
     pub can_split: bool,
 }
@@ -215,11 +217,11 @@ impl FramingAnalysis {
                 Some((*shot, part, layout.part(kept)))
             })
         };
-        // What each image shows, with the correction that applies to it.
+        // What each image shows, with the correction that applies to it and whether it is possible.
         let mut shown = Vec::new();
         let mut end = 0;
         for (images, correction) in corrections {
-            shown.extend(part_of(end..images.start).map(|part| (part, None)));
+            shown.extend(part_of(end..images.start).map(|part| (part, None, false)));
             end = images.end;
             // A new analysis may have found another cut inside.
             for shot in &shots {
@@ -229,23 +231,27 @@ impl FramingAnalysis {
                 }
                 let chosen =
                     shot.correct(&correction.shown, clip.start, shot.in_shot(part.clone()));
+                let corrected = chosen.is_some();
                 let parts = match chosen {
                     Some(layout) => vec![(shot, part, layout)],
                     None => part_of(part).collect(),
                 };
                 let parts = parts.into_iter();
-                shown.extend(parts.map(|part| (part, Some(correction.clone()))));
+                shown.extend(parts.map(|part| (part, Some(correction.clone()), corrected)));
             }
         }
-        shown.extend(part_of(end..self.faces.len()).map(|part| (part, None)));
+        shown.extend(part_of(end..self.faces.len()).map(|part| (part, None, false)));
         let segments = shown
             .into_iter()
-            .map(|((shot, images, layout), correction)| FramingSegment {
-                can_split: shot.force_split(shot.in_shot(images.clone())).is_some(),
-                images,
-                layout,
-                correction,
-            })
+            .map(
+                |((shot, images, layout), correction, corrected)| FramingSegment {
+                    can_split: shot.force_split(shot.in_shot(images.clone())).is_some(),
+                    images,
+                    layout,
+                    correction,
+                    corrected,
+                },
+            )
             .collect();
         FramingPlan { shots, segments }
     }
@@ -483,7 +489,7 @@ struct Shot {
     views: Vec<View>,
     /// How active each person is in each image, compared with the others.
     activities: Vec<Vec<f64>>,
-    /// Those who can be shown one above the other.
+    /// Those who are in the image together.
     pairs: Vec<Duo>,
     ratio: f64,
     /// Width of the zone, in fraction of the one of the image.
@@ -575,7 +581,7 @@ impl Shot {
             }
             CorrectedView::Split => self.force_split(images).map(Layout::Split),
             CorrectedView::Person { time, x, y } => {
-                let image = ((time - clip_start) * f64::from(FRAME_RATE)).round() as usize;
+                let image = framing_correction::image_at(time, clip_start);
                 // The time may be in another shot, or outside the clip.
                 let image = image.saturating_sub(self.start).min(self.images - 1);
                 let person = self.closest_person(image, x, y)?;

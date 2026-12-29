@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { Preview } from "@/hooks/use-framing-preview";
 import type { Correction } from "@/hooks/use-correction";
 import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
-import { describePassage, findPassage, passageStart } from "@/lib/framing";
+import { describePassage, findPassage } from "@/lib/framing";
 import { formatPosition } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
@@ -92,8 +92,7 @@ export function AnalysisPanel({
       <>
         <Passages
           preview={result}
-          player={player}
-          current={correction.current}
+          correction={correction}
         />
         <CorrectionPanel
           source={source}
@@ -136,9 +135,8 @@ export function AnalysisPanel({
 /** Each passage of the clip, to go to it. */
 function Passages({
   preview,
-  player,
-  current,
-}: Pick<Shown, "preview" | "player"> & { current: number | null }) {
+  correction: { current, select },
+}: Pick<Shown, "preview"> & { correction: Correction }) {
   const { passages } = preview;
   return (
     <div className="flex flex-col gap-1">
@@ -153,13 +151,12 @@ function Passages({
             <button
               type="button"
               className={cn(
-                "flex w-full cursor-pointer flex-wrap justify-between gap-x-3 px-3 py-1.5 text-left hover:bg-muted disabled:pointer-events-none disabled:opacity-50",
+                "flex w-full cursor-pointer flex-wrap justify-between gap-x-3 px-3 py-1.5 text-left hover:bg-muted",
                 index === current && "bg-muted font-medium",
               )}
               aria-current={index === current ? "true" : undefined}
               title="Aller à ce passage"
-              disabled={!player.playable}
-              onClick={() => player.controls.goTo(passageStart(preview, index))}
+              onClick={() => select(index)}
             >
               <span className="tabular-nums">
                 {formatPosition(passage.start)} à {formatPosition(passage.end)}

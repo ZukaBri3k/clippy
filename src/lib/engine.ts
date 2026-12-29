@@ -288,9 +288,11 @@ export type FramingPassage = {
   /** The parts of the source that are shown: a single one, or the top half then the bottom
    * one in split screen. */
   zones: MovingZone[];
-  /** The one that applies to this passage, whose limits may be wider. When what it asks for is
-   * not possible, the passage shows the result of the analysis. */
+  /** The one that applies to this passage. Its limits may be wider. */
   correction: FramingCorrection | null;
+  /** The passage shows what the correction asks for. When this is not possible, it shows the
+   * result of the analysis. */
+  corrected: boolean;
   /** Whether a correction can show two people one above the other. */
   canSplit: boolean;
 };

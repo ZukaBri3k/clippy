@@ -32,9 +32,11 @@ pub struct FramingPassage {
     /// The parts of the source that are shown: a single one, or the top half then the bottom
     /// one in split screen.
     pub zones: Vec<MovingZone>,
-    /// The one that applies to this passage, whose limits may be wider. What it asks for may
-    /// not be possible: the passage then shows the result of the analysis.
+    /// The one that applies to this passage. Its limits may be wider.
     pub correction: Option<FramingCorrection>,
+    /// Whether the passage shows what the correction asks for. When this is not possible, it
+    /// shows the result of the analysis.
+    pub corrected: bool,
     /// Whether a correction can show two people one above the other.
     pub can_split: bool,
 }
@@ -105,6 +107,7 @@ impl FramingPreview {
                     layout,
                     zones,
                     correction: segment.correction,
+                    corrected: segment.corrected,
                     can_split: segment.can_split,
                 }
             })

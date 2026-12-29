@@ -92,6 +92,7 @@ export function PlayerCard({
                   shown &&
                   (correction.zone ? (
                     <FramingZone
+                      key={correction.zone.key}
                       source={source}
                       framing={correction.zone}
                       onClick={player.controls.toggle}
