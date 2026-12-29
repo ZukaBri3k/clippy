@@ -205,6 +205,21 @@ struct Text {
     lines: usize,
 }
 
+/// Compares the texts of two exports. The compression can move an edge by a pixel, depending on
+/// the images before and on how many processors the machine has.
+#[track_caller]
+fn assert_same_text(shown: Option<Text>, expected: Option<Text>) {
+    let (Some(a), Some(b)) = (shown, expected) else {
+        panic!("{shown:?} {expected:?}");
+    };
+    let edges = |text: Text| [text.left, text.right, text.top, text.bottom];
+    let close = edges(a)
+        .iter()
+        .zip(edges(b))
+        .all(|(a, b)| a.abs_diff(b) <= 2);
+    assert!(close && a.lines == b.lines, "{a:?} {b:?}");
+}
+
 /// Finds the text of each image of an export made from a black video.
 fn texts(export: &Path) -> Vec<Option<Text>> {
     decode(export).chunks(1080 * 1920).map(find_text).collect()
@@ -527,12 +542,11 @@ async fn a_group_appears_with_an_animation() {
 async fn an_isolated_punctuation_mark_joins_its_word() {
     // Glued to the word, the mark takes the same place as if it had been written with it.
     let joined = show(&["Quoi\u{a0}!"]).await;
-    assert!(joined.is_some());
-    assert_eq!(show(&["Quoi", "!"]).await, joined);
-    assert_eq!(show(&["Quoi", ","]).await, show(&["Quoi,"]).await);
-    assert_eq!(
+    assert_same_text(show(&["Quoi", "!"]).await, joined);
+    assert_same_text(show(&["Quoi", ","]).await, show(&["Quoi,"]).await);
+    assert_same_text(
         show(&["«", "Quoi", "»"]).await,
-        show(&["«\u{a0}Quoi\u{a0}»"]).await
+        show(&["«\u{a0}Quoi\u{a0}»"]).await,
     );
 
     // It does not count as a word either, nor start a group: the five words make two.
@@ -568,7 +582,7 @@ async fn the_characters_of_the_subtitle_format_are_shown_as_they_are() {
     assert!(width(Some(backslash)) > width(show(&["aNb"]).await) + 15);
 
     // A line break inside a word would end the subtitle.
-    assert_eq!(show(&["a\nb,c"]).await, show(&["a b,c"]).await);
+    assert_same_text(show(&["a\nb,c"]).await, show(&["a b,c"]).await);
 }
 
 #[tokio::test]
@@ -820,8 +834,7 @@ async fn a_character_cut_in_two_by_whisper_is_shown_whole() {
 
     let shown = texts(&export)[44];
 
-    assert!(shown.is_some());
-    assert_eq!(shown, show(&["\"ét\\N"]).await);
+    assert_same_text(shown, show(&["\"ét\\N"]).await);
 }
 
 /// Over music, Whisper invents a short sentence that lasts as long as the clip.
@@ -957,7 +970,7 @@ async fn only_the_words_of_the_srt_spoken_during_the_clip_are_shown() {
 
     let export = scene.generate().await.unwrap().path;
 
-    assert_eq!(texts(&export)[14], expected);
+    assert_same_text(texts(&export)[14], expected);
 }
 
 /// The text of an SRT can stay long after it was said, or be spoken very slowly.
