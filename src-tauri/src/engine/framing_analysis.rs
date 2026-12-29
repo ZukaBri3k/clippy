@@ -57,8 +57,9 @@ const LEAST_PRESENCE: f64 = 0.4;
 /// shorter.
 const SHORTEST_SEGMENT: usize = FRAME_RATE as usize;
 
-/// The numbers below come from a trial on real clips. They were set by watching the result.
-///
+// The numbers of the choice of a person, down to `CHANGE_COST`, come from a trial on real
+// clips. They were set by watching the result.
+
 /// The most a mouth can open or close from an image to the next one, in fraction of the face:
 /// beyond, the lips were badly seen.
 const LARGEST_OPENING: f64 = 1.25 / FRAME_RATE as f64;
@@ -71,10 +72,13 @@ const STILL: f64 = 0.05 / FRAME_RATE as f64;
 const ACTIVITY_SMOOTHING: f64 = 0.36 * FRAME_RATE as f64;
 /// How much the size of a face counts, compared with its activity.
 const SIZE_WEIGHT: f64 = 0.35;
-/// What an image gains by showing a view with someone who has not come yet, or who is gone. It
-/// is less than for anybody who is there, and the same for all: the zone does not move when
-/// nobody is there.
-const ABSENT: f64 = -10.0;
+/// The most an image can lose by showing someone who is there instead of another. A short
+/// reaction then does not gain enough to change the view, however lively it is.
+const LARGEST_LOSS: f64 = 0.4;
+/// The score of a view that an image cannot show: someone has not come yet or is gone, or two
+/// people are too far apart. It is less than any other, and the same for all: the zone does
+/// not move when nobody is there.
+const NOT_SHOWN: f64 = -10.0;
 /// The widest group of two faces shown together, in fraction of the zone: they must not touch
 /// its edges.
 const WIDEST_PAIR: f64 = 0.9;
@@ -295,8 +299,8 @@ fn read_cuts(report: &str) -> Vec<usize> {
     cuts.into_iter().map(|(image, _)| image).collect()
 }
 
-/// `faces` and `loudness` hold those of each image, and `ratio` is the width of the image compared with its
-/// height.
+/// `faces` and `loudness` hold those of each image, and `ratio` is the width of the image
+/// compared with its height.
 fn follow(faces: &[Vec<Face>], loudness: &[f64], cuts: &[usize], ratio: f64) -> FramingAnalysis {
     let mut segments = Vec::new();
     let mut start = 0;
@@ -324,6 +328,7 @@ fn follow_shot(faces: &[Vec<Face>], loudness: &[f64], ratio: f64) -> Vec<Framing
     }
     let zone = ZONE_RATIO / ratio;
     let mut views: Vec<View> = people.iter().map(|person| person.view(loudness)).collect();
+    limit_losses(&mut views);
     for (index, a) in people.iter().enumerate() {
         for (other, b) in people.iter().enumerate().skip(index + 1) {
             views.extend(view_together((a, &views[index]), (b, &views[other]), zone));
@@ -366,27 +371,65 @@ fn view_together(
         return None;
     }
     let (presence_a, presence_b) = (a.presence(), b.presence());
-    let mut ever = false;
-    let images = view_a.scores.iter().zip(&view_b.scores).enumerate();
-    let (scores, centres) = images
-        .map(|(image, (score_a, score_b))| {
-            let (_, a) = a.last_seen(image);
-            let (_, b) = b.last_seen(image);
-            let left = a.left.min(b.left);
-            let right = (a.left + a.width).max(b.left + b.width);
+    // Whether they fit in each image, and the middle of the two faces.
+    let together: Vec<(bool, f64)> = (0..view_a.scores.len())
+        .map(|image| {
+            let (_, face_a) = a.last_seen(image);
+            let (_, face_b) = b.last_seen(image);
+            let left = face_a.left.min(face_b.left);
+            let right = (face_a.left + face_a.width).max(face_b.left + face_b.width);
             let fit = presence_a.contains(&image)
                 && presence_b.contains(&image)
                 && right - left <= WIDEST_PAIR * zone;
-            ever |= fit;
-            let score = if fit {
-                score_a.max(*score_b) + PAIR_GAIN
+            (fit, (left + right) / 2.0)
+        })
+        .collect();
+    if !together.iter().any(|(fit, _)| *fit) {
+        return None;
+    }
+    // A passage may go on for a moment after they separate: it then follows the one who
+    // matters most, instead of the space between them.
+    let apart = |view: &View| -> f64 {
+        let images = view.scores.iter().zip(&together);
+        images
+            .filter(|(_, (fit, _))| !fit)
+            .map(|(score, _)| score)
+            .sum()
+    };
+    let remaining = if apart(view_a) >= apart(view_b) {
+        view_a
+    } else {
+        view_b
+    };
+    let images = together.into_iter().enumerate();
+    let (scores, centres) = images
+        .map(|(image, (fit, middle))| {
+            let best = view_a.scores[image].max(view_b.scores[image]);
+            if fit {
+                (best + PAIR_GAIN, middle)
+            } else if best > NOT_SHOWN {
+                (NOT_SHOWN, remaining.centres[image])
             } else {
-                ABSENT
-            };
-            (score, (left + right) / 2.0)
+                // Nobody is there: the zone does not move.
+                (NOT_SHOWN, middle)
+            }
         })
         .unzip();
-    ever.then_some(View { scores, centres })
+    Some(View { scores, centres })
+}
+
+/// Raises the scores that are too far from the best one of their image.
+fn limit_losses(views: &mut [View]) {
+    for image in 0..views[0].scores.len() {
+        let scores = views.iter().map(|view| view.scores[image]);
+        let best = scores.fold(NOT_SHOWN, f64::max);
+        for view in views.iter_mut() {
+            let score = &mut view.scores[image];
+            if *score > NOT_SHOWN {
+                *score = score.max(best - LARGEST_LOSS);
+            }
+        }
+    }
 }
 
 /// The same face in the images of a shot, at least one, with the number of each image.
@@ -408,13 +451,13 @@ impl Person {
     fn activity(&self, loudness: &[f64]) -> Vec<f64> {
         let mut movements = vec![0.0; loudness.len()];
         for pair in self.0.windows(2) {
-            let [(before, closed), (after, open)] = [pair[0], pair[1]];
+            let [(before, previous), (after, next)] = [pair[0], pair[1]];
             // A face that is seen now and then, such as a profile, has lips that jump from a
             // place to another: only two images in a row can be compared.
             if after == before + 1
-                && let (Some(closed), Some(open)) = (closed.mouth, open.mouth)
+                && let (Some(previous), Some(next)) = (previous.mouth, next.mouth)
             {
-                movements[after] = (open - closed).abs().min(LARGEST_OPENING);
+                movements[after] = (next - previous).abs().min(LARGEST_OPENING);
             }
         }
         for (movement, loudness) in movements.iter_mut().zip(loudness) {
@@ -438,7 +481,7 @@ impl Person {
                 let score = if presence.contains(&image) {
                     (activity + STILL).ln() + SIZE_WEIGHT * face.height.ln()
                 } else {
-                    ABSENT
+                    NOT_SHOWN
                 };
                 (score, face.left + face.width / 2.0)
             })

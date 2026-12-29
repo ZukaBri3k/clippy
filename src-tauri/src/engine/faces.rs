@@ -30,7 +30,7 @@ pub struct Image<'a> {
     pub time: f64,
 }
 
-/// Where a face is, in fractions of the image from its top left corner.
+/// Where a face is, in fractions of the image from its top left corner, and its mouth.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Face {
     pub left: f64,

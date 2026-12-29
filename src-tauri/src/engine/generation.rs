@@ -446,7 +446,8 @@ fn frame_count(clip: &Clip) -> u32 {
 }
 
 /// Keeps the sound of the clip, in seconds from the position FFmpeg was sent to. The
-/// transcription uses it too, so that the words have the times of the image.
+/// transcription and the analysis use it too, so that what they hear has the times of the
+/// image.
 pub(super) fn audio_filter(sample_rate: u32, duration: f64) -> String {
     // A sound that starts late or stops early is completed with silence.
     format!(
