@@ -207,8 +207,9 @@ pub async fn set_framing_mode(
     project_id: String,
     clip_ids: Vec<String>,
     mode: FramingMode,
+    split_screen: bool,
 ) -> Result<Project, ProjectError> {
-    engine.set_framing_mode(&project_id, &clip_ids, mode)
+    engine.set_framing_mode(&project_id, &clip_ids, mode, split_screen)
 }
 
 #[tauri::command]

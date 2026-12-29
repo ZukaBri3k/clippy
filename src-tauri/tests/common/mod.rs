@@ -113,7 +113,7 @@ pub fn add_manual_clip(engine: &Engine, project_id: &str, draft: ClipDraft) -> P
     let project = engine.add_clip(project_id, draft).unwrap();
     let clip = project.clips.last().unwrap().id.clone();
     engine
-        .set_framing_mode(project_id, &[clip], FramingMode::Manual)
+        .set_framing_mode(project_id, &[clip], FramingMode::Manual, false)
         .unwrap()
 }
 
@@ -182,6 +182,7 @@ pub fn manual(position: f64) -> Framing {
     Framing {
         mode: FramingMode::Manual,
         position,
+        split_screen: false,
     }
 }
 

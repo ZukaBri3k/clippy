@@ -9,7 +9,7 @@ import {
   type FramingMode,
   type Project,
 } from "@/lib/engine";
-import { canMoveZone, CENTRED, isSameFraming } from "@/lib/framing";
+import { canMoveZone, CENTRED, isSameFraming, isSameMode } from "@/lib/framing";
 
 /** VoiceOver moves a slider without any event that marks the end of the gesture. In
  * milliseconds. */
@@ -20,7 +20,12 @@ type Draft = { clipId: string; position: number };
 
 export type Framing = ReturnType<typeof useFraming>;
 
-const manual = (position: number): ClipFraming => ({ mode: "manual", position });
+const manual = (position: number): ClipFraming => ({
+  mode: "manual",
+  position,
+  // The engine leaves the choice of each clip as it is.
+  splitScreen: false,
+});
 
 /** The framing of the selected clip, `null` when the project has none. It follows the
  * gesture at once, and is saved at its end. */
@@ -70,31 +75,44 @@ export function useFraming(
 
   const saved = clip?.framing.position ?? CENTRED;
   const position = draft && draft.clipId === clipId ? draft.position : saved;
-  const mode = clip?.framing.mode ?? "manual";
+  const framing = clip?.framing ?? manual(CENTRED);
+  const { mode, splitScreen } = framing;
   const wideEnough = canMoveZone(project.source);
 
-  const applyMode = async (chosen: FramingMode, clipIds: string[]) => {
+  const applyMode = async (
+    chosen: FramingMode,
+    split: boolean,
+    clipIds: string[],
+  ) => {
     // The position being chosen belongs to the clip whatever its mode is.
     await save();
-    await change(() => setFramingMode(project.id, clipIds, chosen));
+    await change(() => setFramingMode(project.id, clipIds, chosen, split));
   };
 
   return {
     clip,
     mode,
+    /** Two people are shown one above the other in automatic. */
+    splitScreen,
     position,
     /** The image is wider than the zone. */
     wideEnough,
     adjustable: wideEnough && clip !== null,
-    /** Every clip of the project already has this mode. */
-    isCommonMode: project.clips.every((other) => other.framing.mode === mode),
+    /** Every clip of the project already has this mode, and this choice of a split screen. */
+    isCommonMode: project.clips.every((other) =>
+      isSameMode(other.framing, framing),
+    ),
     setMode: async (chosen: FramingMode) => {
-      if (clipId !== undefined) await applyMode(chosen, [clipId]);
+      if (clipId !== undefined) await applyMode(chosen, splitScreen, [clipId]);
+    },
+    setSplitScreen: async (chosen: boolean) => {
+      if (clipId !== undefined) await applyMode(mode, chosen, [clipId]);
     },
     /** Gives this mode to every clip of the project, without changing their positions. */
     applyModeToAll: () =>
       applyMode(
         mode,
+        splitScreen,
         project.clips.map(({ id }) => id),
       ),
     /** Every clip of the project is already manual, at this position. */

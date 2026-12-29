@@ -42,8 +42,8 @@ const TEMPORARY_DIR_PREFIX: &str = ".clippy-";
 #[serde(tag = "step", rename_all = "camelCase")]
 pub enum Progress {
     Preparation,
-    /// The search for the faces and the cuts. Only for a framing that is not manual and whose
-    /// analysis is not known yet. `ratio` goes from 0 to 1.
+    /// The search for the faces and the cuts. Only for an automatic framing whose analysis is
+    /// not known yet. `ratio` goes from 0 to 1.
     Analysis {
         ratio: f64,
     },
@@ -195,11 +195,11 @@ impl Generator {
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
         let mut split_images = Vec::new();
         let framing_filter =
-            if clip.framing.mode != FramingMode::Manual && source.is_wider_than_zone() {
+            if clip.framing.mode == FramingMode::Automatic && source.is_wider_than_zone() {
                 let analysis = self
                     .analyse(source, clip, frames, temporary_dir.path(), &on_progress)
                     .await?;
-                let passages = analysis.passages(clip.framing.mode, clip.framing.position);
+                let passages = analysis.passages(clip.framing.split_screen, clip.framing.position);
                 split_images = find_split_images(&passages);
                 variable_framing(source, &passages, temporary_dir.path())
                     .map_err(|error| not_writable(destination, &error))?

@@ -60,9 +60,17 @@ pub fn generate_ramp(seconds: f64, output: PathBuf) -> PathBuf {
     )
 }
 
-/// A scene with one clip in this mode, and the number of images given to the detection.
+/// Makes these clips automatic, in split screen.
+pub fn set_split(scene: &Scene, clips: &[String]) -> Project {
+    let id = &scene.project.id;
+    let automatic = FramingMode::Automatic;
+    let engine = &scene.engine;
+    engine.set_framing_mode(id, clips, automatic, true).unwrap()
+}
+
+/// A scene with one automatic clip, in split screen or not, and the number of images given to the detection.
 pub async fn with_faces(
-    mode: FramingMode,
+    split_screen: bool,
     video: impl FnOnce(PathBuf) -> PathBuf,
     (start, end): (f64, f64),
     faces: impl Fn(&Image) -> Result<Vec<Face>, String> + Send + Sync + 'static,
@@ -71,7 +79,11 @@ pub async fn with_faces(
     let scene = Scene::new(video, start, end).await;
     let engine = simulate(scene.engine, faces, &images);
     let scene = Scene { engine, ..scene };
-    let project = set_mode(&scene, &ids(&scene), mode);
+    let project = if split_screen {
+        set_split(&scene, &ids(&scene))
+    } else {
+        set_mode(&scene, &ids(&scene), FramingMode::Automatic)
+    };
     (Scene { project, ..scene }, images)
 }
 
@@ -86,9 +98,13 @@ pub fn simulate(
     })
 }
 
+/// Without any split screen.
 pub fn set_mode(scene: &Scene, clips: &[String], mode: FramingMode) -> Project {
     let id = &scene.project.id;
-    scene.engine.set_framing_mode(id, clips, mode).unwrap()
+    scene
+        .engine
+        .set_framing_mode(id, clips, mode, false)
+        .unwrap()
 }
 
 pub fn data_dir(scene: &Scene) -> PathBuf {

@@ -192,20 +192,33 @@ impl Project {
     ) -> Result<(), ProjectError> {
         for id in clip_ids {
             let index = self.clip_index(id)?;
-            self.clips[index].framing = framing.within_image();
+            let current = &mut self.clips[index].framing;
+            let split_screen = match framing.mode {
+                FramingMode::Manual => current.split_screen,
+                FramingMode::Automatic => framing.split_screen,
+            };
+            *current = Framing {
+                split_screen,
+                ..framing.within_image()
+            };
         }
         Ok(())
     }
 
-    /// Each clip keeps its position.
+    /// Each clip keeps its position, and its choice of a split screen in manual.
     pub(super) fn set_framing_mode(
         &mut self,
         clip_ids: &[String],
         mode: FramingMode,
+        split_screen: bool,
     ) -> Result<(), ProjectError> {
         for id in clip_ids {
             let index = self.clip_index(id)?;
-            self.clips[index].framing.mode = mode;
+            let framing = &mut self.clips[index].framing;
+            framing.mode = mode;
+            if mode == FramingMode::Automatic {
+                framing.split_screen = split_screen;
+            }
         }
         Ok(())
     }
@@ -339,6 +352,7 @@ impl ProjectFile {
             _ => serde_json::from_slice(&bytes)
                 .and_then(|mut content| {
                     framing::migrate_project_framing(&mut content);
+                    framing::migrate_split_mode(&mut content);
                     serde_json::from_value(content)
                 })
                 .map(Some)

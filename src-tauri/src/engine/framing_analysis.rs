@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 
 use super::clip::Clip;
 use super::faces::{BYTES_PER_PIXEL, Face, FaceDetector, Image};
-use super::framing::{FramingMode, ZONE_RATIO};
+use super::framing::ZONE_RATIO;
 use super::generation::{FRAME_RATE, audio_filter};
 use super::media_tools;
 use super::source::Source;
@@ -24,7 +24,7 @@ use super::split_screen::{self, Half};
 use super::storage;
 
 /// To be increased when the rules below change: the saved analyses are then made again.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The faces are searched in smaller images, which is faster.
 const ANALYSIS_HEIGHT: u32 = 720;
@@ -95,11 +95,11 @@ const CHANGE_COST: f64 = 0.3 * FRAME_RATE as f64;
 /// How much the movements are smoothed: the standard deviation of a Gaussian, in images.
 const SMOOTHING: f64 = 0.4 * FRAME_RATE as f64;
 
-/// What the clip shows in each mode: both come from the same faces, and the user may compare
-/// them. The segments of a mode follow each other and cover the whole clip.
+/// What the clip shows with and without split screen: both come from the same faces, and the user may compare
+/// them. The segments of each one follow each other and cover the whole clip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct FramingAnalysis {
-    automatic: Vec<FramingSegment>,
+    full: Vec<FramingSegment>,
     split: Vec<FramingSegment>,
 }
 
@@ -146,11 +146,11 @@ impl Passage<'_> {
 impl FramingAnalysis {
     /// Returns what the export shows, from its first image to its last one. `without_face` is
     /// the position of the zone in the shots where there is no face.
-    pub(super) fn passages(&self, mode: FramingMode, without_face: f64) -> Vec<Passage<'_>> {
-        let segments = match mode {
-            FramingMode::Split => &self.split,
-            // A manual framing needs no analysis.
-            FramingMode::Automatic | FramingMode::Manual => &self.automatic,
+    pub(super) fn passages(&self, split_screen: bool, without_face: f64) -> Vec<Passage<'_>> {
+        let segments = if split_screen {
+            &self.split
+        } else {
+            &self.full
         };
         let mut passages = Vec::new();
         for segment in segments {
@@ -351,7 +351,7 @@ fn read_cuts(report: &str) -> Vec<usize> {
 /// compared with its height.
 fn follow(faces: &[Vec<Face>], loudness: &[f64], cuts: &[usize], ratio: f64) -> FramingAnalysis {
     let mut analysis = FramingAnalysis {
-        automatic: Vec::new(),
+        full: Vec::new(),
         split: Vec::new(),
     };
     let mut start = 0;
@@ -359,9 +359,7 @@ fn follow(faces: &[Vec<Face>], loudness: &[f64], cuts: &[usize], ratio: f64) -> 
         // A cut on the first image changes nothing.
         if end > start {
             let shot = Shot::new(&faces[start..end], &loudness[start..end], ratio);
-            analysis
-                .automatic
-                .extend(shot.follow_speaker(0..end - start));
+            analysis.full.extend(shot.follow_speaker(0..end - start));
             analysis.split.extend(shot.split());
             start = end;
         }

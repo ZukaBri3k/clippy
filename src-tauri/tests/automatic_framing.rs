@@ -32,7 +32,7 @@ async fn automatic(
     (start, end): (f64, f64),
     faces: impl Fn(&Image) -> Result<Vec<Face>, String> + Send + Sync + 'static,
 ) -> (Scene, Arc<AtomicUsize>) {
-    with_faces(FramingMode::Automatic, video, (start, end), faces).await
+    with_faces(false, video, (start, end), faces).await
 }
 
 /// The middle of the zone shown by each image of an export, from 0 to 1 in the source.
@@ -272,6 +272,7 @@ async fn a_shot_without_any_face_uses_the_position_of_the_clip() {
                 Framing {
                     mode: FramingMode::Automatic,
                     position,
+                    split_screen: false,
                 },
             )
             .unwrap();
@@ -308,7 +309,7 @@ async fn the_largest_face_is_followed_when_nobody_speaks_and_the_small_ones_are_
         .unwrap();
     let clip = project.clips[1].id.clone();
     let project = engine
-        .set_framing_mode(&project.id, &[clip], FramingMode::Automatic)
+        .set_framing_mode(&project.id, &[clip], FramingMode::Automatic, false)
         .unwrap();
     let export = generate_clip(&engine, &project, 1).await.unwrap();
     assert_close(centres(&export.path)[5], 0.5);
@@ -513,6 +514,7 @@ async fn a_mode_is_applied_to_several_clips_and_leaves_their_positions() {
     let expected = [0.1, 0.5, 0.9].map(|position| Framing {
         mode: FramingMode::Automatic,
         position,
+        split_screen: false,
     });
     assert_eq!(framings, expected);
     let reopened = open_engine(&data_dir(&scene)).last_project();
@@ -521,7 +523,7 @@ async fn a_mode_is_applied_to_several_clips_and_leaves_their_positions() {
     let with_unknown = [all[0].clone(), "unknown".to_owned()];
     let refused = scene
         .engine
-        .set_framing_mode(id, &with_unknown, FramingMode::Manual);
+        .set_framing_mode(id, &with_unknown, FramingMode::Manual, false);
     assert_eq!(refused, Err(ProjectError::ClipNotFound));
     assert_eq!(scene.engine.last_project(), Ok(Some(project)));
 
@@ -705,10 +707,10 @@ async fn an_analysis_is_used_again_until_the_source_or_the_limits_change() {
         .unwrap();
     let one = std::slice::from_ref(&clip);
     engine
-        .set_framing_mode(id, one, FramingMode::Manual)
+        .set_framing_mode(id, one, FramingMode::Manual, false)
         .unwrap();
     engine
-        .set_framing_mode(id, one, FramingMode::Automatic)
+        .set_framing_mode(id, one, FramingMode::Automatic, false)
         .unwrap();
     generate_clip(&engine, &scene.project, 0).await.unwrap();
     assert_eq!(analysed(), 0);
@@ -778,7 +780,7 @@ async fn the_real_vision_finds_the_faces_of_a_video() {
     let analyses = data_dir(&scene).join("analyses");
     let saved = std::fs::read_to_string(analyses.join(&files(&analyses)[0])).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    let segments = saved["analysis"]["automatic"].as_array().unwrap();
+    let segments = saved["analysis"]["full"].as_array().unwrap();
     for segment in segments {
         let positions = segment["layout"]["positions"].as_array();
         println!(

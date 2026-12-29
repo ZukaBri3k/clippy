@@ -10,13 +10,6 @@ import { cn } from "@/lib/utils";
 /** In screen pixels. A shorter gesture is a click. */
 const DRAG_THRESHOLD = 3;
 
-const framingHelp: Record<Exclude<FramingMode, "manual">, string> = {
-  automatic:
-    "Le cadrage sera calculé à la génération : la zone montrera la personne qui parle. Un plan sans visage utilisera la position du mode manuel.",
-  split:
-    "Le cadrage sera calculé à la génération : deux personnes seront montrées l'une au-dessus de l'autre, celle de gauche en haut. Avec une seule personne, ou deux trop proches, l'image restera en plein écran, comme en automatique.",
-};
-
 /** Shows the zone kept by the export over the image, which it must cover exactly. */
 export function FramingZone({
   source,
@@ -94,7 +87,7 @@ export function FramingControls({
   hasPreview: boolean;
 }) {
   const { clip, mode, wideEnough, adjustable } = framing;
-  const computed = mode !== "manual" && wideEnough;
+  const automatic = mode === "automatic" && wideEnough;
   return (
     <div className="flex flex-col gap-2 border-t pt-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -128,18 +121,48 @@ export function FramingControls({
         </Button>
       </div>
       <p className="text-sm font-medium break-words">{clip?.title}</p>
-      {!computed && <PositionControls framing={framing} />}
+      {automatic ? (
+        <SplitScreenControl framing={framing} />
+      ) : (
+        <PositionControls framing={framing} />
+      )}
       <p id="framing-help" className="text-sm text-muted-foreground">
         {!wideEnough
           ? "Cette image n'est pas plus large que le format 9:16 : toute sa largeur est conservée."
           : !clip
             ? "Ajoutez un clip pour régler son cadrage."
-            : computed
-              ? framingHelp[mode]
+            : automatic
+              ? "Le cadrage sera calculé à la génération : la zone montrera la personne qui parle. Un plan sans visage utilisera la position du mode manuel."
               : hasPreview
                 ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
                 : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
+    </div>
+  );
+}
+
+/** The option of an automatic framing. */
+function SplitScreenControl({ framing }: { framing: Framing }) {
+  return (
+    <div className="flex items-start gap-2">
+      <input
+        id="split-screen"
+        type="checkbox"
+        className="mt-0.5 size-4 shrink-0 accent-primary"
+        checked={framing.splitScreen}
+        disabled={!framing.adjustable}
+        aria-describedby="split-screen-help"
+        onChange={(event) => void framing.setSplitScreen(event.target.checked)}
+      />
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="split-screen">
+          Écran partagé quand deux personnes sont à l'image
+        </Label>
+        <p id="split-screen-help" className="text-sm text-muted-foreground">
+          L'une au-dessus de l'autre, celle de gauche en haut. Le reste du clip
+          est en plein écran.
+        </p>
+      </div>
     </div>
   );
 }

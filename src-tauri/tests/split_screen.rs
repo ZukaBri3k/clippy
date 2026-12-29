@@ -9,10 +9,10 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use clippy_lib::engine::{
-    Face, FramingMode, Image, Language, SubtitleSettings, SubtitleStyle, Transcriber,
+    Clip, Face, FramingMode, Image, Language, SubtitleSettings, SubtitleStyle, Transcriber,
     Transcription, Word,
 };
-use common::faces::{face, set_mode, speaker, with_faces};
+use common::faces::{face, set_mode, set_split, speaker, with_faces};
 use common::{Scene, draft, export, find_tool, generate, ids, jobs, launch};
 
 /// Black on the left, white on the right, and more and more blue from top to bottom.
@@ -33,7 +33,7 @@ fn generate_plane(seconds: f64, output: PathBuf) -> PathBuf {
 async fn split(seconds: f64, faces: impl Fn(&Image) -> Vec<Face> + Send + Sync + 'static) -> Scene {
     let video = |output| generate_plane(seconds, output);
     let faces = move |image: &Image| Ok(faces(image));
-    let (scene, _) = with_faces(FramingMode::Split, video, (0.0, seconds), faces).await;
+    let (scene, _) = with_faces(true, video, (0.0, seconds), faces).await;
     scene
 }
 
@@ -406,7 +406,7 @@ async fn the_split_screen_stops_exactly_on_a_cut() {
         })
     };
     let video = |output| generate_two_shots(1.5, 3.0, output);
-    let (scene, _) = with_faces(FramingMode::Split, video, (0.0, 3.0), faces).await;
+    let (scene, _) = with_faces(true, video, (0.0, 3.0), faces).await;
     let halves = halves(&scene.generate(0).await.unwrap().path);
     assert_passages(&halves, &[(true, 45), (false, 90)], 0);
     // The second shot is reversed.
@@ -417,7 +417,7 @@ async fn the_split_screen_stops_exactly_on_a_cut() {
 async fn the_modes_are_mixed_in_a_batch_and_share_the_analysis() {
     let video = |output| generate_plane(1.0, output);
     let faces = |image: &Image| Ok(vec![face(0.2, 0.2), speaker(0.8, 0.3, image.time, true)]);
-    let (scene, images) = with_faces(FramingMode::Split, video, (0.0, 1.0), faces).await;
+    let (scene, images) = with_faces(true, video, (0.0, 1.0), faces).await;
     let id = &scene.project.id;
     for title in ["En automatique", "À la main"] {
         scene.engine.add_clip(id, draft(title, 0.0, 1.0)).unwrap();
@@ -439,10 +439,11 @@ async fn the_modes_are_mixed_in_a_batch_and_share_the_analysis() {
     assert_full(&manual, 0.5);
     assert_eq!(images.load(Ordering::SeqCst), 60);
 
-    // One mode for all the clips: the second one does not need another analysis.
-    let project = set_mode(&scene, &clips, FramingMode::Split);
-    let modes: Vec<_> = project.clips.iter().map(|clip| clip.framing.mode).collect();
-    assert_eq!(modes, [FramingMode::Split; 3]);
+    // One choice for all the clips: the second one does not need another analysis.
+    let project = set_split(&scene, &clips);
+    let split =
+        |clip: &Clip| clip.framing.mode == FramingMode::Automatic && clip.framing.split_screen;
+    assert!(project.clips.iter().all(split));
     let export = scene.generate(1).await.unwrap();
     assert!(is_split(&halves(&export.path)[10]));
     assert_eq!(images.load(Ordering::SeqCst), 60);
@@ -506,7 +507,7 @@ async fn the_subtitles_are_centred_between_the_halves_and_do_not_move_elsewhere(
         word("HHHH", 1.7, 2.4),
         word("HHHH", 3.0, 3.5),
     ];
-    let (scene, _) = with_faces(FramingMode::Split, video, (0.0, 4.0), faces).await;
+    let (scene, _) = with_faces(true, video, (0.0, 4.0), faces).await;
     let engine = scene.engine.with_transcriber(FixedWords(words));
     let scene = Scene { engine, ..scene };
 
@@ -518,7 +519,7 @@ async fn the_subtitles_are_centred_between_the_halves_and_do_not_move_elsewhere(
         };
         let id = &scene.project.id;
         scene.engine.set_subtitles(id, subtitles).unwrap();
-        set_mode(&scene, &ids(&scene), FramingMode::Split);
+        set_split(&scene, &ids(&scene));
         let split = text_rows(&scene.generate(0).await.unwrap().path);
         set_mode(&scene, &ids(&scene), FramingMode::Manual);
         let manual = text_rows(&scene.generate(0).await.unwrap().path);

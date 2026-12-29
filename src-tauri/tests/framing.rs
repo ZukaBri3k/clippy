@@ -40,6 +40,7 @@ async fn a_new_clip_is_automatic_when_the_zone_can_move_and_leaves_the_others_al
         let new = Framing {
             mode,
             position: 0.5,
+            split_screen: false,
         };
 
         scene.engine.add_clip(id, draft("", 0.0, 1.0)).unwrap();
@@ -95,6 +96,58 @@ async fn changing_the_title_or_the_limits_of_a_clip_keeps_its_framing() {
 
     assert_eq!(project.clips[1].title, "Autre");
     assert_eq!(positions(&project), [0.5, 0.3, 0.5]);
+}
+
+#[tokio::test]
+async fn the_choice_of_a_split_screen_survives_a_manual_framing() {
+    let scene = three_clips().await;
+    let id = &scene.project.id;
+    let all = ids(&scene);
+    let set = |clips: &[String], mode, split_screen| {
+        let engine = &scene.engine;
+        engine
+            .set_framing_mode(id, clips, mode, split_screen)
+            .unwrap()
+    };
+    let choices = |project: &Project| -> Vec<bool> {
+        let clips = project.clips.iter();
+        clips.map(|clip| clip.framing.split_screen).collect()
+    };
+    set(&all[..1], FramingMode::Automatic, true);
+
+    set(&all, FramingMode::Manual, false);
+    let project = scene.engine.set_framing(id, &all, manual(0.3)).unwrap();
+
+    assert_eq!(choices(&project), [true, false, false]);
+    let reopened = open_engine(&data_dir(&scene)).last_project();
+    assert_eq!(reopened, Ok(Some(project)));
+    let project = set(&all, FramingMode::Automatic, false);
+    assert_eq!(choices(&project), [false; 3]);
+}
+
+/// During its trial, the split screen was a mode of its own.
+#[tokio::test]
+async fn a_project_from_the_trial_of_the_split_screen_is_still_read() {
+    let scene = three_clips().await;
+    scene.generate(0).await.unwrap();
+    let path = data_dir(&scene).join(format!("projects/{}.json", scene.project.id));
+    let mut file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let before = json!({ "mode": "split", "position": 0.7 });
+    file["project"]["clips"][0]["framing"] = before.clone();
+    file["jobs"][0]["clip"]["framing"] = before;
+    std::fs::write(&path, file.to_string()).unwrap();
+
+    let engine = open_engine(&data_dir(&scene));
+    let project = engine.last_project().unwrap().unwrap();
+
+    let expected = Framing {
+        mode: FramingMode::Automatic,
+        position: 0.7,
+        split_screen: true,
+    };
+    assert_eq!(project.clips[0].framing, expected);
+    assert_eq!(project.clips[1].framing, manual(0.5));
+    assert_eq!(engine.jobs().borrow()[0].clip.framing, expected);
 }
 
 /// Rewrites the project file as the versions with one framing for the whole project did.
