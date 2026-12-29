@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useAnalyses } from "@/hooks/use-analyses";
 import { useDiagnostic } from "@/hooks/use-diagnostic";
 import { useGeneration } from "@/hooks/use-generation";
+import { useModelDownload } from "@/hooks/use-model-download";
 import { useProject } from "@/hooks/use-project";
 import { useProjectCheck } from "@/hooks/use-project-check";
 import { useVideoDrop } from "@/hooks/use-video-drop";
@@ -23,6 +24,7 @@ function App() {
   const [previousView, setPreviousView] = useState<View>("projects");
   const [creating, setCreating] = useState(false);
   const dependencies = useDiagnostic();
+  const modelDownload = useModelDownload(dependencies.setDiagnostic);
   const project = useProject();
   const generation = useGeneration();
   const analyses = useAnalyses();
@@ -140,7 +142,9 @@ function App() {
               capabilities={dependencies.diagnostic?.capabilities ?? null}
             />
           )}
-          {view === "settings" && <SettingsView {...dependencies} />}
+          {view === "settings" && (
+            <SettingsView {...dependencies} modelDownload={modelDownload} />
+          )}
         </div>
       </main>
 

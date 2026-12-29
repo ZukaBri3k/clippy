@@ -37,6 +37,26 @@ pub async fn set_whisper_model_path(
 }
 
 #[tauri::command]
+pub async fn download_whisper_model(
+    engine: State<'_, Engine>,
+    on_progress: Channel<ImportProgress>,
+) -> Result<Diagnostic, ProjectError> {
+    engine
+        .download_whisper_model(|progress| {
+            // Only fails when the window is gone: nobody is left to be told.
+            let _ = on_progress.send(progress);
+        })
+        .await?;
+    Ok(engine.diagnose().await)
+}
+
+#[tauri::command]
+pub async fn cancel_model_download(engine: State<'_, Engine>) -> Result<(), ()> {
+    engine.cancel_model_download();
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn create_project(
     app: AppHandle,
     engine: State<'_, Engine>,

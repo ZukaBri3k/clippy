@@ -189,6 +189,27 @@ pub(super) async fn fetch(
     data_dir: &Path,
     on_progress: &impl Fn(ImportProgress),
 ) -> Result<Download, ProjectError> {
+    let response = request(url).await?;
+    if announces_something_else(&response) {
+        return Err(ProjectError::NotAVideoUrl);
+    }
+
+    let name = file_name(response.url());
+    save(response, &name, data_dir, on_progress).await
+}
+
+/// Downloads the file at this address into the application data, whatever it is, under the
+/// given name.
+pub(super) async fn fetch_as(
+    name: &str,
+    url: Url,
+    data_dir: &Path,
+    on_progress: &impl Fn(ImportProgress),
+) -> Result<Download, ProjectError> {
+    save(request(url).await?, name, data_dir, on_progress).await
+}
+
+async fn request(url: Url) -> Result<Response, ProjectError> {
     let client = client().map_err(failed)?;
     let response = client.get(url).send().await.map_err(failed)?;
     let status = response.status();
@@ -197,12 +218,17 @@ pub(super) async fn fetch(
             status: status.as_u16(),
         });
     }
-    if announces_something_else(&response) {
-        return Err(ProjectError::NotAVideoUrl);
-    }
+    Ok(response)
+}
 
+async fn save(
+    response: Response,
+    name: &str,
+    data_dir: &Path,
+    on_progress: &impl Fn(ImportProgress),
+) -> Result<Download, ProjectError> {
     let mut download = Download::create(data_dir).map_err(not_saved)?;
-    download.name = file_name(response.url()).into();
+    download.name = name.into();
     write(response, &download.path(), on_progress).await?;
     Ok(download)
 }

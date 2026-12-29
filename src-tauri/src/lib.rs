@@ -25,6 +25,8 @@ pub fn run() {
             commands::diagnose,
             commands::set_ffmpeg_path,
             commands::set_whisper_model_path,
+            commands::download_whisper_model,
+            commands::cancel_model_download,
             commands::create_project,
             commands::create_project_from_url,
             commands::cancel_import,

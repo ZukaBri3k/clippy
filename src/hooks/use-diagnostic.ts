@@ -24,5 +24,5 @@ export function useDiagnostic() {
     void run(diagnose);
   }, [run]);
 
-  return { diagnostic, error, checking, run };
+  return { diagnostic, error, checking, run, setDiagnostic };
 }

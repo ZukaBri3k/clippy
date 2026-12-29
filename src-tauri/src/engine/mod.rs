@@ -20,6 +20,7 @@ mod generation;
 mod intro;
 mod measures;
 mod media_tools;
+mod model_download;
 mod project;
 mod project_list;
 mod settings;
@@ -85,6 +86,9 @@ pub struct Engine {
     project_changes: Mutex<()>,
     /// Stops the import in progress as soon as it is dropped.
     current_import: Mutex<Option<oneshot::Sender<()>>>,
+    /// Same for the download of the Whisper model.
+    current_model_download: Mutex<Option<oneshot::Sender<()>>>,
+    model_address: String,
     queue: Queue,
     /// Used instead of whisper.cpp.
     transcriber: Option<Arc<dyn Transcriber>>,
@@ -105,6 +109,8 @@ impl Engine {
             search,
             project_changes: Mutex::new(()),
             current_import: Mutex::new(None),
+            current_model_download: Mutex::new(None),
+            model_address: model_download::ADDRESS.to_owned(),
             queue: Queue::new(),
             transcriber: None,
             analyses: Mutex::new(HashMap::new()),
@@ -123,6 +129,12 @@ impl Engine {
         self
     }
 
+    /// Replaces the address the Whisper model is downloaded from.
+    pub fn with_model_address(mut self, address: &str) -> Self {
+        self.model_address = address.to_owned();
+        self
+    }
+
     /// Checks everything the application depends on, as it is right now.
     pub async fn diagnose(&self) -> Diagnostic {
         let settings = self.settings.lock().unwrap().clone();
@@ -137,6 +149,30 @@ impl Engine {
     /// Chooses the Whisper model. `None` forgets it.
     pub fn set_whisper_model_path(&self, path: Option<PathBuf>) -> io::Result<()> {
         self.update_settings(|settings| settings.whisper_model_path = path)
+    }
+
+    /// Downloads the recommended Whisper model into the application data, then chooses it. A
+    /// download in progress is cancelled.
+    pub async fn download_whisper_model(
+        &self,
+        on_progress: impl Fn(ImportProgress),
+    ) -> Result<(), ProjectError> {
+        let (current, cancelled) = oneshot::channel();
+        *self.current_model_download.lock().unwrap() = Some(current);
+
+        // Dropping a download that is not finished deletes its file.
+        let path = tokio::select! {
+            biased;
+            _ = cancelled => return Err(ProjectError::ImportCancelled),
+            path = model_download::install(&self.model_address, &self.data_dir, &on_progress) => path?,
+        };
+        self.set_whisper_model_path(Some(path)).map_err(not_saved)
+    }
+
+    /// Stops the download of the Whisper model, if any, which then fails with
+    /// [`ProjectError::ImportCancelled`].
+    pub fn cancel_model_download(&self) {
+        self.current_model_download.lock().unwrap().take();
     }
 
     /// Creates a project from a local video, saves it and makes it the one to restore.
