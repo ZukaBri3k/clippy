@@ -3,12 +3,13 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clippy_lib::engine::{
-    Color, FontChoice, GenerationError, IntroSettings, Language, ProjectError, SubtitleSettings,
-    SubtitleStyle, Transcriber, Transcription, Word,
+    Color, Engine, FontChoice, GenerationError, IntroSettings, Language, ProjectError, SearchPaths,
+    SubtitleSettings, SubtitleStyle, Transcriber, Transcription, Word,
 };
 use common::{Scene, create_project, find_tool, generate, open_engine, set_position};
 use tempfile::TempDir;
@@ -81,6 +82,10 @@ fn at(image: &[u8], x: usize, y: usize) -> &[u8] {
 }
 
 const LABEL: [u8; 3] = [255, 0, 255];
+
+fn has_label(image: &[u8]) -> bool {
+    limits(image, LABEL).is_some()
+}
 
 #[tokio::test]
 async fn the_intro_is_off_at_first_and_the_choice_is_kept_with_the_project() {
@@ -348,4 +353,173 @@ async fn a_font_that_is_gone_is_reported_before_the_launch() {
 
     assert_eq!(refused, Err(GenerationError::FontNotFound));
     assert!(common::files(&scene.exports).is_empty());
+}
+
+#[tokio::test]
+async fn a_title_that_cannot_be_drawn_does_not_prevent_the_generation() {
+    let scene = Scene::new(three_colors, 0.0, 0.2).await;
+    let id = &scene.project.id;
+    let clip = &scene.project.clips[0].id;
+    scene.engine.set_intro(id, intro(1)).unwrap();
+    let draft = common::draft("\u{1}", 0.0, 0.2);
+    scene.engine.update_clip(id, clip, draft).unwrap();
+
+    let export = scene.generate(0).await.unwrap().path;
+
+    // The rest of the intro is there, without an empty label.
+    let image = &images(&export, &[2])[0];
+    assert!(is_close(at(image, 20, 960), [255, 0, 0]));
+    assert_eq!(limits(image, LABEL), None);
+}
+
+#[tokio::test]
+async fn a_duration_out_of_range_is_brought_back_to_the_clip() {
+    let scene = Scene::new(three_colors, 0.0, 1.2).await;
+    let id = &scene.project.id;
+    for (seconds, with_label) in [(0, [true, false]), (u32::MAX, [true, true])] {
+        scene.engine.set_intro(id, intro(seconds)).unwrap();
+
+        let export = scene.generate(0).await.unwrap().path;
+
+        let labels = images(&export, &[0, 35]);
+        let labels: Vec<bool> = labels.iter().map(|image| has_label(image)).collect();
+        assert_eq!(labels, with_label, "{seconds}");
+    }
+}
+
+/// Red and blue are in the reverse order in the files of the subtitles.
+#[tokio::test]
+async fn an_asymmetric_color_is_the_same_in_the_export() {
+    let orange = Color::new(0xff, 0x80, 0x00);
+    let (scene, settings) = spoken().await;
+    let id = &scene.project.id;
+    let subtitles = SubtitleSettings {
+        highlight_color: orange,
+        ..settings
+    };
+    scene.engine.set_subtitles(id, subtitles).unwrap();
+    let settings = IntroSettings {
+        color: orange,
+        ..intro(1)
+    };
+    scene.engine.set_intro(id, settings).unwrap();
+
+    let export = scene.generate(0).await.unwrap().path;
+
+    // The label, then the word on its own.
+    let images = images(&export, &[2, 68]);
+    for image in images {
+        assert!(limits(&image, [0xff, 0x80, 0x00]).is_some());
+        assert_eq!(limits(&image, [0x00, 0x80, 0xff]), None);
+    }
+}
+
+#[test]
+fn a_color_is_written_as_in_the_interface() {
+    let read = |text: &str| serde_json::from_value::<Color>(text.into());
+
+    assert_eq!(read("#ff8001").unwrap(), Color::new(255, 128, 1));
+    assert_eq!(read("#FF8001").unwrap(), Color::new(255, 128, 1));
+    let written = serde_json::to_value(Color::new(255, 128, 1)).unwrap();
+    assert_eq!(written, "#ff8001");
+    for text in [
+        "",
+        "ff8001",
+        "#ff80",
+        "#ff800100",
+        "#+f8001",
+        "#éé80",
+        "red",
+    ] {
+        assert!(read(text).is_err(), "{text}");
+    }
+}
+
+/// A font that the filter does not find is replaced by another one without any error: two of
+/// them would then have the same width.
+#[tokio::test]
+async fn every_font_of_the_list_is_really_drawn() {
+    let (scene, settings) = spoken().await;
+    let id = &scene.project.id;
+    let mut widths = Vec::new();
+    for font in scene.engine.fonts() {
+        let settings = SubtitleSettings {
+            font: font.id,
+            ..settings.clone()
+        };
+        scene.engine.set_subtitles(id, settings).unwrap();
+        let export = scene.generate(0).await.unwrap().path;
+        let [left, right, ..] = limits(&images(&export, &[68])[0], HIGHLIGHT).unwrap();
+        widths.push((right - left, font.name));
+    }
+    widths.sort();
+    let same = widths.windows(2).find(|pair| pair[0].0 == pair[1].0);
+    assert_eq!(same, None, "{widths:?}");
+}
+
+#[tokio::test]
+async fn a_damaged_imported_font_leaves_the_list_and_is_reported() {
+    let (scene, settings) = spoken().await;
+    let engine = &scene.engine;
+    let file = Path::new(SYSTEM_FONTS).join("Georgia Bold.ttf");
+    let font = engine.import_font(&file).unwrap().id;
+    let copies = scene._dir.path().join("data/fonts");
+    let copy = copies.join(&common::files(&copies)[0]);
+    std::fs::write(copy, "endommagée").unwrap();
+
+    assert!(engine.fonts().iter().all(|known| !known.imported));
+    let settings = SubtitleSettings { font, ..settings };
+    engine.set_subtitles(&scene.project.id, settings).unwrap();
+    assert_eq!(scene.generate(0).await, Err(GenerationError::FontNotFound));
+}
+
+#[tokio::test]
+async fn a_font_that_cannot_be_copied_is_reported() {
+    let dir = TempDir::new().unwrap();
+    let app_data = dir.path().join("data");
+    std::fs::create_dir(&app_data).unwrap();
+    // The folder of the fonts cannot be created.
+    std::fs::write(app_data.join("fonts"), "").unwrap();
+    let engine = open_engine(&app_data);
+
+    let refused = engine.import_font(&Path::new(SYSTEM_FONTS).join("Georgia Bold.ttf"));
+
+    assert!(
+        matches!(refused, Err(ProjectError::NotSaved { .. })),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_intro_needs_an_ffmpeg_that_writes_text() {
+    let scene = Scene::new(black, 0.0, 0.2).await;
+    scene.engine.set_intro(&scene.project.id, intro(1)).unwrap();
+    let tools = scene._dir.path().join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *-filters*) echo ' .. scale V->V' ;; *) exec '{}' \"$@\" ;; esac\n",
+        find_tool("ffmpeg").display()
+    );
+    let ffmpeg = tools.join("ffmpeg");
+    std::fs::write(&ffmpeg, script).unwrap();
+    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(find_tool("ffprobe"), tools.join("ffprobe")).unwrap();
+    let search = SearchPaths {
+        known_dirs: vec![tools],
+        ..SearchPaths::system()
+    };
+    let engine = Engine::open(scene._dir.path().join("data"), search);
+
+    let refused = common::generate_clip(&engine, &scene.project, 0).await;
+
+    assert_eq!(refused, Err(GenerationError::IntroUnavailable));
+    // Without the intro, nothing has to be written.
+    let settings = IntroSettings {
+        enabled: false,
+        ..intro(1)
+    };
+    engine.set_intro(&scene.project.id, settings).unwrap();
+    common::generate_clip(&engine, &scene.project, 0)
+        .await
+        .unwrap();
 }

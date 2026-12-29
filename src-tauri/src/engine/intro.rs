@@ -109,7 +109,7 @@ impl Intro {
             )
         };
         Ok(Self {
-            images: (settings.seconds.max(1) * FRAME_RATE).min(frames),
+            images: (settings.seconds.max(1).saturating_mul(FRAME_RATE)).min(frames),
             drawing,
             subtitles_bottom: top + height - SUBTITLE_MARGIN,
         })
@@ -139,6 +139,10 @@ impl Intro {
 /// `image_top` is the one of the image under the label.
 fn document(title: &str, font: &Font, color: Color, image_top: f64) -> String {
     let (size, lines) = lay_out(title, font);
+    // Only characters that are not drawn: there is no label either.
+    if lines.is_empty() {
+        return "[Script Info]\nScriptType: v4.00+\n\n[Events]\n".to_owned();
+    }
     let pitch = size * LINE_PITCH;
     let line_height = size * LABEL_LINE_HEIGHT;
     let height = pitch * (lines.len() - 1) as f64 + line_height;
@@ -323,7 +327,7 @@ fn wrap(words: &[String], fits: impl Fn(&str) -> bool) -> Vec<String> {
     lines
 }
 
-/// The words of a title, which is never empty. French puts a space around some marks, but
+/// The words of a title. French puts a space around some marks, but
 /// never a line break.
 fn words(title: &str) -> Vec<String> {
     let title: String = title
@@ -342,4 +346,75 @@ fn words(title: &str) -> Vec<String> {
         }
     }
     words
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// The size and the lines of a title in the default font.
+    fn laid_out(title: &str) -> (f64, Vec<String>) {
+        let dir = TempDir::new().unwrap();
+        lay_out(title, &fonts::load(dir.path(), fonts::DEFAULT).unwrap())
+    }
+
+    #[test]
+    fn a_short_title_is_on_one_line_in_the_largest_size() {
+        assert_eq!(laid_out("Le but"), (88.0, vec!["Le but".to_owned()]));
+    }
+
+    #[test]
+    fn the_lines_of_a_title_are_even() {
+        let (_, lines) = laid_out("135 € d'amende pour avoir marché...");
+
+        assert_eq!(lines, ["135\u{a0}€ d'amende", "pour avoir marché..."]);
+    }
+
+    #[test]
+    fn a_long_title_is_smaller_but_complete() {
+        let title =
+            "Il a reçu une amende de cent trente-cinq euros simplement parce qu'il marchait";
+
+        let (size, lines) = laid_out(title);
+
+        assert!(size < 88.0, "{size}");
+        assert!((3..=4).contains(&lines.len()), "{lines:?}");
+        assert_eq!(lines.join(" "), title);
+    }
+
+    #[test]
+    fn a_title_that_is_too_long_ends_between_two_words() {
+        let title = "Pourquoi personne ne raconte jamais cette histoire incroyable ".repeat(5);
+
+        let (_, lines) = laid_out(&title);
+
+        assert_eq!(lines.len(), 4);
+        let text = lines.join(" ");
+        let kept = text.strip_suffix('…').unwrap();
+        assert!(title.starts_with(&format!("{kept} ")), "{text}");
+    }
+
+    #[test]
+    fn a_word_that_is_too_wide_is_shortened() {
+        let (_, lines) = laid_out(&"é".repeat(200));
+
+        let [line] = &lines[..] else {
+            panic!("{lines:?}")
+        };
+        assert!(line.starts_with("éééééé") && line.ends_with("é…"), "{line}");
+    }
+
+    #[test]
+    fn a_line_never_begins_with_a_mark_nor_ends_with_an_opening_quote() {
+        // The length of the first word moves the place of the line break.
+        for length in 1..30 {
+            let title = format!("{} vraiment ? « Oui » : 100 % !", "a".repeat(length));
+            for line in laid_out(&title).1 {
+                assert!(!line.starts_with(['?', '»', ':', '%', '!']), "{line}");
+                assert!(!line.ends_with('«'), "{line}");
+            }
+        }
+    }
 }
