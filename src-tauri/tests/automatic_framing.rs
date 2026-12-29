@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use clippy_lib::engine::{
-    Face, Framing, FramingMode, GenerationError, Image, ImportMode, JobState, Language, Progress,
-    ProjectError, Step, SubtitleSettings, Transcriber, Transcription,
+    Face, Framing, FramingLayout, FramingMode, FramingPassage, GenerationError, Image, ImportMode,
+    JobState, Language, Progress, ProjectError, Step, SubtitleSettings, Transcriber, Transcription,
 };
 use common::faces::{
     RAMP, data_dir, face, generate_ramp, set_mode, simulate, speaker, steps, with_faces,
@@ -752,6 +752,58 @@ async fn a_removed_clip_leaves_no_analysis() {
         .import_clips(id, list, ImportMode::Replace)
         .unwrap();
     assert_eq!(files(&analyses), [""; 0]);
+}
+
+#[tokio::test]
+async fn the_preview_shows_the_zone_of_each_image_of_the_export() {
+    // Someone who moves, then a shot without any face, from an image of the export that is not
+    // one of the source.
+    let faces = |image: &Image| {
+        Ok(if is_first_shot(image) {
+            vec![face(0.3 + 0.1 * image.time, 0.3)]
+        } else {
+            vec![]
+        })
+    };
+    let video = |output| generate_two_shots(25, 1.48, output);
+    let (scene, _) = automatic(video, (0.31, 2.5), faces).await;
+    let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let framing = Framing {
+        position: 0.9,
+        ..scene.project.clips[0].framing
+    };
+    scene.engine.set_framing(id, &ids(&scene), framing).unwrap();
+    scene.engine.analyse_clip(id, clip, |_| {}).await.unwrap();
+
+    let preview = scene.engine.framing_preview(id, clip).unwrap().unwrap();
+
+    assert_eq!(preview.frame_rate, 30);
+    let [first, second] = &preview.passages[..] else {
+        panic!("{:?}", preview.passages);
+    };
+    assert_eq!(first.layout, FramingLayout::Full);
+    assert_eq!(second.layout, FramingLayout::WithoutFace);
+    // In the time of the source.
+    assert_eq!((first.start, second.end), (0.31, 2.5));
+    assert!((first.end - 1.48).abs() < 0.04, "{}", first.end);
+    assert_eq!(first.end, second.start);
+
+    let shown = |passage: &FramingPassage| -> Vec<f64> {
+        let [zone] = &passage.zones[..] else {
+            panic!("{passage:?}");
+        };
+        assert!((zone.width - ZONE).abs() < 0.001 && zone.height == 1.0);
+        let corners = zone.corners.iter();
+        corners.map(|(left, _)| left + zone.width / 2.0).collect()
+    };
+    let exported = centres(&scene.generate(0).await.unwrap().path);
+    let (first, second) = (shown(first), shown(second));
+    assert_eq!(first.len() + second.len(), exported.len());
+    // The second shot is reversed.
+    let expected = first.iter().copied().chain(second.iter().map(|x| 1.0 - x));
+    for (exported, expected) in exported.iter().zip(expected) {
+        assert_close(*exported, expected);
+    }
 }
 
 /// Follows the faces of a real video, given with the limits of the clip in seconds:

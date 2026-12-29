@@ -32,6 +32,8 @@ export function usePlayer(source: Source, found: boolean) {
     setElement(element);
   }, []);
   const [positionStore] = useState(() => createStore(0));
+  /** The time of the image on screen, for what is drawn over it. */
+  const [frameStore] = useState(() => createStore(0));
   const [status, setStatus] = useState<"loading" | "ready" | "unplayable">(
     "loading",
   );
@@ -103,11 +105,12 @@ export function usePlayer(source: Source, found: boolean) {
       nextSeek.current = null;
       frameTime.current = 0;
       keepsPosition.current = false;
+      frameStore.set(0);
       positionStore.set(0);
       setPlaying(false);
       setStatus("loading");
     },
-    [key, leaveExtract, positionStore],
+    [key, leaveExtract, frameStore, positionStore],
   );
 
   // While the video plays, the position is the time of the image, as given by the file.
@@ -116,6 +119,7 @@ export function usePlayer(source: Source, found: boolean) {
     let request = 0;
     const onFrame: VideoFrameRequestCallback = (_, { mediaTime }) => {
       frameTime.current = mediaTime;
+      frameStore.set(mediaTime);
       const kept = keepsPosition.current && element.paused;
       if (nextSeek.current === null && !kept) {
         positionStore.set(Math.min(mediaTime, duration));
@@ -129,7 +133,7 @@ export function usePlayer(source: Source, found: boolean) {
       element.pause();
       window.clearTimeout(stopTimer.current);
     };
-  }, [element, duration, positionStore, stopAtExtractEnd]);
+  }, [element, duration, frameStore, positionStore, stopAtExtractEnd]);
 
   const controls = useMemo(
     () => ({
@@ -226,6 +230,7 @@ export function usePlayer(source: Source, found: boolean) {
     playing,
     playingExtractId: playing ? extractId : null,
     positionStore,
+    frameStore,
     controls,
   };
 }
@@ -233,6 +238,28 @@ export function usePlayer(source: Source, found: boolean) {
 /** Follows the positionStore, in seconds. It changes with every image, so only small components use it. */
 export const usePosition = ({ positionStore }: Player) =>
   useSyncExternalStore(positionStore.subscribe, positionStore.get);
+
+/** Follows what `select` returns for the time of the image on screen and for the position, in
+ * seconds. The component is only drawn again when the result changes. */
+export function useImage(
+  { frameStore, positionStore }: Player,
+  select: (frameTime: number, position: number) => number,
+) {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const leaveFrames = frameStore.subscribe(listener);
+      const leavePositions = positionStore.subscribe(listener);
+      return () => {
+        leaveFrames();
+        leavePositions();
+      };
+    },
+    [frameStore, positionStore],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    select(frameStore.get(), positionStore.get()),
+  );
+}
 
 /** Holds a number of seconds, with the precision of the durations given by FFprobe. */
 function createStore(value: number) {

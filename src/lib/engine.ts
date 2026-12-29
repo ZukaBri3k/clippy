@@ -241,6 +241,36 @@ export type Progress =
   | { step: "rendering"; ratio: number }
   | { step: "verification" };
 
+/** What the export of a clip will show. */
+export type FramingPreview = {
+  /** How many images of the export there are in a second. */
+  frameRate: number;
+  /** They follow each other and cover the whole clip. */
+  passages: FramingPassage[];
+};
+
+/** `withoutFace`: the zone stands at the position chosen by the user. */
+export type FramingLayout = "withoutFace" | "full" | "split";
+
+/** A part of a clip that shows the same people. */
+export type FramingPassage = {
+  /** In seconds from the beginning of the source. */
+  start: number;
+  end: number;
+  layout: FramingLayout;
+  /** The parts of the source that are shown: a single one, or the top half then the bottom
+   * one in split screen. */
+  zones: MovingZone[];
+};
+
+/** A zone that moves but keeps its size, in fractions of the image of the source. */
+export type MovingZone = {
+  width: number;
+  height: number;
+  /** Its left and top sides in each image of the export. */
+  corners: [left: number, top: number][];
+};
+
 export type Export = {
   path: string;
   /** The usual name of this export, when a file already had it. */
@@ -271,6 +301,7 @@ export type GenerationError =
   | { kind: "subtitlesUnavailable"; dependency: Dependency; problem: Problem }
   | { kind: "sourceWithoutSound" }
   | { kind: "analysisFailed"; log: string }
+  | { kind: "analysisCancelled" }
   | { kind: "transcriptionFailed"; log: string }
   | { kind: "renderFailed"; log: string }
   | { kind: "interrupted" }
@@ -438,6 +469,29 @@ export const importTranscript = (projectId: string, text: string) =>
 /** Rejects with a `ProjectError`. */
 export const removeTranscript = (projectId: string) =>
   invoke<Project>("remove_transcript", { projectId });
+
+/** Searches what an automatic clip will show, without generating it: `framingPreview` then
+ * tells the result. `onProgress` receives a ratio from 0 to 1. Rejects with a
+ * `GenerationError`. */
+export const analyseClip = (
+  projectId: string,
+  clipId: string,
+  onProgress: (ratio: number) => void,
+) =>
+  invoke<void>("analyse_clip", {
+    projectId,
+    clipId,
+    onProgress: new Channel(onProgress),
+  });
+
+/** The analysis of this clip then rejects with `analysisCancelled`. */
+export const cancelAnalysis = (clipId: string) =>
+  invoke<void>("cancel_analysis", { clipId });
+
+/** `null` when the clip must be analysed first, or does not have to be. Rejects with a
+ * `ProjectError`. */
+export const framingPreview = (projectId: string, clipId: string) =>
+  invoke<FramingPreview | null>("framing_preview", { projectId, clipId });
 
 /** Resolves when all the clips are over, whether they succeeded or not. Rejects with a
  * `GenerationError` when the batch is refused: no clip was launched. */

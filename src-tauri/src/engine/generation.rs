@@ -12,11 +12,10 @@ use uuid::Uuid;
 
 use super::batch::Job;
 use super::clip::{Clip, ClipFieldError};
+use super::clip_analysis::ClipAnalyser;
 use super::diagnostic::{Dependency, Problem};
 use super::export::{self, Export};
-use super::faces::FaceDetector;
-use super::framing::FramingMode;
-use super::framing_analysis::{self, FramingAnalysis, Passage, SavedAnalyses, Subject};
+use super::framing_analysis::Passage;
 use super::media_tools::{self, Tool, Tools};
 use super::project::{Project, ProjectError};
 use super::source::Source;
@@ -102,6 +101,8 @@ pub enum GenerationError {
     AnalysisFailed {
         log: String,
     },
+    /// The user stopped an analysis launched on its own, or the application is being closed.
+    AnalysisCancelled,
     /// The speech could not be turned into text. `log` is what the tool reported.
     TranscriptionFailed {
         log: String,
@@ -137,8 +138,7 @@ impl From<ProjectError> for GenerationError {
 pub(super) struct Generator {
     pub ffmpeg: Tool,
     ffprobe: Tool,
-    face_detector: Arc<dyn FaceDetector>,
-    saved_analyses: SavedAnalyses,
+    analyser: Arc<ClipAnalyser>,
     /// `None` when the voice cannot be transcribed, or does not have to be.
     pub transcriber: Option<Arc<dyn Transcriber>>,
 }
@@ -147,8 +147,7 @@ impl Generator {
     /// Fails when something that no clip can do without is missing.
     pub(super) async fn new(
         tools: Tools,
-        face_detector: Arc<dyn FaceDetector>,
-        saved_analyses: SavedAnalyses,
+        analyser: Arc<ClipAnalyser>,
     ) -> Result<Self, GenerationError> {
         let Tools {
             ffmpeg: Some(ffmpeg),
@@ -169,8 +168,7 @@ impl Generator {
         Ok(Self {
             ffmpeg,
             ffprobe,
-            face_detector,
-            saved_analyses,
+            analyser,
             transcriber: None,
         })
     }
@@ -194,18 +192,20 @@ impl Generator {
         let frames = frame_count(clip);
         let duration = f64::from(frames) / f64::from(FRAME_RATE);
         let mut split_images = Vec::new();
-        let framing_filter =
-            if clip.framing.mode == FramingMode::Automatic && source.is_wider_than_zone() {
-                let analysis = self
-                    .analyse(source, clip, frames, temporary_dir.path(), &on_progress)
-                    .await?;
-                let passages = analysis.passages(clip.framing.split_screen, clip.framing.position);
-                split_images = find_split_images(&passages);
-                variable_framing(source, &passages, temporary_dir.path())
-                    .map_err(|error| not_writable(destination, &error))?
-            } else {
-                fixed_crop(clip.framing.position)
-            };
+        let framing_filter = if clip.framing.needs_analysis(source) {
+            let dir = temporary_dir.path();
+            let on_ratio = |ratio| on_progress(Progress::Analysis { ratio });
+            let analysis = self
+                .analyser
+                .analyse(&self.ffmpeg.path, source, clip, dir, on_ratio)
+                .await?;
+            let passages = analysis.passages(clip.framing.split_screen, clip.framing.position);
+            split_images = find_split_images(&passages);
+            variable_framing(source, &passages, dir)
+                .map_err(|error| not_writable(destination, &error))?
+        } else {
+            fixed_crop(clip.framing.position)
+        };
 
         let with_subtitles = project.render_settings.subtitles.enabled;
         let mut subtitles = None;
@@ -264,40 +264,6 @@ impl Generator {
             without_speech: with_subtitles && subtitles.is_none(),
             approximate_subtitles: approximate && subtitles.is_some(),
         })
-    }
-
-    /// Returns the analysis saved for this clip, or makes it. `dir` receives temporary files.
-    async fn analyse(
-        &self,
-        source: &Source,
-        clip: &Clip,
-        frames: u32,
-        dir: &Path,
-        on_progress: impl Fn(Progress),
-    ) -> Result<FramingAnalysis, GenerationError> {
-        // Read first: the source could be replaced during the analysis.
-        let subject = Subject::new(source, clip);
-        if let Some(saved) = self.saved_analyses.find(&clip.id, &subject) {
-            return Ok(saved);
-        }
-        on_progress(Progress::Analysis { ratio: 0.0 });
-        let detector = &self.face_detector;
-        let on_ratio = |ratio| on_progress(Progress::Analysis { ratio });
-        let analysis = framing_analysis::analyse(
-            &self.ffmpeg.path,
-            detector,
-            source,
-            clip.start,
-            frames,
-            dir,
-            on_ratio,
-        )
-        .await;
-        // An unreadable source explains more than the report of FFmpeg.
-        check_source(source)?;
-        let analysis = analysis.map_err(|log| GenerationError::AnalysisFailed { log })?;
-        self.saved_analyses.save(&clip.id, subject, &analysis);
-        Ok(analysis)
     }
 
     /// `duration` is the one of the export, in seconds. The sound is written in `dir`.
@@ -376,6 +342,12 @@ pub(super) fn given_words(project: &Project, clip: &Clip) -> Option<GivenWords> 
 
 /// Checks everything a launch can check in advance about these clips and their files.
 pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
+    check_clips(project, positions)?;
+    prepare(project, Uuid::new_v4()).map(drop)
+}
+
+/// Checks the definitions of these clips.
+pub(super) fn check_clips(project: &Project, positions: &[usize]) -> Result<(), GenerationError> {
     let clips: Vec<RefusedClip> = positions
         .iter()
         .filter_map(|&position| {
@@ -388,10 +360,11 @@ pub(super) fn check(project: &Project, positions: &[usize]) -> Result<(), Genera
             })
         })
         .collect();
-    if !clips.is_empty() {
-        return Err(GenerationError::InvalidClips { clips });
+    if clips.is_empty() {
+        Ok(())
+    } else {
+        Err(GenerationError::InvalidClips { clips })
     }
-    prepare(project, Uuid::new_v4()).map(drop)
 }
 
 fn temporary_dir_name(job: Uuid) -> String {
@@ -428,7 +401,7 @@ fn prepare(project: &Project, job: Uuid) -> Result<(&Path, TempDir), GenerationE
     Ok((destination, temporary_dir))
 }
 
-fn check_source(source: &Source) -> Result<(), GenerationError> {
+pub(super) fn check_source(source: &Source) -> Result<(), GenerationError> {
     if source.is_found() {
         return Ok(());
     }
@@ -445,7 +418,7 @@ fn not_writable(destination: &Path, error: &io::Error) -> GenerationError {
 }
 
 /// The number of images closest to the requested duration.
-fn frame_count(clip: &Clip) -> u32 {
+pub(super) fn frame_count(clip: &Clip) -> u32 {
     let frames = (clip.end - clip.start) * f64::from(FRAME_RATE);
     (frames.round() as u32).max(1)
 }

@@ -1,8 +1,11 @@
 import { useRef, type PointerEvent } from "react";
 
+import { FramingAnalysis } from "@/components/framing-preview";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { Framing } from "@/hooks/use-framing";
+import type { Preview } from "@/hooks/use-framing-preview";
+import type { Player } from "@/hooks/use-player";
 import type { FramingMode, Source } from "@/lib/engine";
 import { CENTRED, framingModes, keptZone } from "@/lib/framing";
 import { cn } from "@/lib/utils";
@@ -79,10 +82,16 @@ export function FramingZone({
 }
 
 export function FramingControls({
+  source,
   framing,
+  preview,
+  player,
   hasPreview,
 }: {
+  source: Source;
   framing: Framing;
+  preview: Preview;
+  player: Player;
   /** The zone is shown over the image. */
   hasPreview: boolean;
 }) {
@@ -132,11 +141,23 @@ export function FramingControls({
           : !clip
             ? "Ajoutez un clip pour régler son cadrage."
             : automatic
-              ? "Le cadrage sera calculé à la génération : la zone montrera la personne qui parle. Un plan sans visage utilisera la position du mode manuel."
+              ? preview.result
+                ? hasPreview
+                  ? "Le lecteur montre ce que gardera l'export, à l'arrêt comme en lecture, tant qu'il est dans ce clip."
+                  : "Ce cadrage sera celui de l'export."
+                : "Le cadrage sera calculé à la génération : la zone montrera la personne qui parle. Un plan sans visage utilisera la position du mode manuel. Analysez le clip pour voir le résultat avant."
               : hasPreview
                 ? "La zone claire est conservée dans ce clip. Faites-la glisser pour recentrer le sujet, ou cliquez sur un autre clip pour régler le sien."
                 : "Position de la zone conservée dans ce clip, de gauche à droite. Cliquez sur un autre clip pour régler le sien."}
       </p>
+      {automatic && clip && (
+        <FramingAnalysis
+          source={source}
+          clip={clip}
+          preview={preview}
+          player={player}
+        />
+      )}
     </div>
   );
 }

@@ -9,7 +9,9 @@ import { SourceCard } from "@/components/source-card";
 import { DownloadProgress, UrlImport } from "@/components/url-import";
 import { SubtitlesCard } from "@/components/subtitles-card";
 import { Button } from "@/components/ui/button";
+import type { Analyses } from "@/hooks/use-analyses";
 import { useFraming } from "@/hooks/use-framing";
+import { useFramingPreview } from "@/hooks/use-framing-preview";
 import type { Generation } from "@/hooks/use-generation";
 import { usePlayer } from "@/hooks/use-player";
 import type { useProject } from "@/hooks/use-project";
@@ -30,12 +32,14 @@ export function ProjectView({
   replace,
   setError,
   generation,
+  analyses,
   projectCheck,
   recheck,
   capabilities,
   dragging,
 }: ReturnType<typeof useProject> & {
   generation: Generation;
+  analyses: Analyses;
   projectCheck: ProjectCheck;
   recheck: () => void;
   /** `null` until the dependencies are checked. */
@@ -72,6 +76,7 @@ export function ProjectView({
           recheck={recheck}
           setError={setError}
           generation={generation}
+          analyses={analyses}
           capabilities={capabilities}
         />
       )}
@@ -137,12 +142,14 @@ function Workspace({
   projectCheck,
   recheck,
   generation,
+  analyses,
   capabilities,
 }: {
   project: Project;
   projectCheck: ProjectCheck;
   recheck: () => void;
   generation: Generation;
+  analyses: Analyses;
   capabilities: Capabilities | null;
 } & Pick<
   ReturnType<typeof useProject>,
@@ -157,6 +164,13 @@ function Workspace({
     project.clips[0] ??
     null;
   const framing = useFraming(project, selectedClip, change);
+  const preview = useFramingPreview(
+    project,
+    selectedClip,
+    projectCheck,
+    generation,
+    analyses,
+  );
 
   // The file may be the reason, for instance when its disk was disconnected.
   const unplayable = player.status === "unplayable";
@@ -187,6 +201,7 @@ function Workspace({
             found={sourceFound}
             player={player}
             framing={framing}
+            preview={preview}
           />
         </div>
         <div className="min-w-0">

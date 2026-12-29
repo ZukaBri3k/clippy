@@ -105,14 +105,14 @@ pub(super) struct FramingAnalysis {
 
 /// Some images in a row of the export that show the same people.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct FramingSegment {
-    images: usize,
-    layout: Layout,
+pub(super) struct FramingSegment {
+    pub images: usize,
+    pub layout: Layout,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-enum Layout {
+pub(super) enum Layout {
     /// There is no face to follow.
     Still,
     /// Where the zone stands in each image, from 0 (left) to 1 (right).
@@ -144,16 +144,19 @@ impl Passage<'_> {
 }
 
 impl FramingAnalysis {
-    /// Returns what the export shows, from its first image to its last one. `without_face` is
-    /// the position of the zone in the shots where there is no face.
-    pub(super) fn passages(&self, split_screen: bool, without_face: f64) -> Vec<Passage<'_>> {
-        let segments = if split_screen {
+    pub(super) fn segments(&self, split_screen: bool) -> &[FramingSegment] {
+        if split_screen {
             &self.split
         } else {
             &self.full
-        };
+        }
+    }
+
+    /// Returns what the export shows, from its first image to its last one. `without_face` is
+    /// the position of the zone in the shots where there is no face.
+    pub(super) fn passages(&self, split_screen: bool, without_face: f64) -> Vec<Passage<'_>> {
         let mut passages = Vec::new();
-        for segment in segments {
+        for segment in self.segments(split_screen) {
             let positions = match &segment.layout {
                 Layout::Still => vec![without_face; segment.images],
                 Layout::Full { positions } => positions.clone(),
