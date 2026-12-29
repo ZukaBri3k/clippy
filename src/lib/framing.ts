@@ -24,15 +24,17 @@ export const framingModes: Record<FramingMode, string> = {
 
 export const framingLayouts: Record<FramingLayout, string> = {
   full: "Plein écran",
-  split: "Écran partagé",
+  split: "Deux personnes",
   gaming: "Cam et jeu",
   withoutFace: "Sans visage, position du mode manuel",
 };
 
 const correctedViews: Record<CorrectedView["kind"], string> = {
-  person: "personne choisie",
-  split: "écran partagé",
-  position: "position fixe",
+  person: "une personne",
+  split: "deux personnes",
+  position: "cadre fixe",
+  gaming: "cam et jeu",
+  automatic: "durée modifiée",
 };
 
 export function describePassage({
@@ -41,6 +43,9 @@ export function describePassage({
   corrected,
 }: FramingPassage) {
   if (!correction) return framingLayouts[layout];
+  if (corrected && correction.shown.kind === "automatic") {
+    return `${framingLayouts[layout]}, durée modifiée`;
+  }
   const chosen = correctedViews[correction.shown.kind];
   return corrected
     ? `Corrigé : ${chosen}`
@@ -127,6 +132,27 @@ export function findPassage({ passages }: FramingPreview, image: number) {
   return null;
 }
 
+/** The framings of a clip: the first passage of each one, and its limits. A framing may go over
+ * the cuts of the source, which begin other passages. */
+export const findFramings = ({ passages }: FramingPreview) =>
+  passages.flatMap((passage, index) => {
+    if (passage.continues) return [];
+    const next = passages.findIndex(
+      ({ continues }, other) => other > index && !continues,
+    );
+    const { end } = passages[next === -1 ? passages.length - 1 : next - 1];
+    return [{ index, passage, start: passage.start, end }];
+  });
+
+/** The place of the framing that shows this passage, or -1 when there is none on screen. */
+export const framingOf = (
+  framings: ReturnType<typeof findFramings>,
+  passage: number | null,
+) =>
+  passage === null
+    ? -1
+    : framings.filter(({ index }) => index <= passage).length - 1;
+
 /** The faces of the people who are in this image of the export, from left to right. */
 export const visibleFaces = ({ people }: FramingPreview, image: number) =>
   people
@@ -171,6 +197,13 @@ export const imageTime = (
   { start, end }: Clip,
   image: number,
 ) => Math.min(visibleFrom(preview, start + image / preview.frameRate), end);
+
+/** The image of the export that is the closest to this time, from 0. */
+export const nearestImage = (
+  { frameRate }: FramingPreview,
+  { start }: Clip,
+  time: number,
+) => Math.round((time - start) * frameRate);
 
 export const percent = (fraction: number) => `${fraction * 100}%`;
 

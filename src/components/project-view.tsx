@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ClipsCard } from "@/components/clips-card";
 import { ErrorAlert } from "@/components/error-alert";
-import { PassageEditor } from "@/components/framing-preview";
+import { PassageEditor } from "@/components/passage-editor";
 import { PlayerCard } from "@/components/player-card";
 import { ProjectSettings } from "@/components/project-settings";
 import type { Analyses } from "@/hooks/use-analyses";
+import { useChanges } from "@/hooks/use-changes";
 import { useCorrection } from "@/hooks/use-correction";
 import { useFraming } from "@/hooks/use-framing";
 import { useFramingPreview } from "@/hooks/use-framing-preview";
@@ -78,9 +79,18 @@ function Workspace({
     change,
   );
 
+  const changes = useChanges(
+    project,
+    selectedClip,
+    preview,
+    player,
+    change,
+    correction.save,
+  );
+
   const gaming = useGaming(project, selectedClip, preview, change);
 
-  /** The clip whose passages are edited, in place of the list of clips. */
+  /** The clip whose passages are edited. The player takes the place of the list of clips. */
   const [editedId, setEditedId] = useState<string | null>(null);
   // Only an automatic framing has passages: the list comes back in manual.
   const edited =
@@ -90,6 +100,12 @@ function Workspace({
       ? selectedClip
       : null;
   const editing = edited !== null;
+  /** The settings of the passage on screen are open, next to the player. */
+  const [passageOpen, setPassageOpen] = useState(false);
+  const openPassage =
+    edited && preview.result && passageOpen
+      ? { clip: edited, preview: preview.result }
+      : null;
   // It does not open again by itself, once the clip is automatic or selected again.
   if (editedId !== null && !editing) setEditedId(null);
 
@@ -103,6 +119,7 @@ function Workspace({
     listScroll.current = columns.current?.closest("main")?.scrollTop ?? 0;
     setSelectedId(clip.id);
     setEditedId(clip.id);
+    setPassageOpen(false);
     const position = player.controls.position();
     // Shows the first passage, unless one is already on screen.
     if (player.playable && (position < clip.start || position > clip.end)) {
@@ -110,8 +127,13 @@ function Workspace({
     }
   }
 
-  function closeEditor() {
+  function closePassage() {
     correction.stopPicking();
+    setPassageOpen(false);
+  }
+
+  function closeEditor() {
+    closePassage();
     setEditedId(null);
   }
 
@@ -147,9 +169,10 @@ function Workspace({
       <div
         ref={columns}
         className={cn(
-          "grid items-start gap-6 lg:grid-cols-2",
+          "grid items-start gap-6",
+          !editing && "lg:grid-cols-2",
           // Side by side whatever the width of the window is.
-          editing && "grid-cols-2",
+          openPassage && "grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]",
         )}
       >
         {/* Stays in view while the limits of the clips are adjusted. */}
@@ -161,22 +184,25 @@ function Workspace({
             framing={framing}
             preview={preview}
             correction={correction}
+            changes={changes}
             gaming={gaming}
             editing={editing}
             onEdit={() => {
               if (selectedClip) editPassages(selectedClip);
             }}
+            onOpenPassage={() => setPassageOpen(true)}
+            onFinish={closeEditor}
           />
         </div>
-        {edited && (
+        {openPassage && (
           <div className="min-w-0 lg:sticky lg:top-0">
             <PassageEditor
+              {...openPassage}
               source={project.source}
-              clip={edited}
-              preview={preview}
               player={player}
               correction={correction}
-              onClose={closeEditor}
+              gaming={gaming}
+              onClose={closePassage}
             />
           </div>
         )}

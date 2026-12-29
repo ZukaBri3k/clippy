@@ -5,6 +5,7 @@ use serde::Serialize;
 use super::clip::Clip;
 use super::framing::ZONE_RATIO;
 use super::framing_analysis::{FramingAnalysis, Layout};
+use super::framing_change::possible_starts;
 use super::framing_correction::FramingCorrection;
 use super::generation::FRAME_RATE;
 use super::source::Source;
@@ -33,6 +34,11 @@ pub struct FramingPassage {
     /// In seconds from the beginning of the source.
     pub start: f64,
     pub end: f64,
+    /// Whether it only goes on with the framing of the previous one, after a cut of the source.
+    pub continues: bool,
+    /// The earliest and the latest times at which its framing can begin instead. `None` for the
+    /// first one, for those that continue, and when there is no room to move.
+    pub start_range: Option<(f64, f64)>,
     pub layout: FramingLayout,
     /// The parts of the source that are shown: a single one, or the top half then the bottom
     /// one in split screen.
@@ -90,9 +96,17 @@ impl FramingPreview {
                 .collect(),
         });
         let people = people.collect();
-        let segments = plan.segments.into_iter();
+        // For each segment, whether it continues, and where its framing can begin.
+        let mut starts = Vec::new();
+        for (index, segments) in plan.framings().into_iter().enumerate() {
+            let range = possible_starts(&plan, index);
+            let range = range.map(|range| (time(*range.start()), time(*range.end())));
+            starts.push((false, range));
+            starts.extend(segments.skip(1).map(|_| (true, None)));
+        }
+        let segments = plan.segments.into_iter().zip(starts);
         let mut passages: Vec<FramingPassage> = segments
-            .map(|segment| {
+            .map(|(segment, (continues, start_range))| {
                 let (layout, zones) = match &segment.layout {
                     Layout::Still => {
                         let positions = vec![clip.framing.position; segment.images.len()];
@@ -115,6 +129,8 @@ impl FramingPreview {
                 FramingPassage {
                     start: time(segment.images.start),
                     end: time(segment.images.end),
+                    continues,
+                    start_range,
                     layout,
                     zones,
                     correction: segment.correction,

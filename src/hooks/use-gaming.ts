@@ -71,7 +71,8 @@ export function useGaming(
       if (!chosen || chosen.clipId !== clipId) return;
       unsaved.current = null;
       const { saved } = await apply({
-        enabled: true,
+        // A single passage may show the game, unlike the rest of the clip.
+        enabled: settings?.enabled ?? (result?.gaming ? true : null),
         [chosen.part]: chosen.zone,
       });
       // The zone goes back to the one of the export.
