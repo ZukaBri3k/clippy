@@ -64,6 +64,23 @@ fn cancel(scene: &Scene, start: f64) -> Project {
         .unwrap()
 }
 
+/// Moves the beginning of the passage that is there to another time.
+fn move_change(scene: &Scene, from: f64, to: f64) -> Project {
+    let clip = &scene.project.clips[0].id;
+    let engine = &scene.engine;
+    engine
+        .move_framing_change(&scene.project.id, clip, from, to)
+        .unwrap()
+}
+
+/// The first image of each framing, which may go over the cuts of the video.
+fn changes(scene: &Scene) -> Vec<usize> {
+    let passages = passages(scene);
+    let passages = passages.iter().filter(|passage| !passage.continues);
+    let starts = passages.map(|passage| passage.start * 30.0);
+    starts.map(|image| image.round() as usize).collect()
+}
+
 /// Someone whose face is centred at `x` at this time.
 fn person(time: f64, x: f64) -> CorrectedView {
     CorrectedView::Person { time, x, y: 0.45 }
@@ -460,4 +477,371 @@ async fn the_people_who_can_be_chosen_are_known() {
     let [left, top, width, height] = people[1].faces[0];
     assert_close(left + width / 2.0, 0.75);
     assert_eq!((top, height), (0.3, 0.2));
+}
+
+#[tokio::test]
+async fn a_change_that_moves_makes_a_passage_longer_and_the_next_one_shorter() {
+    let scene = analysed(conversation).await;
+    let before = passages(&scene);
+    let last = changes(&scene)[2];
+
+    move_change(&scene, before[1].start, 2.8);
+
+    assert_eq!(changes(&scene), [0, 84, last]);
+    let expected = [(0, 0.25), (84, 0.75), (last, 0.25)];
+    assert_shown(&all_shown(&scene), &expected);
+    assert_eq!(passages(&scene)[2].zones, before[2].zones);
+    let exported = centres(&scene.generate(0).await.unwrap().path);
+    assert_eq!(exported.len(), 180);
+    assert_shown(&exported, &expected);
+}
+
+#[tokio::test]
+async fn the_preview_tells_where_each_passage_can_begin() {
+    let scene = analysed(conversation).await;
+    let passages = passages(&scene);
+    let [_, second, third] = &changes(&scene)[..] else {
+        panic!("{passages:?}");
+    };
+
+    // Nothing comes before the first one, and each one can be seen.
+    let ranges: Vec<_> = passages.iter().map(|passage| passage.start_range).collect();
+    let time = |image: usize| image as f64 / 30.0;
+    let expected = [
+        None,
+        Some((0.2, time(third - 6))),
+        Some((time(second + 6), 5.8)),
+    ];
+    assert_eq!(ranges, expected);
+
+    // Beyond these limits, the change stops there.
+    move_change(&scene, passages[1].start, 60.0);
+    assert_eq!(changes(&scene), [0, third - 6, *third]);
+    let expected = [(0, 0.25), (third - 6, 0.75), (*third, 0.25)];
+    assert_shown(&all_shown(&scene), &expected);
+    move_change(&scene, time(third - 6), -60.0);
+    assert_eq!(changes(&scene), [0, 6, *third]);
+    let expected = [(0, 0.25), (6, 0.75), (*third, 0.25)];
+    assert_shown(&all_shown(&scene), &expected);
+}
+
+#[tokio::test]
+async fn a_change_that_comes_back_leaves_no_trace() {
+    let scene = analysed(conversation).await;
+    let before = passages(&scene);
+    let project = scene.engine.last_project();
+    for to in [2.8, 1.3] {
+        move_change(&scene, before[1].start, to);
+        assert_ne!(scene.engine.last_project(), project);
+
+        move_change(&scene, to, before[1].start);
+
+        assert_eq!(scene.engine.last_project(), project);
+        assert_eq!(passages(&scene), before);
+    }
+}
+
+#[tokio::test]
+async fn a_corrected_passage_keeps_its_choice_when_its_limits_move() {
+    let scene = analysed(conversation).await;
+    let before = passages(&scene);
+    let position = CorrectedView::Position { position: 0.5 };
+    correct(&scene, (before[1].start, before[1].end), position);
+    let limits = |project: &Project| -> Vec<(u32, u32, CorrectedView)> {
+        let corrections = project.clips[0].framing.corrections.iter();
+        let image = |time: f64| (time * 30.0).round() as u32;
+        corrections
+            .map(|c| (image(c.start), image(c.end), c.shown))
+            .collect()
+    };
+
+    // It becomes longer on both sides, then shorter.
+    move_change(&scene, before[1].start, 1.2);
+    let project = move_change(&scene, before[1].end, 4.8);
+    assert_eq!(limits(&project), [(36, 144, position)]);
+    assert_shown(&all_shown(&scene), &[(0, 0.25), (36, 0.5), (144, 0.25)]);
+
+    move_change(&scene, 1.2, 2.6);
+    move_change(&scene, 4.8, 3.6);
+    assert_shown(&all_shown(&scene), &[(0, 0.25), (78, 0.5), (108, 0.25)]);
+}
+
+/// A clip of 6 seconds whose image changes after 3 seconds, where the person goes from a side to
+/// the other, if `stays`, or goes away.
+async fn two_shots(stays: bool) -> Scene {
+    let video = |output| {
+        let video = format!(
+            "-f lavfi -i color=s=640x360:r=25:d=6 -vf {RAMP},negate=enable='gte(t,2.99)' \
+             -c:v libx264 -preset ultrafast -pix_fmt yuv420p"
+        );
+        generate(&video, output)
+    };
+    let faces = move |image: &Image| {
+        Ok(if image.time < 2.99 {
+            vec![speaker(0.25, 0.3, image.time, true)]
+        } else if stays {
+            vec![speaker(0.75, 0.3, image.time, true)]
+        } else {
+            vec![]
+        })
+    };
+    let (scene, _) = with_faces(false, video, (0.0, 6.0), faces).await;
+    analyse(&scene).await;
+    assert_eq!(changes(&scene), [0, 90]);
+    scene
+}
+
+#[tokio::test]
+async fn a_corrected_passage_can_go_over_a_cut_of_the_video() {
+    let scene = two_shots(true).await;
+    let position = CorrectedView::Position { position: 0.5 };
+    let project = correct(&scene, (0.0, 3.0), position);
+
+    move_change(&scene, 3.0, 4.0);
+    // A single change, where the framing changes.
+    assert_eq!(changes(&scene), [0, 120]);
+    assert_shown(&all_shown(&scene), &[(0, 0.5), (120, 0.75)]);
+    scene.generate(0).await.unwrap();
+
+    assert_eq!(move_change(&scene, 4.0, 3.0).clips, project.clips);
+}
+
+#[tokio::test]
+async fn an_automatic_passage_that_goes_over_a_cut_shows_someone_if_possible() {
+    let scene = two_shots(true).await;
+    let project = scene.engine.last_project();
+    for (to, change) in [(4.0, 120), (2.0, 60)] {
+        move_change(&scene, 3.0, to);
+        assert_eq!(changes(&scene), [0, change]);
+        assert_shown(&all_shown(&scene), &[(0, 0.25), (90, 0.75)]);
+
+        move_change(&scene, to, 3.0);
+        assert_eq!(scene.engine.last_project(), project);
+    }
+
+    // Otherwise, the zone stays where it was. The manual position comes next.
+    let scene = two_shots(false).await;
+    move_change(&scene, 3.0, 4.0);
+    assert_eq!(changes(&scene), [0, 120]);
+    assert_shown(&all_shown(&scene), &[(0, 0.25), (120, 0.5)]);
+
+    // Even when nothing is left of the shot where it comes from.
+    move_change(&scene, 4.0, 2.0);
+    assert_eq!(changes(&scene), [0, 60]);
+    assert_shown(&all_shown(&scene), &[(0, 0.25), (60, 0.5)]);
+}
+
+#[tokio::test]
+async fn a_change_that_makes_no_sense_changes_nothing() {
+    let scene = analysed(conversation).await;
+    let project = scene.engine.last_project();
+    let start = passages(&scene)[1].start;
+    let times = [
+        // No passage begins there.
+        (0.0, 1.0),
+        (3.0, 2.0),
+        (-5.0, 2.0),
+        (1e300, 2.0),
+        (f64::NAN, 2.0),
+        // Not a time.
+        (start, f64::NAN),
+        (start, f64::INFINITY),
+        (start, start),
+    ];
+    for (from, to) in times {
+        move_change(&scene, from, to);
+        assert_eq!(scene.engine.last_project(), project, "{from} {to}");
+    }
+
+    // In manual, then without any analysis.
+    let manual = set_mode(&scene, &ids(&scene), FramingMode::Manual);
+    assert_eq!(move_change(&scene, start, 2.8), manual);
+    set_mode(&scene, &ids(&scene), FramingMode::Automatic);
+    std::fs::remove_dir_all(data_dir(&scene).join("analyses")).unwrap();
+    let engine = open_engine(&data_dir(&scene));
+    let clip = &scene.project.clips[0].id;
+    let unchanged = engine.move_framing_change(&scene.project.id, clip, start, 2.8);
+    assert_eq!(Some(unchanged.unwrap()), project.unwrap());
+    let unknown = engine.move_framing_change(&scene.project.id, "inconnu", start, 2.8);
+    assert!(unknown.is_err());
+}
+
+#[tokio::test]
+async fn a_moved_change_survives_a_restart_and_another_analysis() {
+    let scene = analysed(conversation).await;
+    let start = passages(&scene)[1].start;
+    move_change(&scene, start, 2.8);
+    let moved = passages(&scene);
+
+    std::fs::remove_dir_all(data_dir(&scene).join("analyses")).unwrap();
+    analyse(&scene).await;
+    assert_eq!(passages(&scene), moved);
+
+    let reopened = open_engine(&data_dir(&scene));
+    let project = reopened.last_project().unwrap().unwrap();
+    let clip = &project.clips[0].id;
+    let preview = reopened.framing_preview(&project.id, clip).unwrap();
+    assert_eq!(preview.unwrap().passages, moved);
+
+    // The whole passage goes back to the analysis.
+    cancel(&scene, 0.0);
+    assert_eq!(passages(&scene)[1].start, start);
+}
+
+#[tokio::test]
+async fn a_split_screen_that_lasts_longer_keeps_its_two_people() {
+    let video = |output| generate_ramp(6.0, output);
+    // The one on the right is only there at first.
+    let faces = |image: &Image| {
+        let mut faces = vec![speaker(0.25, 0.3, image.time, true)];
+        if image.time < 3.0 {
+            faces.push(speaker(0.75, 0.3, image.time, false));
+        }
+        Ok(faces)
+    };
+    let (scene, _) = with_faces(true, video, (0.0, 6.0), faces).await;
+    analyse(&scene).await;
+    let before = passages(&scene);
+    let (split, full) = (FramingLayout::Split, FramingLayout::Full);
+    let layouts = |passages: &[FramingPassage]| -> Vec<_> {
+        passages.iter().map(|passage| passage.layout).collect()
+    };
+    assert_eq!(layouts(&before), [split, full]);
+
+    move_change(&scene, before[1].start, 4.0);
+
+    let after = passages(&scene);
+    assert_eq!(layouts(&after), [split, full]);
+    assert_eq!(changes(&scene), [0, 120]);
+    for (zone, other) in after[0].zones.iter().zip(&before[0].zones) {
+        assert_eq!(zone.corners.len(), 120);
+        assert_close(zone.corners[119].0, other.corners[0].0);
+    }
+
+    // The other way round.
+    move_change(&scene, 4.0, 1.5);
+    let after = passages(&scene);
+    assert_eq!(
+        (layouts(&after), changes(&scene)),
+        (vec![split, full], vec![0, 45])
+    );
+    assert_shown(&shown(&after[1]), &[(0, 0.25)]);
+}
+
+/// Whatever the moves are, only the change that moves is at another place, and each passage
+/// keeps what it shows.
+#[tokio::test]
+async fn many_moves_in_a_row_never_touch_the_other_changes() {
+    let scene = analysed(conversation).await;
+    // Five passages: the first and the last ones are automatic.
+    let position = |position| CorrectedView::Position { position };
+    correct(&scene, (2.4, 3.6), position(0.5));
+    let views = |scene: &Scene| -> Vec<i32> {
+        let passages = passages(scene);
+        let middles = passages.iter().map(|passage| shown(passage)[5]);
+        middles.map(|x| (x * 20.0).round() as i32).collect()
+    };
+    let expected = views(&scene);
+    move_at_random(&scene, |starts| {
+        assert_eq!(views(&scene), expected, "{starts:?}");
+    });
+
+    // Over a cut of the video, next to which a change stops exactly on it.
+    let scene = two_shots(true).await;
+    correct(&scene, (1.0, 2.0), position(0.4));
+    correct(&scene, (4.0, 5.0), position(0.6));
+    move_at_random(&scene, |_| {});
+}
+
+/// Moves the changes of a clip of 6 seconds, and checks where they are each time.
+fn move_at_random(scene: &Scene, check: impl Fn(&[usize])) {
+    let cut = passages(scene).iter().any(|passage| passage.start == 3.0);
+    let mut starts = changes(scene);
+    assert!(starts.len() >= 3, "{starts:?}");
+    let mut random = 7_u32;
+    for _ in 0..60 {
+        random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let index = 1 + (random >> 16) as usize % (starts.len() - 1);
+        let to = (random >> 8) as usize % 200;
+        // There may be no room left around it.
+        let Some((first, last)) = framing_at(scene, starts[index]).start_range else {
+            continue;
+        };
+        let [first, last] = [first, last].map(|time| (time * 30.0).round() as usize);
+
+        move_change(scene, starts[index] as f64 / 30.0, to as f64 / 30.0);
+
+        starts[index] = match to.clamp(first, last) {
+            89..=91 if cut && (first..=last).contains(&90) => 90,
+            to => to,
+        };
+        assert_eq!(changes(scene), starts);
+        check(&starts);
+    }
+}
+
+fn framing_at(scene: &Scene, start: usize) -> FramingPassage {
+    let mut passages = passages(scene).into_iter();
+    let found = passages.find(|passage| (passage.start * 30.0).round() as usize == start);
+    found.unwrap()
+}
+
+#[tokio::test]
+async fn a_passage_goes_back_to_the_analysis_without_moving() {
+    let scene = analysed(conversation).await;
+    let untouched = scene.engine.last_project();
+    let reset = |start: f64| {
+        let clip = &scene.project.clips[0].id;
+        let engine = &scene.engine;
+        engine
+            .reset_framing(&scene.project.id, clip, start)
+            .unwrap()
+    };
+    let position = CorrectedView::Position { position: 0.5 };
+    let (start, end) = (passages(&scene)[1].start, passages(&scene)[1].end);
+
+    correct(&scene, (start, end), position);
+    reset(start);
+    assert_eq!(scene.engine.last_project(), untouched);
+    // Nothing to reset, or nothing there.
+    for time in [start, 0.0, 2.9, f64::NAN] {
+        reset(time);
+        assert_eq!(scene.engine.last_project(), untouched, "{time}");
+    }
+
+    // Longer, then too short for the analysis alone.
+    for to in [1.2, end - 0.3] {
+        let from = passages(&scene)[1].start;
+        move_change(&scene, from, to);
+        let moved = passages(&scene);
+        correct(&scene, (moved[1].start, moved[1].end), position);
+
+        reset(moved[1].start);
+
+        assert_eq!(changes(&scene).len(), 3, "{to}");
+        assert_eq!(passages(&scene)[1].start, moved[1].start);
+        assert_close(shown(&passages(&scene)[1])[4], 0.75);
+    }
+
+    // In the middle of a passage, its limits stay, even when another change moves.
+    let scene = analysed(|image| vec![speaker(0.25, 0.3, image.time, true)]).await;
+    correct(&scene, (2.0, 4.0), position);
+    let clip = &scene.project.clips[0].id;
+    let id = &scene.project.id;
+    scene.engine.reset_framing(id, clip, 2.0).unwrap();
+    assert_eq!(changes(&scene), [0, 60, 120]);
+    assert_shown(&all_shown(&scene), &[(0, 0.25)]);
+    move_change(&scene, 4.0, 5.0);
+    assert_eq!(changes(&scene), [0, 60, 150]);
+    move_change(&scene, 2.0, 1.0);
+    assert_eq!(changes(&scene), [0, 30, 150]);
+
+    // A correction over several passages gives all of them back.
+    let scene = analysed(conversation).await;
+    let before = passages(&scene);
+    correct(&scene, (0.0, 6.0), position);
+    let clip = &scene.project.clips[0].id;
+    let id = &scene.project.id;
+    scene.engine.reset_framing(id, clip, 0.0).unwrap();
+    assert_eq!(passages(&scene), before);
 }

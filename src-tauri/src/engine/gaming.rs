@@ -59,6 +59,11 @@ pub struct GamingZone {
 }
 
 impl GamingSettings {
+    /// Whether the clip is a game, by the choice of the user or else by what its images show.
+    pub(super) fn is_enabled(&self, webcams: &[Option<Rectangle>]) -> bool {
+        self.enabled.unwrap_or_else(|| is_game(webcams))
+    }
+
     /// Without the numbers that mean nothing, and with zones that are inside the image.
     pub(super) fn within_image(self) -> Self {
         let zone = |zone: Option<GamingZone>| {
@@ -107,24 +112,21 @@ fn is_game(webcams: &[Option<Rectangle>]) -> bool {
 }
 
 impl<'a> Gaming<'a> {
-    /// Returns `None` when the clip is not a game. `faces` holds those of each image.
+    /// `faces` holds those of each image. Whether the clip is a game does not matter.
     pub(super) fn new(
         settings: &GamingSettings,
         webcams: &'a [Option<Rectangle>],
         faces: &[Vec<Face>],
         ratio: f64,
-    ) -> Option<Self> {
-        if !settings.enabled.unwrap_or_else(|| is_game(webcams)) {
-            return None;
-        }
+    ) -> Self {
         let webcam = settings.webcam;
-        Some(Self {
+        Self {
             webcams,
             webcam: webcam.unwrap_or_else(|| find_player(webcams, faces, ratio)),
             game: settings.game,
             ratio,
             found: webcams.iter().any(Option::is_some),
-        })
+        }
     }
 
     /// Returns the images of a shot that show the player above the game. The webcam may only

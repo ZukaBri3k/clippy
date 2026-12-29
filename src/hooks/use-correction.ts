@@ -8,6 +8,7 @@ import type { useProject } from "@/hooks/use-project";
 import {
   cancelCorrection,
   correctFraming,
+  resetFraming,
   type Clip,
   type CorrectedView,
   type FramingCorrection,
@@ -142,6 +143,8 @@ export function useCorrection(
     draft !== null && draft.clipId === clipId && draft.start === limits?.start;
 
   return {
+    /** Saves the position being chosen, if any. */
+    save,
     /** The place of the passage on screen in the list, `null` outside the clip. */
     current,
     passage,
@@ -184,6 +187,13 @@ export function useCorrection(
       const position =
         passage.zones.length === 1 ? left / (1 - width) : CENTRED;
       return choose({ kind: "position", position });
+    },
+    /** Lets the analysis choose what the passage shows. Its limits do not move. */
+    reset: async (start: number) => {
+      if (clipId === undefined) return;
+      setPickingFor(null);
+      await save();
+      await change(() => resetFraming(project.id, clipId, start));
     },
     cancel: async () => {
       const start = passage?.correction?.start;
