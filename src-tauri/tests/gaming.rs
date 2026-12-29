@@ -624,3 +624,60 @@ async fn the_game_can_last_longer_or_less_than_the_webcam() {
     let shorter = move_change(2.8, 1.2);
     assert_eq!(layouts(&shorter), [(game, 36), (full, 84)]);
 }
+
+#[tokio::test]
+async fn a_single_passage_can_show_the_player_above_the_game() {
+    // The rest of the clip does not, whatever the reason is.
+    let scene = game(WEBCAM, 4.0).await;
+    choose(
+        &scene,
+        GamingSettings {
+            enabled: Some(false),
+            ..GamingSettings::default()
+        },
+    );
+    let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let before = preview(&scene).await.passages;
+    let correction = FramingCorrection {
+        start: 1.5,
+        end: 3.0,
+        shown: CorrectedView::Gaming,
+    };
+    scene.engine.correct_framing(id, clip, correction).unwrap();
+
+    let passages = preview(&scene).await.passages;
+    let layouts: Vec<_> = passages.iter().map(|passage| passage.layout).collect();
+    let (gaming, full) = (FramingLayout::Gaming, FramingLayout::Full);
+    assert_eq!(layouts, [full, gaming, full]);
+    let parts = parts(&scene.generate(0).await.unwrap().path);
+    for image in &parts[45..90] {
+        assert_gaming(image, WEBCAM);
+    }
+
+    scene.engine.reset_framing(id, clip, 1.5).unwrap();
+    let after = preview(&scene).await.passages;
+    let layouts: Vec<_> = after.iter().map(|passage| passage.layout).collect();
+    assert_eq!(layouts, [full; 3]);
+    let shown = |passages: &[FramingPassage]| -> Vec<(f64, f64)> {
+        let corners = passages.iter().map(|passage| &passage.zones[0].corners);
+        corners.flatten().copied().collect()
+    };
+    assert_eq!(shown(&after), shown(&before));
+}
+
+#[tokio::test]
+async fn a_passage_without_any_webcam_can_still_show_the_game() {
+    let scene = game([0.0, 0.0, 0.0, 0.0], 2.0).await;
+    let (id, clip) = (&scene.project.id, &scene.project.clips[0].id);
+    let correction = FramingCorrection {
+        start: 0.0,
+        end: 1.0,
+        shown: CorrectedView::Gaming,
+    };
+    scene.engine.correct_framing(id, clip, correction).unwrap();
+    let preview = preview(&scene).await;
+    assert!(!preview.gaming);
+    assert_eq!(preview.passages[0].layout, FramingLayout::Gaming);
+    assert!(preview.passages[0].corrected);
+    scene.generate(0).await.unwrap();
+}

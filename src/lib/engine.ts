@@ -135,6 +135,8 @@ export type CorrectedView =
   | { kind: "split" }
   /** From 0 (left) to 1 (right). */
   | { kind: "position"; position: number }
+  /** The player above the game, with the zones of the clip. */
+  | { kind: "gaming" }
   /** What the analysis shows at this time, which only lasts longer. */
   | { kind: "automatic"; time: number };
 
@@ -609,6 +611,14 @@ export const moveFramingChange = (
   to: number,
 ) =>
   invoke<Project>("move_framing_change", { projectId, clipId, from, to });
+
+/** Lets the analysis choose again what the passage that begins at this time shows. Its limits do
+ * not move. Rejects with a `ProjectError`. */
+export const resetFraming = (
+  projectId: string,
+  clipId: string,
+  start: number,
+) => invoke<Project>("reset_framing", { projectId, clipId, start });
 
 /** Goes back to the result of the analysis in place of the correction that begins at this
  * time. Rejects with a `ProjectError`. */

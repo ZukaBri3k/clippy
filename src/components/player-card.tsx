@@ -12,6 +12,7 @@ import {
 import { ClipTimeline } from "@/components/clip-timeline";
 import { FramingControls, FramingZone } from "@/components/framing";
 import { PersonPicker } from "@/components/framing-correction";
+import { AnalysisPanel } from "@/components/framing-preview";
 import { GamingZones } from "@/components/gaming";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -173,14 +174,18 @@ export function PlayerCard({
             />
           </>
         )}
-        <FramingControls
-          framing={framing}
-          preview={preview}
-          gaming={gaming}
-          editing={editing}
-          onEdit={onEdit}
-          hasPreview={found && player.status !== "unplayable"}
-        />
+        {!editing ? (
+          <FramingControls
+            framing={framing}
+            preview={preview}
+            gaming={gaming}
+            onEdit={onEdit}
+            hasPreview={found && player.status !== "unplayable"}
+          />
+        ) : (
+          // The framing is chosen for each passage, next to the player.
+          !preview.result && <AnalysisPanel preview={preview} />
+        )}
       </CardContent>
     </Card>
   );

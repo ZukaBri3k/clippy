@@ -289,6 +289,16 @@ pub async fn move_framing_change(
 }
 
 #[tauri::command]
+pub async fn reset_framing(
+    engine: State<'_, Engine>,
+    project_id: String,
+    clip_id: String,
+    start: f64,
+) -> Result<Project, ProjectError> {
+    engine.reset_framing(&project_id, &clip_id, start)
+}
+
+#[tauri::command]
 pub async fn cancel_correction(
     engine: State<'_, Engine>,
     project_id: String,

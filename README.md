@@ -139,13 +139,15 @@ Si l'automatique se trompe, corrigez seulement le plan concerné. « Éditer les
 
 Un repère peut dépasser une coupe de la vidéo d'origine, qui reste visible à sa place. Le plan allongé montre alors, de l'autre côté de la coupe, la personne la plus proche de l'endroit cadré ; s'il n'y a personne, la zone ne bouge pas. Chaque changement est enregistré aussitôt, et « Terminer » ramène la liste des clips.
 
-Les réglages d'un plan :
+Chaque plan montre une seule chose, à choisir dans le panneau. Les réglages du choix s'ouvrent juste en dessous :
 
-- **Choisir une personne** : les visages repérés sont encadrés dans le lecteur, qui va à l'image du plan où il y en a le plus. Cliquez sur la personne à montrer.
-- **Écran partagé** : possible quand deux personnes assez éloignées l'une de l'autre sont visibles ensemble dans le plan, même un instant.
-- **Position fixe** : faites glisser la zone dans le lecteur, ou utilisez le curseur.
+- **Automatique** : l'application choisit, selon les options du clip.
+- **Cam et jeu** : le joueur au-dessus du jeu, même si le mode gaming du clip est désactivé. Faites glisser les deux zones dans le lecteur ; elles servent à tous les plans de ce type du clip.
+- **Une personne** : les visages repérés sont encadrés dans le lecteur, qui va à l'image du plan où il y en a le plus. Cliquez sur la personne à montrer.
+- **Deux personnes** : l'écran partagé, possible quand deux personnes assez éloignées l'une de l'autre sont visibles ensemble dans le plan, même un instant.
+- **Cadre fixe** : faites glisser la zone dans le lecteur, ou utilisez le curseur.
 
-Le lecteur montre aussitôt le résultat, le reste du clip ne change pas, et un export plus ancien est signalé. « Annuler la correction » rend le cadrage et la durée automatiques du plan. Les corrections sont enregistrées avec le projet, dans le temps de la vidéo : elles restent après une nouvelle analyse, et la partie qui sort des limites du clip est gardée sans effet. Si, après un tel changement, il ne reste à côté d'une correction qu'un morceau de passage de moins d'une seconde, elle le recouvre, pour éviter un cadrage trop bref. En manuel, les corrections sont gardées sans effet.
+Le lecteur montre aussitôt le résultat, le reste du clip ne change pas, et un export plus ancien est signalé. « Automatique » annule le choix fait pour un plan sans changer sa durée ; « Rétablir la durée d'origine » lui rend ensuite celle de l'analyse. Les corrections sont enregistrées avec le projet, dans le temps de la vidéo : elles restent après une nouvelle analyse, et la partie qui sort des limites du clip est gardée sans effet. Si, après un tel changement, il ne reste à côté d'une correction qu'un morceau de passage de moins d'une seconde, elle le recouvre, pour éviter un cadrage trop bref. En manuel, les corrections sont gardées sans effet.
 
 « Appliquer à tous » donne à tous les clips le mode du clip sélectionné, avec son option, et chacun garde sa position manuelle et ses corrections. L'analyse est conservée avec les données de l'application : la génération réutilise celle de l'aperçu, et inversement, tant que la vidéo, le début et la fin n'ont pas changé.
 

@@ -25,6 +25,54 @@ pub(super) fn possible_starts(plan: &FramingPlan, index: usize) -> Option<RangeI
     (first < last).then_some(first..=last)
 }
 
+/// Returns the corrections of the clip once the one that begins with the framing at `start`, in
+/// seconds from the beginning of the source, shows what the analysis chooses. The limits of the
+/// framing do not move, unlike when the correction is only removed. `plan` gives the one of a
+/// clip. Returns `None` when there is no such correction.
+pub(super) fn reset(
+    clip: &Clip,
+    plan: impl Fn(&Clip) -> FramingPlan,
+    start: f64,
+) -> Option<Vec<FramingCorrection>> {
+    let current = plan(clip);
+    let first = image_at(start, clip.start);
+    let framing = start.is_finite().then(|| {
+        let mut segments = current.segments.iter();
+        segments.find(|segment| segment.images.start == first)
+    })??;
+    let correction = framing.correction.clone()?;
+    // It may go over several segments, but they follow each other.
+    let same = current.segments.iter();
+    let same = same.filter(|segment| segment.correction.as_ref() == Some(&correction));
+    let last = same.map(|segment| segment.images.end).max()?;
+
+    let mut without = clip.clone();
+    let corrections = &mut without.framing.corrections;
+    corrections.retain(|other| *other != correction);
+    let limits: Vec<usize> = {
+        let plan = plan(&without);
+        let segments = plan.segments.iter();
+        segments
+            .flat_map(|segment| [segment.images.start, segment.images.end])
+            .collect()
+    };
+    let mut corrections = without.framing.corrections;
+    if !limits.contains(&first) || !limits.contains(&last) {
+        let middle = (first + last) / 2;
+        let time = clip.start + middle as f64 / f64::from(FRAME_RATE);
+        let shown = match correction.shown {
+            CorrectedView::Automatic { .. } => return None,
+            _ => CorrectedView::Automatic { time },
+        };
+        let held = FramingCorrection {
+            shown,
+            ..correction
+        };
+        framing_correction::add(&mut corrections, held);
+    }
+    Some(corrections)
+}
+
 /// Returns the corrections of the clip once the framing that begins at `from` begins at `to`, or
 /// as close as possible. The times are in seconds from the beginning of the source. Returns
 /// `None` when nothing moves.
@@ -103,18 +151,34 @@ pub(super) fn move_change(
         };
         framing_correction::add(&mut corrections, rest);
     }
-    // Those that only show what the analysis does are no longer needed.
-    corrections.retain(|correction| {
-        let CorrectedView::Automatic { time } = correction.shown else {
-            return true;
-        };
-        let automatic = plan.automatic_segment(image_at(time, clip.start));
-        let start = image_at(correction.start, clip.start);
-        let end = image_at(correction.end, clip.start);
-        let is_inside = automatic.start <= start && end <= automatic.end;
-        // The rest of a segment is not shown when it is too short.
-        let is_seen = end - start >= SHORTEST_SEGMENT.min(automatic.len());
-        !(is_inside && is_seen)
-    });
+    remove_useless(&mut corrections, clip, plan);
     Some(corrections)
+}
+
+/// Removes the corrections that only show what the analysis does, if the framings around them
+/// begin and end at the same place without them.
+fn remove_useless(corrections: &mut Vec<FramingCorrection>, clip: &Clip, plan: &FramingPlan) {
+    let image = |time: f64| image_at(time, clip.start);
+    let mut index = 0;
+    while index < corrections.len() {
+        let correction = &corrections[index];
+        let is_useless = if let CorrectedView::Automatic { time } = correction.shown {
+            let automatic = plan.automatic_segment(image(time));
+            let (start, end) = (image(correction.start), image(correction.end));
+            let begins = automatic.start == start
+                || automatic.start < start
+                    && corrections.iter().any(|other| image(other.end) == start);
+            let ends = automatic.end == end
+                || automatic.end > end && corrections.iter().any(|other| image(other.start) == end);
+            // The rest of a segment is not shown when it is too short.
+            begins && ends && end - start >= SHORTEST_SEGMENT.min(automatic.len())
+        } else {
+            false
+        };
+        if is_useless {
+            corrections.remove(index);
+        } else {
+            index += 1;
+        }
+    }
 }

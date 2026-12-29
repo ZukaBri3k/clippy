@@ -242,10 +242,11 @@ impl FramingAnalysis {
         }
         // For each segment, its shot and its images in the clip.
         let mut automatic: Vec<(&Shot, Range<usize>, Target, Layout)> = Vec::new();
+        let is_game = clip.framing.gaming.is_enabled(&self.webcams);
         let gaming = Gaming::new(&clip.framing.gaming, &self.webcams, &self.faces, ratio);
         for shot in &shots {
-            let segments = if let Some(gaming) = &gaming {
-                shot.play(gaming)
+            let segments = if is_game {
+                shot.play(&gaming)
             } else if clip.framing.split_screen {
                 shot.split()
             } else {
@@ -253,7 +254,7 @@ impl FramingAnalysis {
             };
             let segments = segments.into_iter();
             automatic.extend(segments.map(|(images, target)| {
-                let layout = shot.show(target, images.clone(), gaming.as_ref());
+                let layout = shot.show(target, images.clone(), &gaming);
                 (shot, shot.in_clip(images), target, layout)
             }));
         }
@@ -297,14 +298,15 @@ impl FramingAnalysis {
                         let origin = segments.find(|(_, images, _, _)| images.contains(&image));
                         origin.map(|(origin, images, target, layout)| {
                             if origin.start == shot.start {
-                                return shot.show(*target, part_of_shot, gaming.as_ref());
+                                return shot.show(*target, part_of_shot, &gaming);
                             }
                             // The end of the segment that is the closest to these images.
                             let nearest = layout.still_from(part.start >= images.end, part.len());
-                            shot.show_like(*target, &nearest, part_of_shot, gaming.as_ref())
+                            shot.show_like(*target, &nearest, part_of_shot, &gaming)
                                 .unwrap_or(nearest)
                         })
                     }
+                    CorrectedView::Gaming => Some(shot.show(Target::Gaming, part_of_shot, &gaming)),
                     _ => shot.correct(&correction.shown, clip.start, part_of_shot),
                 };
                 chosen.push((shot, part, layout));
@@ -347,7 +349,7 @@ impl FramingAnalysis {
             )
             .collect();
         FramingPlan {
-            gaming: gaming.is_some(),
+            gaming: is_game,
             shots,
             automatic: ranges,
             segments,
@@ -712,14 +714,14 @@ impl Shot {
     }
 
     /// What these images look like with this target, which the analysis chose for this shot.
-    fn show(&self, target: Target, images: Range<usize>, gaming: Option<&Gaming>) -> Layout {
-        match (target, gaming) {
-            (Target::View(view), _) => self.follow(view, images),
-            (Target::Split(shown), _) => {
+    fn show(&self, target: Target, images: Range<usize>, gaming: &Gaming) -> Layout {
+        match target {
+            Target::Still => Layout::Still,
+            Target::View(view) => self.follow(view, images),
+            Target::Split(shown) => {
                 Layout::Split(shown.halves(&self.people, &self.pairs, self.ratio, images))
             }
-            (Target::Gaming, Some(gaming)) => Layout::Gaming(gaming.zones(self.in_clip(images))),
-            (Target::Still | Target::Gaming, _) => Layout::Still,
+            Target::Gaming => Layout::Gaming(gaming.zones(self.in_clip(images))),
         }
     }
 
@@ -730,7 +732,7 @@ impl Shot {
         target: Target,
         nearest: &Layout,
         images: Range<usize>,
-        gaming: Option<&Gaming>,
+        gaming: &Gaming,
     ) -> Option<Layout> {
         match (target, nearest) {
             (Target::View(_), Layout::Full(positions)) => {
@@ -786,7 +788,7 @@ impl Shot {
     }
 
     /// Shows what the user chose during these images. Returns `None` when it is not possible, or
-    /// when it is the choice of the analysis.
+    /// when it does not depend on the people of the shot.
     /// `clip_start` is in seconds from the beginning of the source.
     fn correct(
         &self,
@@ -806,7 +808,7 @@ impl Shot {
                 let person = self.closest_person(image, x, y)?;
                 Some(self.follow(person, images))
             }
-            CorrectedView::Automatic { .. } => None,
+            CorrectedView::Gaming | CorrectedView::Automatic { .. } => None,
         }
     }
 

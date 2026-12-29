@@ -1,31 +1,17 @@
 import { useId } from "react";
 import { ScanFace, X } from "lucide-react";
 
-import { CorrectionPanel } from "@/components/framing-correction";
 import { FailureAlert, StepProgress } from "@/components/generation-status";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import type { Preview } from "@/hooks/use-framing-preview";
-import type { Correction } from "@/hooks/use-correction";
 import { useExportedImage, type Shown } from "@/hooks/use-exported-image";
 import type { Rectangle } from "@/lib/engine";
 import {
-  describePassage,
-  findFramings,
   findPassage,
-  framingOf,
   percent,
   shownZones,
   zoneStyle,
 } from "@/lib/framing";
-import { formatPosition } from "@/lib/project-texts";
 import { cn } from "@/lib/utils";
 
 /** The two halves of a split screen, in the order of the zones. */
@@ -131,50 +117,5 @@ export function AnalysisPanel({
         Analyser ce clip
       </Button>
     </>
-  );
-}
-
-/** Opens next to the player, to choose what the passage on screen shows. Each change is saved at
- * once. */
-export function PassageEditor({
-  correction,
-  onClose,
-  ...shown
-}: Shown & { correction: Correction; onClose: () => void }) {
-  const { current, passage } = correction;
-  const framings = findFramings(shown.preview);
-  const number = framingOf(framings, current);
-  const framing = framings[number];
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          {framing ? `Plan ${number + 1}` : "Plan"}
-        </CardTitle>
-        {passage && framing && (
-          <CardDescription>
-            <span className="tabular-nums">
-              {formatPosition(framing.start)} à {formatPosition(framing.end)}
-            </span>
-            <br />
-            {describePassage(passage)}
-          </CardDescription>
-        )}
-        <CardAction>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Fermer"
-            aria-label="Fermer les réglages du plan"
-            onClick={onClose}
-          >
-            <X />
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        <CorrectionPanel {...shown} correction={correction} />
-      </CardContent>
-    </Card>
   );
 }

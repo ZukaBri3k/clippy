@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ClipsCard } from "@/components/clips-card";
 import { ErrorAlert } from "@/components/error-alert";
-import { PassageEditor } from "@/components/framing-preview";
+import { PassageEditor } from "@/components/passage-editor";
 import { PlayerCard } from "@/components/player-card";
 import { ProjectSettings } from "@/components/project-settings";
 import type { Analyses } from "@/hooks/use-analyses";
@@ -201,6 +201,7 @@ function Workspace({
               source={project.source}
               player={player}
               correction={correction}
+              gaming={gaming}
               onClose={closePassage}
             />
           </div>

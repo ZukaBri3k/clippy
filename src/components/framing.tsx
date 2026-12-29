@@ -94,15 +94,12 @@ export function FramingControls({
   framing,
   preview,
   gaming,
-  editing,
   onEdit,
   hasPreview,
 }: {
   framing: Framing;
   preview: Preview;
   gaming: Gaming;
-  /** The passages of the clip are being corrected. */
-  editing: boolean;
   onEdit: () => void;
   /** The zone is shown over the image. */
   hasPreview: boolean;
@@ -168,7 +165,7 @@ export function FramingControls({
       {automatic && clip && !preview.result && (
         <AnalysisPanel preview={preview} />
       )}
-      {automatic && clip && preview.result && !editing && (
+      {automatic && clip && preview.result && (
         <Button
           variant="outline"
           size="sm"

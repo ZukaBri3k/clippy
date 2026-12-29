@@ -24,15 +24,16 @@ export const framingModes: Record<FramingMode, string> = {
 
 export const framingLayouts: Record<FramingLayout, string> = {
   full: "Plein écran",
-  split: "Écran partagé",
+  split: "Deux personnes",
   gaming: "Cam et jeu",
   withoutFace: "Sans visage, position du mode manuel",
 };
 
 const correctedViews: Record<CorrectedView["kind"], string> = {
-  person: "personne choisie",
-  split: "écran partagé",
-  position: "position fixe",
+  person: "une personne",
+  split: "deux personnes",
+  position: "cadre fixe",
+  gaming: "cam et jeu",
   automatic: "durée modifiée",
 };
 

@@ -785,3 +785,63 @@ fn framing_at(scene: &Scene, start: usize) -> FramingPassage {
     let found = passages.find(|passage| (passage.start * 30.0).round() as usize == start);
     found.unwrap()
 }
+
+#[tokio::test]
+async fn a_passage_goes_back_to_the_analysis_without_moving() {
+    let scene = analysed(conversation).await;
+    let untouched = scene.engine.last_project();
+    let reset = |start: f64| {
+        let clip = &scene.project.clips[0].id;
+        let engine = &scene.engine;
+        engine
+            .reset_framing(&scene.project.id, clip, start)
+            .unwrap()
+    };
+    let position = CorrectedView::Position { position: 0.5 };
+    let (start, end) = (passages(&scene)[1].start, passages(&scene)[1].end);
+
+    correct(&scene, (start, end), position);
+    reset(start);
+    assert_eq!(scene.engine.last_project(), untouched);
+    // Nothing to reset, or nothing there.
+    for time in [start, 0.0, 2.9, f64::NAN] {
+        reset(time);
+        assert_eq!(scene.engine.last_project(), untouched, "{time}");
+    }
+
+    // Longer, then too short for the analysis alone.
+    for to in [1.2, end - 0.3] {
+        let from = passages(&scene)[1].start;
+        move_change(&scene, from, to);
+        let moved = passages(&scene);
+        correct(&scene, (moved[1].start, moved[1].end), position);
+
+        reset(moved[1].start);
+
+        assert_eq!(changes(&scene).len(), 3, "{to}");
+        assert_eq!(passages(&scene)[1].start, moved[1].start);
+        assert_close(shown(&passages(&scene)[1])[4], 0.75);
+    }
+
+    // In the middle of a passage, its limits stay, even when another change moves.
+    let scene = analysed(|image| vec![speaker(0.25, 0.3, image.time, true)]).await;
+    correct(&scene, (2.0, 4.0), position);
+    let clip = &scene.project.clips[0].id;
+    let id = &scene.project.id;
+    scene.engine.reset_framing(id, clip, 2.0).unwrap();
+    assert_eq!(changes(&scene), [0, 60, 120]);
+    assert_shown(&all_shown(&scene), &[(0, 0.25)]);
+    move_change(&scene, 4.0, 5.0);
+    assert_eq!(changes(&scene), [0, 60, 150]);
+    move_change(&scene, 2.0, 1.0);
+    assert_eq!(changes(&scene), [0, 30, 150]);
+
+    // A correction over several passages gives all of them back.
+    let scene = analysed(conversation).await;
+    let before = passages(&scene);
+    correct(&scene, (0.0, 6.0), position);
+    let clip = &scene.project.clips[0].id;
+    let id = &scene.project.id;
+    scene.engine.reset_framing(id, clip, 0.0).unwrap();
+    assert_eq!(passages(&scene), before);
+}

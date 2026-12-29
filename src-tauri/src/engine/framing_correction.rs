@@ -30,6 +30,8 @@ pub enum CorrectedView {
     Person { time: f64, x: f64, y: f64 },
     /// Two people, one above the other.
     Split,
+    /// The player above the game, with the zones of the clip.
+    Gaming,
     /// The zone stands at this position, from 0 (left) to 1 (right).
     Position { position: f64 },
     /// What the analysis shows at this time, in seconds from the beginning of the source: the

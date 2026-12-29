@@ -528,6 +528,33 @@ impl Engine {
         })
     }
 
+    /// Lets the analysis choose again what the passage of [`Engine::framing_preview`] that begins at
+    /// this time shows, in seconds from the beginning of the source. Its limits do not move.
+    /// Nothing changes when it is not corrected, or when the clip is not analysed.
+    pub fn reset_framing(
+        &self,
+        project_id: &str,
+        clip_id: &str,
+        start: f64,
+    ) -> Result<Project, ProjectError> {
+        self.update_project(project_id, |project| {
+            let index = project.clip_index(clip_id)?;
+            let clip = &project.clips[index];
+            if !clip.framing.needs_analysis(&project.source) {
+                return Ok(());
+            }
+            let Some(analysis) = self.analyser.find(&project.source, clip) else {
+                return Ok(());
+            };
+            let ratio = project.source.ratio();
+            let plan = |clip: &Clip| analysis.plan(clip, ratio);
+            if let Some(corrections) = framing_change::reset(clip, plan, start) {
+                project.clips[index].framing.corrections = corrections;
+            }
+            Ok(())
+        })
+    }
+
     /// Goes back to the result of the analysis in place of the correction that begins at this
     /// time, in seconds from the beginning of the source. Nothing changes when there is none.
     pub fn cancel_correction(
