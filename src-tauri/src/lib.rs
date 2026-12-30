@@ -45,6 +45,7 @@ pub fn run() {
             commands::delete_clip,
             commands::read_clips_file,
             commands::import_clips,
+            commands::clips_prompt,
             commands::export_clips,
             commands::set_destination,
             commands::set_framing,

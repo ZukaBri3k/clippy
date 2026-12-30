@@ -556,6 +556,11 @@ export const importClips = (
   mode: ImportMode,
 ) => invoke<Project>("import_clips", { projectId, json, mode });
 
+/** What to ask an LLM so that it answers with a list of clips to import. Without a link, the
+ * prompt says where to put it. */
+export const clipsPrompt = (link: string | null) =>
+  invoke<string>("clips_prompt", { link });
+
 /** Rejects with a `ProjectError`. */
 export const exportClips = (projectId: string, path: string) =>
   invoke<void>("export_clips", { projectId, path });

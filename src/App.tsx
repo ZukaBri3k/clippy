@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { ArrowLeft, Download, Settings } from "lucide-react";
 
+import { ClipsHelp } from "@/components/clips-help";
 import { NewProjectDialog } from "@/components/new-project-dialog";
 import { ProjectList } from "@/components/project-list";
 import { ProjectView } from "@/components/project-view";
@@ -122,6 +123,7 @@ function App() {
                 Mettre à jour
               </Button>
             )}
+            {opened && <ClipsHelp key={opened.id} project={opened} />}
             <Button
               variant="ghost"
               size="icon"
