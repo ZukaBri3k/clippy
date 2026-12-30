@@ -4,6 +4,7 @@ Pour installer clippy, voir le [README](../README.md#installation).
 
 - [Gérer les projets](#gérer-les-projets)
 - [Importer une vidéo depuis une adresse](#importer-une-vidéo-depuis-une-adresse)
+- [Trouver des clips avec un LLM](#trouver-des-clips-avec-un-llm)
 - [Importer et exporter des clips en JSON](#importer-et-exporter-des-clips-en-json)
 - [Générer les clips](#générer-les-clips)
 - [Commencer par le titre](#commencer-par-le-titre)
@@ -24,6 +25,16 @@ Si la vidéo d'un projet a été déplacée, le projet s'ouvre quand même et l'
 Dans « Nouveau projet », collez l'adresse directe d'un fichier vidéo, en `https://`. Le fichier est téléchargé dans `~/Library/Application Support/fr.zukabriek.clippy/sources`, puis contrôlé comme une vidéo locale. L'import peut être annulé à tout moment ; annulé ou échoué, il ne laisse aucun fichier.
 
 Un lien YouTube fonctionne aussi, si [yt-dlp](https://github.com/yt-dlp/yt-dlp) est installé (voir [Prérequis](developpement.md#prérequis)). La vidéo est prise en H.264, donc en 1080p au maximum, et son lien est gardé comme référence du projet. Si les téléchargements se mettent à échouer, mettez yt-dlp à jour avec `brew upgrade yt-dlp` : il suit les changements de YouTube. N'importez que des vidéos que vous avez le droit d'utiliser.
+
+## Trouver des clips avec un LLM
+
+Dans un projet ouvert, le bouton « ? », en haut à droite, donne le mode d'emploi et un prompt prêt à copier :
+
+1. Copiez le prompt et envoyez-le à un LLM qui dispose d'un navigateur, pour qu'il lise le transcript de la vidéo.
+2. Copiez le bloc JSON de sa réponse.
+3. Dans « Clips », cliquez sur « Importer… » et collez-le.
+
+Le prompt contient déjà le lien YouTube du projet. Si le projet n'en a pas, par exemple parce qu'il a été créé depuis un fichier, collez-le dans la fenêtre d'aide ; il n'est pas enregistré. Sans lien, complétez la première ligne du prompt avant de l'envoyer.
 
 ## Importer et exporter des clips en JSON
 

@@ -4,6 +4,7 @@
 mod batch;
 mod clip;
 mod clip_analysis;
+mod clips_prompt;
 mod color;
 mod diagnostic;
 mod download;
@@ -47,6 +48,7 @@ use batch::Queue;
 pub use batch::{Job, JobState};
 pub use clip::{Clip, ClipDraft, ClipField, ClipFieldError, ClipRule};
 use clip_analysis::ClipAnalyser;
+pub use clips_prompt::clips_prompt;
 pub use color::Color;
 pub use diagnostic::{Capabilities, Check, Dependency, Diagnostic, Impact, Problem, Status};
 pub use download::ImportProgress;
