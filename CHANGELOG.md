@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/ZukaBri3k/clippy/compare/v0.4.0...v0.5.0) (2026-12-30)
+
+
+### Nouveautés
+
+* adapter le prompt aux plateformes de publication ([8e5a3a7](https://github.com/ZukaBri3k/clippy/commit/8e5a3a7b8abf73c1a45a1e657ae91e798532f300))
+* adapter le prompt aux plateformes, avec des hashtags génériques ([f0016c1](https://github.com/ZukaBri3k/clippy/commit/f0016c1c72f2a1a2c4709b02d82628a66133d69c))
+* demander des hashtags génériques et plus nombreux dans le prompt ([09bd9c9](https://github.com/ZukaBri3k/clippy/commit/09bd9c9903c3f689f04bd6e407785b16da8c59e3))
+
 ## [0.4.0](https://github.com/ZukaBri3k/clippy/compare/v0.3.1...v0.4.0) (2026-12-30)
 
 

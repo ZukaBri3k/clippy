@@ -1,6 +1,6 @@
 [package]
 name = "clippy"
-version = "0.4.0"
+version = "0.5.0"
 description = "Transforme une vidéo longue en clips verticaux sous-titrés"
 authors = ["ZukaBri3k"]
 license = "MIT"
