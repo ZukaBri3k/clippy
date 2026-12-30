@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/ZukaBri3k/clippy/compare/v0.3.1...v0.4.0) (2026-12-30)
+
+
+### Nouveautés
+
+* ajouter l'aide pour trouver des clips avec un LLM ([dc47f9a](https://github.com/ZukaBri3k/clippy/commit/dc47f9afce488bebdae9baf3bfcbdf56e09f65e9))
+* ajouter l'aide pour trouver des clips avec un LLM ([c585d7a](https://github.com/ZukaBri3k/clippy/commit/c585d7a5cb418d0aeda319658036a8b0147d65d7))
+
 ## [0.3.1](https://github.com/ZukaBri3k/clippy/compare/v0.3.0...v0.3.1) (2026-12-29)
 
 
