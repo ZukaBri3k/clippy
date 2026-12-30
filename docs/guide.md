@@ -30,9 +30,10 @@ Un lien YouTube fonctionne aussi, si [yt-dlp](https://github.com/yt-dlp/yt-dlp) 
 
 Dans un projet ouvert, le bouton « ? », en haut à droite, donne le mode d'emploi et un prompt prêt à copier :
 
-1. Copiez le prompt et envoyez-le à un LLM qui dispose d'un navigateur, pour qu'il lise le transcript de la vidéo.
-2. Copiez le bloc JSON de sa réponse.
-3. Dans « Clips », cliquez sur « Importer… » et collez-le.
+1. Cochez les plateformes où publier : TikTok, Instagram, YouTube. Le prompt demande alors, pour les trois meilleurs clips, un texte et des hashtags adaptés à chacune. Ce choix est gardé pour tous les projets.
+2. Copiez le prompt et envoyez-le à un LLM qui dispose d'un navigateur, pour qu'il lise le transcript de la vidéo.
+3. Copiez le bloc JSON de sa réponse.
+4. Dans « Clips », cliquez sur « Importer… » et collez-le.
 
 Le prompt contient déjà le lien YouTube du projet. Si le projet n'en a pas, par exemple parce qu'il a été créé depuis un fichier, collez-le dans la fenêtre d'aide ; il n'est pas enregistré. Sans lien, complétez la première ligne du prompt avant de l'envoyer.
 
