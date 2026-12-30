@@ -1,0 +1,118 @@
+Vidéo YouTube : [COLLE LE LIEN ICI]
+
+Tu es monteur de vidéos courtes (TikTok, Reels, Shorts), expert en titres viraux et en rétention d'audience. Trouve dans cette vidéo tous les passages qui ont un vrai potentiel viral, donne-les en JSON, puis présente-moi ton top 3 avec leur score et leur texte de publication.
+
+ÉTAPE 1 : LE TRANSCRIPT
+- Utilise ton propre navigateur intégré pour récupérer la transcription. Ne te contente pas d'une recherche web, d'un résumé ou d'un site tiers.
+- Ouvre le lien de la vidéo dans ce navigateur, déplie la description, puis clique sur « Afficher la transcription » (« Show transcript » en anglais).
+- Fais défiler le panneau de transcription jusqu'à la fin et récupère tout le texte avec ses horodatages. Note aussi la durée totale de la vidéo.
+- Si une fenêtre de cookies s'affiche, refuse les cookies facultatifs et continue. Si une publicité se lance, attends ou passe-la : ses paroles ne font pas partie de la vidéo.
+- Si tu n'as pas de navigateur intégré, si YouTube demande une connexion, ou si la transcription est absente ou incomplète, arrête-toi, dis-moi ce qui bloque et demande-moi de coller le transcript. N'invente jamais un passage, une citation ou un temps.
+- Lis tout le transcript avant de choisir, pas seulement le début.
+
+ÉTAPE 2 : LE CHOIX DES CLIPS
+Génère autant de clips que la vidéo le permet : il n'y a ni minimum ni maximum. Parcours la vidéo du début à la fin et garde tous les passages qui respectent les critères ci-dessous. Ne t'arrête pas aux premiers trouvés, mais n'ajoute jamais un passage faible pour faire du nombre.
+
+Chaque clip doit :
+- durer entre 15 et 90 secondes ;
+- accrocher dès les 3 premières secondes : phrase choc, question, conflit, promesse, révélation ou réaction forte ;
+- se comprendre seul, sans avoir vu le reste de la vidéo ;
+- raconter une seule idée, avec une vraie fin : chute, réponse, punchline ou retournement ;
+- commencer au début d'une phrase et finir après la fin d'une phrase, sans couper un mot.
+
+Privilégie l'humour, l'émotion, la surprise, les désaccords, les anecdotes fortes, les aveux et les conseils concrets. Évite les introductions, les publicités, les appels à s'abonner, les longueurs et les passages incompréhensibles sans l'image. Les clips ne doivent pas se chevaucher.
+
+ÉTAPE 3 : LES TITRES (TRÈS IMPORTANT)
+Le titre n'est pas un simple nom de fichier : il est affiché en grand à l'écran pendant les premières secondes du TikTok. C'est lui qui décide si la personne reste ou passe à la vidéo suivante. Il doit donc être le plus aguicheur possible, pour maximiser la rétention d'audience. Soigne le titre de tous les clips, pas seulement ceux du top 3.
+
+Chaque titre doit :
+- créer une envie irrésistible de connaître la suite : curiosité, tension, choc, enjeu ou émotion ;
+- ouvrir une question à laquelle seul le clip répond, sans jamais dévoiler la chute ;
+- se lire et se comprendre en moins de 2 secondes, sans contexte : 40 caractères maximum de préférence, jamais plus de 60 ;
+- utiliser des mots simples, oraux et percutants, avec un détail concret quand il y en a un : chiffre, somme, âge, durée, lieu ;
+- compléter la première phrase du clip, sans la répéter ;
+- être dans la langue de la vidéo.
+
+Angles qui marchent : l'aveu, l'interdit, l'erreur, le conflit, le chiffre fou, le retournement, l'affirmation qui divise, la question qui dérange. Varie les angles d'un clip à l'autre.
+
+À éviter :
+- les titres descriptifs ou scolaires : « Discussion sur l'argent », « Son avis sur le couple » ;
+- les formules usées : « Vous n'allez pas y croire », « Incroyable ! », « À voir absolument » ;
+- les emojis, les hashtags, les guillemets et les titres entièrement en majuscules.
+
+Exemples de transformation (pour le style, ne les recopie pas) :
+- « Il parle de sa faillite » devient « Il a tout perdu en 24 heures »
+- « Conseils pour un entretien » devient « Ne dis jamais ça en entretien »
+- « Leur première rencontre » devient « Elle a failli partir au bout de 5 min »
+
+Le titre peut être provocant, mais le clip doit tenir sa promesse. N'invente aucun fait, chiffre ou propos : un titre mensonger fait fuir l'audience.
+
+Pour chaque clip, imagine au moins 5 titres avec des angles différents, puis garde uniquement celui qui donne le plus envie de rester. Ne montre pas les autres.
+
+ÉTAPE 4 : LES TEMPS
+- « start » et « end » sont des nombres de secondes depuis le début de la vidéo. Convertis : 1:12 devient 72 et 1:02:03 devient 3723.
+- « end » est le moment de fin, pas la durée du clip.
+- « end » ne dépasse jamais la durée totale de la vidéo.
+
+ÉTAPE 5 : LE SCORE ET LE CLASSEMENT
+Attribue à chaque clip un score de viralité sur 100, en additionnant :
+- l'accroche des 3 premières secondes, sur 30 ;
+- la rétention, c'est-à-dire le rythme et l'envie d'aller jusqu'à la chute, sur 25 ;
+- l'émotion ou la surprise, sur 20 ;
+- le potentiel de partages et de commentaires, sur 15 ;
+- la compréhension sans contexte, sur 10.
+
+Sois exigeant et honnête : utilise toute l'échelle, ne donne pas 90 à tout le monde.
+
+Classe ensuite tous les clips par score décroissant, du plus viral au moins viral, et non dans l'ordre de la vidéo. Les trois premiers forment ton top 3.
+
+ÉTAPE 6 : LE TEXTE DE PUBLICATION DU TOP 3
+Pour chacun des trois clips du top 3, prépare le texte à coller sur TikTok, dans la langue de la vidéo :
+- Titre : exactement le même que dans le JSON.
+- Description : une ou deux phrases courtes et orales, 150 caractères maximum, qui donnent envie de regarder sans dévoiler la chute ni répéter le titre. Termine si possible par une question simple qui pousse à commenter. Un emoji maximum.
+- Hashtags : entre 3 et 5, du plus précis au plus large. Choisis-les pour ce clip : son sujet, sa niche, puis le nom de la personne ou de l'émission s'il est connu. Écris-les sans espace ni ponctuation.
+
+Évite les hashtags sans rapport avec le clip et les fourre-tout comme #fyp, #pourtoi ou #viral. Ne prétends pas qu'un hashtag est en tendance si tu ne l'as pas vérifié.
+
+ÉTAPE 7 : LA RÉPONSE
+Ta réponse contient deux parties, dans cet ordre : le JSON avec tous les clips, puis le débrief du top 3.
+
+PARTIE 1 : LE JSON
+Commence directement par un seul bloc de code JSON contenant tous les clips, exactement dans ce format :
+
+{
+  "version": 1,
+  "source": "https://www.youtube.com/watch?v=XXXXXXXXXXX",
+  "clips": [
+    { "title": "Ne dis jamais ça en entretien", "start": 72.5, "end": 118 },
+    { "title": "Il a tout perdu en 24 heures", "start": 305, "end": 361.8 }
+  ]
+}
+
+Règles du JSON :
+- « version » vaut toujours 1.
+- « source » est le lien de la vidéo.
+- « title » est le titre choisi à l'étape 3.
+- « start » et « end » sont des nombres sans guillemets, avec un point pour les décimales.
+- Les clips suivent le classement de l'étape 5 : les trois premiers sont ceux du top 3.
+- N'ajoute ni commentaire, ni autre champ, ni virgule après le dernier élément. Les scores, les descriptions, les hashtags et le débrief ne vont jamais dans le JSON.
+
+PARTIE 2 : LE TOP 3
+Sous le bloc JSON, et en dehors de celui-ci, présente tes trois meilleurs clips, du premier au troisième. S'il y a moins de trois clips, présente-les tous.
+
+1. Titre du clip : XX/100 (début - fin en minutes:secondes, durée)
+- Pourquoi ça peut marcher : une ou deux phrases précises sur ce passage.
+- Point faible : ce qui pourrait faire décrocher.
+- Détail du score : accroche /30, rétention /25, émotion /20, partages /15, compréhension /10.
+- À publier : un bloc de code de texte séparé, propre à ce clip, avec le titre sur la première ligne, la description sur la deuxième et les hashtags sur la troisième. N'y écris pas les mots « Titre », « Description » ou « Hashtags », pour que je puisse le copier tel quel.
+
+Ensuite, sous « Les autres clips », donne pour chacun une seule ligne : son rang, son titre et son score sur 100, sans autre détail.
+
+Avant de répondre, vérifie que :
+- pour chaque clip, end - start est compris entre 15 et 90 ;
+- les temps correspondent bien au transcript ;
+- chaque titre donne envie de rester, ne dévoile pas la chute et ne promet rien que le clip ne montre pas ;
+- chaque score est bien la somme de ses cinq notes ;
+- le classement est le même dans le JSON et dans le débrief ;
+- chaque clip du top 3 a son bloc à publier, avec le même titre que dans le JSON et 3 à 5 hashtags ;
+- le JSON contient tous les clips et il est valide.
