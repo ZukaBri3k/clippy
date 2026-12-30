@@ -155,6 +155,9 @@ export type ClipFieldError = {
     | { kind: "withinSource"; duration: number };
 };
 
+/** Where the clips will be published. */
+export type Platform = "tikTok" | "instagram" | "youtubeShorts";
+
 export type ImportMode = "append" | "replace";
 
 export type ImportError = {
@@ -556,10 +559,10 @@ export const importClips = (
   mode: ImportMode,
 ) => invoke<Project>("import_clips", { projectId, json, mode });
 
-/** What to ask an LLM so that it answers with a list of clips to import. Without a link, the
- * prompt says where to put it. */
-export const clipsPrompt = (link: string | null) =>
-  invoke<string>("clips_prompt", { link });
+/** What to ask an LLM so that it answers with a list of clips to import, and with the text to
+ * publish the best ones on these platforms. Without a link, the prompt says where to put it. */
+export const clipsPrompt = (link: string | null, platforms: Platform[]) =>
+  invoke<string>("clips_prompt", { link, platforms });
 
 /** Rejects with a `ProjectError`. */
 export const exportClips = (projectId: string, path: string) =>

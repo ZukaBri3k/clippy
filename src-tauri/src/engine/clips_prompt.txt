@@ -23,7 +23,7 @@ Chaque clip doit :
 Privilégie l'humour, l'émotion, la surprise, les désaccords, les anecdotes fortes, les aveux et les conseils concrets. Évite les introductions, les publicités, les appels à s'abonner, les longueurs et les passages incompréhensibles sans l'image. Les clips ne doivent pas se chevaucher.
 
 ÉTAPE 3 : LES TITRES (TRÈS IMPORTANT)
-Le titre n'est pas un simple nom de fichier : il est affiché en grand à l'écran pendant les premières secondes du TikTok. C'est lui qui décide si la personne reste ou passe à la vidéo suivante. Il doit donc être le plus aguicheur possible, pour maximiser la rétention d'audience. Soigne le titre de tous les clips, pas seulement ceux du top 3.
+Le titre n'est pas un simple nom de fichier : il est affiché en grand à l'écran pendant les premières secondes du clip. C'est lui qui décide si la personne reste ou passe à la vidéo suivante. Il doit donc être le plus aguicheur possible, pour maximiser la rétention d'audience. Soigne le titre de tous les clips, pas seulement ceux du top 3.
 
 Chaque titre doit :
 - créer une envie irrésistible de connaître la suite : curiosité, tension, choc, enjeu ou émotion ;
@@ -67,12 +67,18 @@ Sois exigeant et honnête : utilise toute l'échelle, ne donne pas 90 à tout le
 Classe ensuite tous les clips par score décroissant, du plus viral au moins viral, et non dans l'ordre de la vidéo. Les trois premiers forment ton top 3.
 
 ÉTAPE 6 : LE TEXTE DE PUBLICATION DU TOP 3
-Pour chacun des trois clips du top 3, prépare le texte à coller sur TikTok, dans la langue de la vidéo :
+Pour chacun des trois clips du top 3, prépare le texte à coller sur {{platforms}}, dans la langue de la vidéo :
 - Titre : exactement le même que dans le JSON.
 - Description : une ou deux phrases courtes et orales, 150 caractères maximum, qui donnent envie de regarder sans dévoiler la chute ni répéter le titre. Termine si possible par une question simple qui pousse à commenter. Un emoji maximum.
-- Hashtags : entre 3 et 5, du plus précis au plus large. Choisis-les pour ce clip : son sujet, sa niche, puis le nom de la personne ou de l'émission s'il est connu. Écris-les sans espace ni ponctuation.
+- Hashtags : toujours le maximum accepté par chaque plateforme, jamais moins, pour blinder le référencement. Donne exactement {{count}} hashtags ultra génériques. Prends les grands mots-clés de la sphère du clip, ceux que beaucoup de gens cherchent et suivent, et non le sujet précis du passage. Mélange la langue de la vidéo et l'anglais. Classe-les du plus populaire au moins populaire. {{limits}}
 
-Évite les hashtags sans rapport avec le clip et les fourre-tout comme #fyp, #pourtoi ou #viral. Ne prétends pas qu'un hashtag est en tendance si tu ne l'as pas vérifié.
+Exemple pour une vidéo d'investissement :
+- à utiliser : #investment #crypto #trading #bitcoin #finance #money #bourse #argent #business #investir ;
+- à éviter, car trop spécifiques : #investpsychology #erreurdetrader #disciplineentrading.
+
+Chaque hashtag est un mot simple ou une expression très courante, sans espace ni ponctuation, et sans doublon.
+
+Évite les hashtags sans rapport avec la sphère du clip et les fourre-tout comme #fyp, #pourtoi ou #viral. Ne prétends pas qu'un hashtag est en tendance si tu ne l'as pas vérifié.
 
 ÉTAPE 7 : LA RÉPONSE
 Ta réponse contient deux parties, dans cet ordre : le JSON avec tous les clips, puis le débrief du top 3.
@@ -104,7 +110,7 @@ Sous le bloc JSON, et en dehors de celui-ci, présente tes trois meilleurs clips
 - Pourquoi ça peut marcher : une ou deux phrases précises sur ce passage.
 - Point faible : ce qui pourrait faire décrocher.
 - Détail du score : accroche /30, rétention /25, émotion /20, partages /15, compréhension /10.
-- À publier : un bloc de code de texte séparé, propre à ce clip, avec le titre sur la première ligne, la description sur la deuxième et les hashtags sur la troisième. N'y écris pas les mots « Titre », « Description » ou « Hashtags », pour que je puisse le copier tel quel.
+{{blocks}}
 
 Ensuite, sous « Les autres clips », donne pour chacun une seule ligne : son rang, son titre et son score sur 100, sans autre détail.
 
@@ -114,5 +120,5 @@ Avant de répondre, vérifie que :
 - chaque titre donne envie de rester, ne dévoile pas la chute et ne promet rien que le clip ne montre pas ;
 - chaque score est bien la somme de ses cinq notes ;
 - le classement est le même dans le JSON et dans le débrief ;
-- chaque clip du top 3 a son bloc à publier, avec le même titre que dans le JSON et 3 à 5 hashtags ;
+- chaque clip du top 3 a {{check}}, avec le même titre que dans le JSON ;
 - le JSON contient tous les clips et il est valide.
