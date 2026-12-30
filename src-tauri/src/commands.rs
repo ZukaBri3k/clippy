@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::engine::{
     self, ClipDraft, Diagnostic, Engine, FontChoice, Framing, FramingCorrection, FramingMode,
     FramingPreview, GamingSettings, GenerationError, ImportMode, ImportProgress, IntroSettings,
-    Job, Measures, Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
+    Job, Measures, Platform, Project, ProjectCheck, ProjectError, ProjectList, SubtitleSettings,
 };
 
 #[tauri::command]
@@ -219,8 +219,8 @@ pub async fn import_clips(
 }
 
 #[tauri::command]
-pub fn clips_prompt(link: Option<String>) -> String {
-    engine::clips_prompt(link.as_deref())
+pub fn clips_prompt(link: Option<String>, platforms: Vec<Platform>) -> String {
+    engine::clips_prompt(link.as_deref(), &platforms)
 }
 
 #[tauri::command]

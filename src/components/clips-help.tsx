@@ -12,7 +12,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { clipsPrompt, type Project } from "@/lib/engine";
+import { clipsPrompt, type Platform, type Project } from "@/lib/engine";
+import { platforms, savedPlatforms, savePlatforms } from "@/lib/platforms";
 
 /** How to have the clips of the project found by an LLM, with the prompt to send. */
 export function ClipsHelp({ project }: { project: Project }) {
@@ -59,12 +60,26 @@ function Steps({
   onLinkChange: (link: string) => void;
 }) {
   const id = useId();
-  const prompt = usePrompt(reference ?? link);
+  const [chosen, setChosen] = useState(savedPlatforms);
+  const prompt = usePrompt(reference ?? link, chosen);
   const { copied, failed, copy } = useCopy(prompt);
 
   return (
     <ol className="flex flex-col gap-5">
-      <Step number={1} title="Copiez le prompt">
+      <Step number={1} title="Choisissez où publier les clips">
+        <PlatformChoice
+          chosen={chosen}
+          onChange={(next) => {
+            setChosen(next);
+            savePlatforms(next);
+          }}
+        />
+        <p className="text-muted-foreground">
+          Le prompt demande un texte et des hashtags adaptés à chaque
+          plateforme.
+        </p>
+      </Step>
+      <Step number={2} title="Copiez le prompt">
         {reference ? (
           <p className="text-muted-foreground">
             Le lien YouTube de ce projet est déjà dedans.
@@ -109,22 +124,65 @@ function Steps({
           </span>
         </Button>
       </Step>
-      <Step number={2} title="Envoyez-le à votre LLM">
+      <Step number={3} title="Envoyez-le à votre LLM">
         <p className="text-muted-foreground">
           Il doit avoir un navigateur, pour lire le transcript de la vidéo.
         </p>
       </Step>
-      <Step number={3} title="Copiez le bloc JSON de sa réponse">
+      <Step number={4} title="Copiez le bloc JSON de sa réponse">
         <p className="text-muted-foreground">
           Seulement ce bloc. Le top 3, en dessous, sert à la publication.
         </p>
       </Step>
-      <Step number={4} title="Collez-le dans clippy">
+      <Step number={5} title="Collez-le dans clippy">
         <p className="text-muted-foreground">
           Dans « Clips », cliquez sur « Importer… », puis collez le JSON.
         </p>
       </Step>
     </ol>
+  );
+}
+
+function PlatformChoice({
+  chosen,
+  onChange,
+}: {
+  chosen: Platform[];
+  onChange: (chosen: Platform[]) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Plateformes"
+      className="flex flex-wrap gap-x-5 gap-y-2"
+    >
+      {platforms.map(({ value, label }) => {
+        const checked = chosen.includes(value);
+        const last = checked && chosen.length === 1;
+        return (
+          <label
+            key={value}
+            className="flex items-center gap-2"
+            title={last ? "Il faut au moins une plateforme" : undefined}
+          >
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={checked}
+              disabled={last}
+              onChange={() =>
+                onChange(
+                  checked
+                    ? chosen.filter((platform) => platform !== value)
+                    : [...chosen, value],
+                )
+              }
+            />
+            {label}
+          </label>
+        );
+      })}
+    </div>
   );
 }
 
@@ -154,17 +212,17 @@ function Step({
 }
 
 /** `null` until the engine gives it. */
-function usePrompt(link: string) {
+function usePrompt(link: string, chosen: Platform[]) {
   const [prompt, setPrompt] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
-    void clipsPrompt(link).then((text) => {
+    void clipsPrompt(link, chosen).then((text) => {
       if (current) setPrompt(text);
     });
     return () => {
       current = false;
     };
-  }, [link]);
+  }, [link, chosen]);
   return prompt;
 }
 
